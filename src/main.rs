@@ -1,0 +1,158 @@
+mod page;
+
+use anyhow::{Context as _, Result, bail};
+use gpui::{App, Application, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
+use gpui_component::{Root, button::{Button, ButtonVariants}, input::{Input, InputEvent, InputState}};
+use image::{Frame, RgbaImage};
+use std::{path::PathBuf, sync::Arc, time::{Instant, SystemTime, UNIX_EPOCH}};
+
+const SCALE: f32 = 0.51;
+
+fn as_gpui_image(pixmap: resvg::tiny_skia::Pixmap) -> Result<Arc<RenderImage>> {
+    let width = pixmap.width();
+    let height = pixmap.height();
+    let mut bytes = pixmap.take();
+    for pixel in bytes.chunks_exact_mut(4) { pixel.swap(0, 2); }
+    let image = RgbaImage::from_raw(width, height, bytes).context("图像内存大小异常")?;
+    Ok(Arc::new(RenderImage::new(smallvec::smallvec![Frame::new(image)])))
+}
+
+struct Studio {
+    art: Arc<RenderImage>,
+    logo: Arc<RenderImage>,
+    renderer: Arc<page::Renderer>,
+    inputs: [Entity<InputState>;4],
+    _subs: Vec<Subscription>,
+    selected: usize,
+    zoom: f32,
+    offset: Point<Pixels>,
+    drag: Option<Point<Pixels>>,
+    exporting: bool,
+    status: SharedString,
+}
+
+impl Studio {
+    fn new(window: &mut Window, cx: &mut Context<Self>, renderer: Arc<page::Renderer>, art: Arc<RenderImage>, logo: Arc<RenderImage>) -> Self {
+        let inputs = page::SAMPLE.map(|sample| cx.new(|cx| InputState::new(window, cx).default_value(sample)));
+        let subs = inputs.iter().map(|input| cx.subscribe_in(input, window, |_, _, event, _, cx| {
+            if matches!(event, InputEvent::Change) { cx.notify(); }
+        })).collect();
+        Self { art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+            exporting: false, status: "测试素材 · 不调用任何云端 API".into() }
+    }
+
+    fn export(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.exporting { return; }
+        let texts = self.inputs.each_ref().map(|i| i.read(cx).value().to_string());
+        let renderer = self.renderer.clone();
+        self.exporting = true;
+        self.status = "正在导出 4K PNG…".into();
+        cx.notify();
+        let job = cx.background_spawn(async move {
+            let start = Instant::now();
+            let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
+            let output = std::env::current_dir()?.join(format!("huige-demo-{timestamp}.png"));
+            renderer.export(texts.each_ref().map(String::as_str), &output)?;
+            Ok::<_, anyhow::Error>((output, start.elapsed().as_millis()))
+        });
+        cx.spawn(async move |this, cx| {
+            let outcome = job.await;
+            let _ = this.update(cx, |this, cx| {
+                this.exporting = false;
+                this.status = match outcome {
+                    Ok((path, ms)) => format!("已导出 {} · {ms} ms", path.display()).into(),
+                    Err(error) => format!("导出失败：{error}").into(),
+                };
+                cx.notify();
+            });
+        }).detach();
+    }
+}
+
+impl Render for Studio {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let scale = self.zoom * SCALE;
+        let mut sheet = div().relative().flex_shrink_0().w(px(768. * scale)).h(px(1024. * scale))
+            .child(img(self.art.clone()).size_full());
+        for ((x,y), input) in page::BUBBLES.into_iter().zip(&self.inputs) {
+            let lines = page::lines(input.read(cx).value().as_ref());
+            if lines.is_empty() { continue; }
+            sheet = sheet.child(div().absolute()
+                .left(px(x * scale)).top(px(y * scale)).w(px(270. * scale)).h(px(80. * scale))
+                .rounded(px(20. * scale)).border(px(2. * scale)).border_color(rgb(0x283940))
+                .bg(rgb(0xfffaf0)).text_color(rgb(0x17272e)).font_family(self.renderer.font().to_owned())
+                .text_size(px(21. * scale)).line_height(px(25. * scale))
+                .flex().flex_col().items_center().justify_center()
+                .children(lines.into_iter().map(|line| div().child(line))));
+        }
+        let canvas = div().id("canvas").relative().flex_1().h_full().overflow_hidden().bg(rgb(0xecece6))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &gpui::MouseDownEvent, _, _| { this.drag = Some(e.position); }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &gpui::MouseUpEvent, _, _| { this.drag = None; }))
+            .on_mouse_move(cx.listener(|this, e: &gpui::MouseMoveEvent, _, cx| {
+                if !e.dragging() { this.drag = None; return; }
+                if let Some(prev) = this.drag.replace(e.position) {
+                    this.offset = this.offset + e.position - prev;
+                    cx.notify();
+                }
+            }))
+            .on_scroll_wheel(cx.listener(|this, e: &gpui::ScrollWheelEvent, _, cx| {
+                let delta: f32 = e.delta.pixel_delta(px(20.)).y.into();
+                this.zoom = (this.zoom * (delta * 0.008).exp()).clamp(0.42, 2.8);
+                cx.notify();
+            }))
+            .child(div().absolute().left(px(38.) + self.offset.x).top(px(24.) + self.offset.y).child(sheet));
+        let panels = (0usize..4).map(|index| {
+            Button::new(("panel", index)).label(format!("{:02}", index+1))
+                .on_click(cx.listener(move |this, _, _, cx| { this.selected = index; cx.notify(); }))
+        });
+        div().size_full().flex().flex_col().bg(rgb(0xfafaf6)).text_color(rgb(0x202627))
+            .child(div().h(px(56.)).flex_shrink_0().px_5().flex().items_center().justify_between().border_b_1().border_color(rgb(0xe3e5df))
+                .child(div().flex().items_center().gap_4().child(img(self.logo.clone()).w(px(66.)).h(px(28.)))
+                    .child(div().text_sm().text_color(rgb(0x536365)).child("末班车 · 四格 / 技术原型")))
+                .child(div().flex().items_center().gap_2()
+                    .child(format!("{}%", (self.zoom*100.).round() as i32))
+                    .child(Button::new("reset").label("复位").on_click(cx.listener(|this,_,_,cx| {
+                        this.zoom=1.; this.offset=point(px(0.),px(0.)); cx.notify();
+                    })))
+                    .child(Button::new("export").primary().label("导出 4K PNG").on_click(cx.listener(|this, _, window, cx| this.export(window,cx))))))
+            .child(div().flex().flex_1().overflow_hidden().w_full().child(canvas)
+                .child(div().flex_shrink_0().w(px(306.)).h_full().p_5().flex().flex_col().gap_4().bg(rgb(0xffffff))
+                    .border_l_1().border_color(rgb(0xe3e5df))
+                    .child("分镜")
+                    .child(div().flex().gap_2().children(panels))
+                    .child(div().pt_3().child(format!("第 {} 格 · 对白",self.selected+1)))
+                    .child(Input::new(&self.inputs[self.selected]))
+                    .child(div().text_sm().text_color(rgb(0x536365)).child("滚轮缩放 · 按住左键拖动画布"))
+                    .child(div().text_sm().text_color(rgb(0x536365)).child("对白预览与导出最多 20 字"))))
+            .child(div().flex_shrink_0().min_h(px(32.)).px_4().py_1().text_sm().border_t_1()
+                .border_color(rgb(0xe3e5df)).text_color(rgb(0x536365)).child(self.status.clone()))
+    }
+}
+
+fn main() -> Result<()> {
+    let renderer = Arc::new(page::Renderer::new());
+    let mut args = std::env::args_os().skip(1);
+    if let Some(flag) = args.next() {
+        if flag != "--export-demo" { bail!("用法: huige-gpui-poc [--export-demo <path.png>]"); }
+        let path = PathBuf::from(args.next().context("请指定输出文件")?);
+        let start = Instant::now();
+        renderer.export(page::SAMPLE, &path)?;
+        println!("{}x{} PNG: {} ({} ms)", page::WIDTH, page::HEIGHT, path.display(), start.elapsed().as_millis());
+        return Ok(());
+    }
+    let art = as_gpui_image(renderer.render(page::RAW_PAGE)?)?;
+    let logo = as_gpui_image(renderer.render(include_str!("../assets/huige.svg"))?)?;
+    Application::new().run(move |cx: &mut App| {
+        gpui_component::init(cx);
+        let bounds = Bounds::centered(None, size(px(1100.), px(760.)), cx);
+        cx.open_window(WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            ..WindowOptions::default()
+        }, |window, cx| {
+            let view = cx.new(|cx| Studio::new(window, cx, renderer, art, logo));
+            cx.new(|cx| Root::new(view, window, cx))
+        }).expect("无法打开绘格窗口");
+        cx.activate(true);
+    });
+    Ok(())
+}
