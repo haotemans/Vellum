@@ -1,0 +1,19 @@
+[package]
+name = "huige-gpui-poc"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1"
+gpui = "=0.2.2"
+gpui-component = "=0.5.1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+resvg = "0.45"
+smallvec = "1"
+
+[profile.dev]
+debug = 0
+
+[patch.crates-io]
+# Linux removed the deprecated libc::ENOATTR alias; the kernel returns ENODATA.
+xattr = { path = "vendor/xattr" }
