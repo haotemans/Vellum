@@ -189,6 +189,7 @@ impl Studio {
 
         if let Some(item) = &gallery.preview {
             let original = item.original.clone();
+            let illustration = item.clone();
             return panel.child(
                 div()
                     .flex()
@@ -216,6 +217,13 @@ impl Studio {
                                     .flex_1()
                                     .text_ellipsis()
                                     .child(item.name.clone()),
+                            )
+                            .child(
+                                Button::new("open-as-illustration")
+                                    .label("在插画中打开")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.open_gallery_illustration(illustration.clone(), cx);
+                                    })),
                             )
                             .child(
                                 Button::new("show-original")

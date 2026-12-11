@@ -8,6 +8,7 @@ mod artist_weights;
 mod generation_settings;
 mod gallery_panel;
 mod gallery_cli;
+mod illustration;
 
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Application, AssetSource, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
@@ -63,6 +64,7 @@ struct Studio {
     model: Entity<SelectState<Vec<&'static str>>>,
     generation_settings: generation_settings::GenerationSettings,
     gallery: gallery_panel::GalleryPanel,
+    illustration: illustration::Illustration,
     prompt: Entity<InputState>,
     negative: Entity<InputState>,
     prompt_paste_message: Option<SharedString>,
@@ -110,7 +112,7 @@ impl Studio {
             }
         }));
         let agent_input = cx.new(|cx| InputState::new(window, cx));
-        Self { inspector: 0, project_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        Self { inspector: 0, project_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::default(), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, export_notice: None }
     }
 
@@ -196,7 +198,17 @@ impl Render for Studio {
                 .on_click(cx.listener(move |this, _, _, cx| this.switch_workspace(mode, cx)))
         }).collect::<Vec<_>>();
         let comic = self.workspace == workspace::Workspace::Comic;
-        let center = if comic { canvas.into_any_element() } else {
+        let illustration = self.workspace == workspace::Workspace::Illustration;
+        let canvas_title: SharedString = if comic {
+            "末班车".into()
+        } else if illustration {
+            self.illustration.item.as_ref().map_or_else(|| "画布".into(), |item| item.name.clone().into())
+        } else {
+            "画布".into()
+        };
+        let center = if comic { canvas.into_any_element() } else if illustration {
+            self.illustration_canvas(cx).into_any_element()
+        } else {
             div().flex_1().h_full().bg(rgb(theme::CANVAS)).flex().flex_col().items_center().justify_center().gap_3()
                 .child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无创作内容")).into_any_element()
         };
@@ -233,7 +245,8 @@ impl Render for Studio {
                     .child(Button::new("fit-canvas").label("适应窗口").tooltip("恢复画布的初始缩放和位置").on_click(cx.listener(|this,_,_,cx| {
                         this.zoom=1.; this.offset=point(px(0.),px(0.)); cx.notify();
                     })))
-                    .child(Button::new("export").primary().label("导出 4K PNG").on_click(cx.listener(|this, _, window, cx| this.export(window,cx)))))))
+                    .child(Button::new("export").primary().label("导出 4K PNG").on_click(cx.listener(|this, _, window, cx| this.export(window,cx))))))
+                    .when(illustration && self.illustration.item.is_some(), |header| header.child(self.illustration_toolbar(cx))))
             
             .when(self.workspace == workspace::Workspace::Assets, |root| {
                 root.child(div().flex_1().min_h_0().w_full().child(self.gallery_panel(vw, cx)))
@@ -255,10 +268,11 @@ impl Render for Studio {
                                 this.project_open = !this.project_open;
                                 cx.notify();
                             })))
-                        .child(div().text_size(px(16.)).child(if comic { "末班车" } else { "画布" })))
+                        .child(div().min_w_0().text_size(px(16.)).text_ellipsis().child(canvas_title)))
                     .child(div().flex_1().min_h(px(0.)).overflow_hidden().child(center))
                     .when(comic, |body| body.child(div().id("storyboard-strip").flex_shrink_0().overflow_x_scroll().flex().gap_2().p_2().bg(rgb(theme::TOOLBAR)).children((0usize..4).map(|i| div().id(("storyboard-card",i)).flex_shrink_0().w(px(66.)).h(px(56.)).rounded(px(8.)).border_1().border_color(rgb(if self.selected==i {theme::ACCENT} else {theme::BORDER})).bg(rgb(theme::SURFACE)).flex().items_center().justify_center().child(format!("分镜 {:02}",i+1)).on_click(cx.listener(move |this,_,_,cx| {this.selected=i;this.inspector=1;cx.notify();}))))))
-                    .child(div().flex_shrink_0().border_t_1().border_color(rgb(theme::BORDER)).p_2()
+                    .when(!illustration, |body| body.child(
+                        div().flex_shrink_0().border_t_1().border_color(rgb(theme::BORDER)).p_2()
                         .child(div().flex().items_center().gap_2()
                             .child(Button::new("queue-toggle").label(if self.queue_open { "收起任务队列" } else { "展开任务队列" }).on_click(cx.listener(|this, _, _, cx| { this.queue_open = !this.queue_open; cx.notify(); })))
                             .when(comic, |row| row.children(self.export_notice.iter().map(|message| {
@@ -268,17 +282,18 @@ impl Render for Studio {
                                     .text_ellipsis().child(message.clone())
                                     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
                             }))))
-                        .when(self.queue_open, |panel| panel.child(div().id("queue-scroll").h(px(80.)).overflow_y_scroll().text_sm().text_color(rgb(theme::MUTED)).child("暂无生成任务")))))
+                        .when(self.queue_open, |panel| panel.child(div().id("queue-scroll").h(px(80.)).overflow_y_scroll().text_sm().text_color(rgb(theme::MUTED)).child("暂无生成任务"))))))
                 .child(div().id("inspector-scroll").flex_shrink_0().w(px(right_width)).h_full().overflow_y_scroll().p_3().flex().flex_col().gap_4().bg(rgb(theme::SURFACE))
                     .border_l_1().border_color(rgb(theme::BORDER))
                     .child(div().flex().gap_1().children(inspector_tabs))
                     .when(self.inspector == 0, |panel| panel.child(generation))
                     .when(self.inspector == 2, |panel| panel.child(agent))
+                    .when(self.inspector == 1 && illustration, |panel| panel.child(self.illustration_properties()))
                     .when(self.inspector == 1 && comic, |panel| panel
                     .child(div().pt_3().child(format!("第 {} 格 · 对白",self.selected+1)))
                     .child(Input::new(&self.inputs[self.selected]))
                     .child(div().text_sm().text_color(rgb(theme::MUTED)).child("滚轮缩放 · 按住左键拖动画布"))
-                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("对白预览与导出最多 20 字"))).when(self.inspector == 1 && !comic, |panel| panel.child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无可编辑对象"))))))
+                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("对白预览与导出最多 20 字"))).when(self.inspector == 1 && !comic && !illustration, |panel| panel.child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无可编辑对象"))))))
     }
 }
 
