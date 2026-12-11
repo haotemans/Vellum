@@ -1,16 +1,26 @@
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use huige_core::{
     agent::AgentTools,
+    novelai_prompt::normalize_novelai_prompt,
     tags::{PromptFormat, TagCatalog, TagOperation, TagQuery, TagResponse},
 };
 use std::{ffi::OsString, path::Path};
 
-const USAGE: &str = "用法: huige tag install <tags.sqlite> | <search|resolve|translate|validate|related> <tag> [artist|character|general] | format <tag> <artist|character|general> <novelai|danbooru> [weight]";
+const USAGE: &str = "用法: huige tag install <tags.sqlite> | <search|resolve|translate|validate|related> <tag> [artist|character|general] | normalize-novelai <prompt> | format <tag> <artist|character|general> <novelai|danbooru> [weight]";
 
 pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
     let action = args.next().context(USAGE)?;
     let action = action.to_str().context(USAGE)?;
     let input = args.next().context(USAGE)?;
+    if action == "normalize-novelai" {
+        ensure!(args.next().is_none(), "{USAGE}");
+        let prompt = input.to_str().context("提示词必须为 UTF-8")?;
+        println!(
+            "{}",
+            serde_json::json!({ "prompt": normalize_novelai_prompt(prompt)? })
+        );
+        return Ok(());
+    }
     let path = TagCatalog::default_path()?;
     if action == "install" {
         ensure!(args.next().is_none(), "{USAGE}");

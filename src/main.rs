@@ -3,6 +3,7 @@ mod workspace;
 mod theme;
 mod tag_cli;
 mod tag_panel;
+mod prompt_input;
 
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Application, AssetSource, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
@@ -51,6 +52,7 @@ struct Studio {
     model: Entity<SelectState<Vec<&'static str>>>,
     prompt: Entity<InputState>,
     negative: Entity<InputState>,
+    prompt_paste_message: Option<SharedString>,
     tags: tag_panel::TagPicker,
     agent_input: Entity<InputState>,
     art: Arc<RenderImage>,
@@ -74,9 +76,12 @@ impl Studio {
             if matches!(event, InputEvent::Change) { cx.notify(); }
         })).collect();
         let model = cx.new(|cx| SelectState::new(MODELS.to_vec(), Some(IndexPath::new(0)), window, cx));
-        subs.push(cx.subscribe(&model, |_, _, _: &SelectEvent<Vec<&'static str>>, cx| cx.notify()));
-        let prompt = cx.new(|cx| InputState::new(window, cx).default_value("1girl, masterpiece, best quality"));
-        let negative = cx.new(|cx| InputState::new(window, cx));
+        subs.push(cx.subscribe(&model, |this, _, _: &SelectEvent<Vec<&'static str>>, cx| {
+            this.prompt_paste_message = None;
+            cx.notify();
+        }));
+        let prompt = cx.new(|cx| InputState::new(window, cx).auto_grow(1, 4).default_value("1girl, masterpiece, best quality"));
+        let negative = cx.new(|cx| InputState::new(window, cx).auto_grow(1, 4));
         let tags = tag_panel::TagPicker::new(window, cx);
         subs.push(cx.subscribe_in(&tags.input, window, |this, _, event, window, cx| {
             match event {
@@ -86,7 +91,7 @@ impl Studio {
             }
         }));
         let agent_input = cx.new(|cx| InputState::new(window, cx));
-        Self { inspector: 0, model, prompt, negative, tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        Self { inspector: 0, model, prompt, negative, prompt_paste_message: None, tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, status: "本地模式".into() }
     }
 
@@ -178,8 +183,11 @@ impl Render for Studio {
         }).collect::<Vec<_>>();
         let generation = div().flex().flex_col().gap_2()
             .child("生成模型").child(Select::new(&self.model).w_full())
-            .child("正向提示词").child(Input::new(&self.prompt))
-            .child("负向提示词").child(Input::new(&self.negative))
+            .child("正向提示词").child(self.prompt_input(&self.prompt, cx))
+            .child("负向提示词").child(self.prompt_input(&self.negative, cx))
+            .children(self.prompt_paste_message.iter().map(|message| {
+                div().text_xs().text_color(rgb(theme::MUTED)).child(message.clone())
+            }))
             .child(self.tag_picker(cx))
             .child(div().px_3().py_2().rounded(px(4.)).bg(rgb(theme::TOOLBAR)).text_color(rgb(theme::MUTED)).child("生成图像 · 后端未连接"));
         let agent = div().flex().flex_col().gap_3().child("创作 Agent")

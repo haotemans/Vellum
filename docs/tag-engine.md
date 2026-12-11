@@ -32,3 +32,9 @@
 使用 Python 3.11 及以上版本运行 `python3 scripts/build_tag_library.py`。脚本从固定版本的 StoryAura Danbooru 数据集读取三份 CSV，产出 `tag-output/` 下的原始 CSV、SQLite 和 SHA-256 清单。可用 `--source-dir` 从本地读取同名 CSV。工作流支持手动触发与相关文件提交触发。
 
 `cargo test --locked -p huige-core` 检查检索、别名、关联、格式化和更新回滚。`python3 scripts/check_tag_library.py tag-output/tags.sqlite` 检查真实快照。Windows GUI 的窗口截图、DPI 和输入法待实机验收。
+
+## 粘贴 NovelAI 画师串
+
+选择 NovelAI 后，粘贴到正向或负向提示词。组外的逗号、中文逗号和换行统一为逗号加空格。数字权重和括号权重的范围会保留。粘贴到提示词末尾时会自动补上分隔符。检测到未闭合的权重时，保留粘贴原文并显示字符位置。
+
+CLI 可运行 `huige tag normalize-novelai "1.2::ask (askzy)::，{{mika pikazo}}"` 来执行同一检查。该命令可以在未安装词库时运行。

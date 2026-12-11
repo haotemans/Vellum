@@ -122,7 +122,7 @@ impl Studio {
         cx.notify();
     }
 
-    fn tag_prompt_format(&self, cx: &App) -> PromptFormat {
+    pub(crate) fn tag_prompt_format(&self, cx: &App) -> PromptFormat {
         if self.model.read(cx).selected_value() == Some(&NOVELAI_MODEL) {
             PromptFormat::NovelAi
         } else {

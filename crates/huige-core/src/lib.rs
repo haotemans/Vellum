@@ -5,3 +5,4 @@ pub mod storage;
 pub mod agent;
 pub mod yuntuan;
 pub mod tags;
+pub mod novelai_prompt;
