@@ -116,6 +116,15 @@ impl Studio {
             exporting: false, queue_open: false, export_notice: None }
     }
 
+    fn project_rail_button(&self, cx: &mut Context<Self>) -> Button {
+        Button::new("toggle-project-rail").ghost().small().icon(IconName::PanelLeft)
+            .tooltip(if self.project_open { "收起项目栏" } else { "打开项目栏" })
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.project_open = !this.project_open;
+                cx.notify();
+            }))
+    }
+
     fn export(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         if self.exporting { return; }
         let texts = self.inputs.each_ref().map(|i| i.read(cx).value().to_string());
@@ -199,13 +208,6 @@ impl Render for Studio {
         }).collect::<Vec<_>>();
         let comic = self.workspace == workspace::Workspace::Comic;
         let illustration = self.workspace == workspace::Workspace::Illustration;
-        let canvas_title: SharedString = if comic {
-            "末班车".into()
-        } else if illustration {
-            self.illustration.item.as_ref().map_or_else(|| "画布".into(), |item| item.name.clone().into())
-        } else {
-            "画布".into()
-        };
         let center = if comic { canvas.into_any_element() } else if illustration {
             self.illustration_canvas(cx).into_any_element()
         } else {
@@ -237,7 +239,8 @@ impl Render for Studio {
         div().size_full().flex().flex_col().bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT))
             .child(div().min_h(px(48.)).flex_shrink_0().px_2().flex_wrap().flex().items_center().justify_between().border_b_1().border_color(rgb(theme::BORDER))
                 .child(div().flex().items_center().gap_4().child(img(self.logo.clone()).w(px(32.)).h(px(32.)))
-                    .child(div().flex().flex_wrap().gap_1().children(tabs)))
+                    .child(div().flex().flex_wrap().items_center().gap_1().children(tabs)
+                        .when(illustration, |nav| nav.child(self.project_rail_button(cx)))))
                 .child(div().flex().items_center().gap_2().when(comic, |bar| bar
                     .child(Button::new("zoom-out").label("−").on_click(cx.listener(|this,_,_,cx| { this.zoom=(this.zoom/1.15).max(0.42); cx.notify(); })))
                     .child(format!("{}%", (self.zoom*100.).round() as i32))
@@ -260,15 +263,12 @@ impl Render for Studio {
                         .child(div().text_sm().child(if comic { "四格示例" } else { "尚未创建项目" }))
                 ))
                 .child(div().flex_1().min_w(px(0.)).h_full().flex().flex_col().overflow_hidden()
-                    .child(div().flex_shrink_0().h(px(37.)).px_2().flex().items_center().gap_2()
-                        .bg(rgb(theme::TOOLBAR)).border_b_1().border_color(rgb(theme::BORDER))
-                        .child(Button::new("toggle-project-rail").ghost().small().icon(IconName::PanelLeft)
-                            .tooltip(if self.project_open { "收起项目栏" } else { "打开项目栏" })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.project_open = !this.project_open;
-                                cx.notify();
-                            })))
-                        .child(div().min_w_0().text_size(px(16.)).text_ellipsis().child(canvas_title)))
+                    .when(!illustration, |body| body.child(
+                        div().flex_shrink_0().h(px(37.)).px_2().flex().items_center().gap_2()
+                            .bg(rgb(theme::TOOLBAR)).border_b_1().border_color(rgb(theme::BORDER))
+                            .child(self.project_rail_button(cx))
+                            .child(div().min_w_0().text_size(px(16.)).text_ellipsis().child(if comic { "末班车" } else { "画布" }))
+                    ))
                     .child(div().flex_1().min_h(px(0.)).overflow_hidden().child(center))
                     .when(comic, |body| body.child(div().id("storyboard-strip").flex_shrink_0().overflow_x_scroll().flex().gap_2().p_2().bg(rgb(theme::TOOLBAR)).children((0usize..4).map(|i| div().id(("storyboard-card",i)).flex_shrink_0().w(px(66.)).h(px(56.)).rounded(px(8.)).border_1().border_color(rgb(if self.selected==i {theme::ACCENT} else {theme::BORDER})).bg(rgb(theme::SURFACE)).flex().items_center().justify_center().child(format!("分镜 {:02}",i+1)).on_click(cx.listener(move |this,_,_,cx| {this.selected=i;this.inspector=1;cx.notify();}))))))
                     .when(!illustration, |body| body.child(

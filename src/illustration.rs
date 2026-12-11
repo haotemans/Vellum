@@ -248,6 +248,7 @@ impl Studio {
             .flex()
             .flex_col()
             .gap_2()
+            .child(div().text_sm().text_ellipsis().child(item.name.clone()))
             .child(
                 div()
                     .text_sm()
