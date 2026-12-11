@@ -6,7 +6,7 @@
 | --- | --- |
 | 根目录 `huige-gpui-poc` | 桌面 UI/CLI 入口、交互与界面组装，调用 Core 和 Agent |
 | `huige-core` | 项目状态、存储、分镜提案校验、应用与撤销；不依赖 HTTP 客户端 |
-| `huige-agent` | 读取单幕快照，构造任务上下文，调用文本 Provider，输出待审批提案 |
+| `huige-agent` | 读取单幕快照，按工作区限制工具，运行可停止的模型-工具循环，输出待审批提案 |
 | `huige-provider` | 不依赖其他绘格 crate；兼容 Chat Completions 的 HTTPS 传输、鉴权、超时和响应校验 |
 
 依赖方向：应用 → Core／Agent；Agent → Core／Provider。画布、渲染、存储 crate、通用 Agent Runtime、Skills 引擎及其他工作区仍未独立，不建空壳占位。

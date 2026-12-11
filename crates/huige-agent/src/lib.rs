@@ -1,4 +1,5 @@
-//! The scene planning task: build scoped input, call a provider, and return an unwritten proposal.
+//! Creation tasks: build scoped input, call a provider, and return unwritten proposals.
+pub mod creation_task;
 use huige_core::scene_plan::{ScenePlan, SceneSnapshot};
 use huige_provider::{ChatCompletions, TextProvider};
 use serde::Deserialize;

@@ -9,6 +9,11 @@ pub trait TextProvider {
     fn complete(&self, model: &str, system: &str, input: &str) -> io::Result<String>;
 }
 
+/// Single request in a bounded tool-calling task. The host owns tool execution.
+pub trait ToolProvider {
+    fn turn(&self, model: &str, messages: &[Value], tools: &[Value]) -> io::Result<Value>;
+}
+
 pub struct ChatCompletions<'a> {
     url: Url,
     key: &'a str,
@@ -29,6 +34,14 @@ impl TextProvider for ChatCompletions<'_> {
     }
 }
 
+impl ToolProvider for ChatCompletions<'_> {
+    fn turn(&self, model: &str, messages: &[Value], tools: &[Value]) -> io::Result<Value> {
+        request_message(self.url.clone(),self.key,json!({
+            "model":model,"stream":false,"messages":messages,"tools":tools
+        }))
+    }
+}
+
 fn api_endpoint(base: &str) -> io::Result<Url> {
     let mut url = Url::parse(base.trim()).map_err(|_| invalid("请输入有效的 HTTPS API 地址"))?;
     if url.scheme() != "https" || url.host_str().is_none() ||
@@ -44,11 +57,17 @@ fn api_endpoint(base: &str) -> io::Result<Url> {
 }
 
 fn request_at(url: Url,key: &str,model: &str,system: &str,input: &str) -> io::Result<String> {
-    let body = json!({
+    let message = request_message(url,key,json!({
         "model":model,
         "stream":false,
         "messages":[{"role":"system","content":system},{"role":"user","content":input}]
-    }).to_string();
+    }))?;
+    message.get("content").and_then(Value::as_str).map(str::to_owned)
+        .ok_or_else(|| invalid("模型 API 没有返回文字提案"))
+}
+
+fn request_message(url: Url,key: &str,body: Value) -> io::Result<Value> {
+    let body = body.to_string();
     // No redirects: never forward the configured key or project data to a different host.
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all()
         .build().map_err(|_| invalid("无法启动模型 API 连接"))?;
@@ -72,8 +91,8 @@ fn request_at(url: Url,key: &str,model: &str,system: &str,input: &str) -> io::Re
             bytes.extend_from_slice(&chunk);
         }
         let result: Value = serde_json::from_slice(&bytes).map_err(|_| invalid("模型 API 回复不是 JSON"))?;
-        result.pointer("/choices/0/message/content").and_then(Value::as_str).map(str::to_owned)
-            .ok_or_else(|| invalid("模型 API 没有返回文字提案"))
+        result.pointer("/choices/0/message").filter(|m| m.is_object()).cloned()
+            .ok_or_else(|| invalid("模型 API 没有返回消息"))
     })
 }
 
