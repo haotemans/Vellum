@@ -2684,11 +2684,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
+name = "huige-agent"
+version = "0.1.0"
+dependencies = [
+ "huige-core",
+ "huige-provider",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "huige-core"
 version = "0.1.0"
 dependencies = [
+ "image",
+ "png 0.18.1",
  "rusqlite",
  "serde",
+ "serde_json",
  "tempfile",
 ]
 
@@ -2699,11 +2713,21 @@ dependencies = [
  "anyhow",
  "gpui",
  "gpui-component",
+ "huige-agent",
  "huige-core",
  "image",
  "resvg",
  "serde_json",
  "smallvec",
+]
+
+[[package]]
+name = "huige-provider"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tokio",
+ "zed-reqwest",
 ]
 
 [[package]]

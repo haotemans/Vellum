@@ -3,12 +3,67 @@ mod workspace;
 mod theme;
 mod tag_cli;
 mod tag_panel;
+mod prompt_input;
+mod artist_weights;
+mod generation_settings;
+mod gallery_panel;
+mod gallery_cli;
+mod illustration;
+mod local_agent;
+mod agent_prompt_writer;
+mod agent_cli;
+mod storyboard_ui;
+mod scene_agent_ui;
 
 use anyhow::{Context as _, Result, bail};
-use gpui::{App, Application, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
-use gpui_component::{Root, button::{Button, ButtonVariants}, input::{Input, InputEvent, InputState}};
+use gpui::{App, Application, AssetSource, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
+use gpui_component::{
+    Icon, IconName, IndexPath, Root, Sizable,
+    button::{Button, ButtonCustomVariant, ButtonVariants},
+    input::{Input, InputEvent, InputState},
+    select::{Select, SelectEvent, SelectState},
+};
+use huige_core::gallery::{Gallery, GalleryKind};
 use image::{Frame, RgbaImage};
-use std::{path::PathBuf, sync::Arc, time::{Instant, SystemTime, UNIX_EPOCH}};
+use std::{borrow::Cow, path::PathBuf, sync::Arc, time::{Instant, SystemTime, UNIX_EPOCH}};
+
+
+const NOVELAI_MODEL: &str = "NovelAI";
+const MODELS: [&str; 9] = [
+    NOVELAI_MODEL, "GPT Image", "Nano Banana", "Seedream", "Anima",
+    "NoobAI", "Krea 2", "MOSS", "ComfyUI",
+];
+
+struct WorkspaceAssets;
+
+impl WorkspaceAssets {
+    const ICONS: &[(&str, &[u8])] = &[
+        ("icons/chevron-left.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#),
+        ("icons/chevron-right.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#),
+        ("icons/chevron-down.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#),
+        ("icons/agent-chat.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11.5a7 7 0 0 1-7 7H7l-4 2 1.3-4.5A7 7 0 0 1 10 4.5h3a7 7 0 0 1 7 7Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 11.5h.01m3.5 0h.01m3.5 0h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>"#),
+        ("icons/panel-left.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></g></svg>"#),
+        ("icons/workspace-illustration.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.4"/><path d="m3 17 5-4 3 2 4-5 6 6"/></g></svg>"#),
+        ("icons/workspace-comic.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18M12 4v16"/></g></svg>"#),
+        ("icons/workspace-style.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 0 0 0 18h.7a2 2 0 0 0 1.4-3.4 1.2 1.2 0 0 1 .9-2h2.4A3.6 3.6 0 0 0 21 12a9 9 0 0 0-9-9Z"/><path d="M7.5 12h.01M9.4 7.9h.01m4.2-.6h.01m3.2 2.7h.01"/></g></svg>"#),
+        ("icons/workspace-assets.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="15" height="13" rx="2"/><path d="M7 4h12a2 2 0 0 1 2 2v10M3 16l4-3 3 2 3-4 5 5"/></g></svg>"#),
+    ];
+}
+
+impl AssetSource for WorkspaceAssets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        Ok(Self::ICONS.iter().find(|(name, _)| *name == path).map(|(_, bytes)| Cow::Borrowed(*bytes)))
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        Ok(if path == "icons" {
+            Self::ICONS.iter().map(|(name, _)| (*name).into()).collect()
+        } else {
+            Vec::new()
+        })
+    }
+}
+
 
 
 fn as_gpui_image(pixmap: resvg::tiny_skia::Pixmap) -> Result<Arc<RenderImage>> {
@@ -23,13 +78,25 @@ fn as_gpui_image(pixmap: resvg::tiny_skia::Pixmap) -> Result<Arc<RenderImage>> {
 struct Studio {
     workspace: workspace::Workspace,
     inspector: usize,
-    model: usize,
+    project_open: bool,
+    storyboard: storyboard_ui::StoryboardUi,
+    scene_agent: Entity<scene_agent_ui::SceneAgent>,
+    model: Entity<SelectState<Vec<&'static str>>>,
+    generation_settings: generation_settings::GenerationSettings,
+    gallery: gallery_panel::GalleryPanel,
+    illustration: illustration::Illustration,
     prompt: Entity<InputState>,
     negative: Entity<InputState>,
+    prompt_paste_message: Option<SharedString>,
+    artist_weights: artist_weights::ArtistWeights,
     tags: tag_panel::TagPicker,
     agent_input: Entity<InputState>,
+    agent_output: Entity<SharedString>,
+    prompt_writer: Entity<agent_prompt_writer::PromptWriter>,
+    prompt_brief: Entity<InputState>,
+    dialogues: huige_core::skills::DialogueBook,
+    last_agent_edit: [Option<huige_core::skills::DialogueEdit>; 4],
     art: Arc<RenderImage>,
-    logo: Arc<RenderImage>,
     renderer: Arc<page::Renderer>,
     inputs: [Entity<InputState>;4],
     _subs: Vec<Subscription>,
@@ -39,48 +106,104 @@ struct Studio {
     drag: Option<Point<Pixels>>,
     exporting: bool,
     queue_open: bool,
-    status: SharedString,
+    export_notice: Option<SharedString>,
 }
 
 impl Studio {
-    fn new(window: &mut Window, cx: &mut Context<Self>, renderer: Arc<page::Renderer>, art: Arc<RenderImage>, logo: Arc<RenderImage>) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>, renderer: Arc<page::Renderer>, art: Arc<RenderImage>) -> Self {
         let inputs = page::SAMPLE.map(|sample| cx.new(|cx| InputState::new(window, cx).default_value(sample)));
-        let mut subs: Vec<_> = inputs.iter().map(|input| cx.subscribe_in(input, window, |_, _, event, _, cx| {
-            if matches!(event, InputEvent::Change) { cx.notify(); }
-        })).collect();
-        let prompt = cx.new(|cx| InputState::new(window, cx).default_value("1girl, masterpiece, best quality"));
-        let negative = cx.new(|cx| InputState::new(window, cx));
-        let tags = tag_panel::TagPicker::new(window, cx);
-        subs.push(cx.subscribe_in(&tags.input, window, |this, _, event, _, cx| {
-            if matches!(event, InputEvent::Change) { this.search_tags(cx); }
+        let mut subs: Vec<_> = inputs.iter().enumerate().map(|(panel, input)| {
+            cx.subscribe_in(input, window, move |this, source, event, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let value = source.read(cx).value().to_string();
+                    let _ = this.dialogues.edit_from_gui(panel, value);
+                    cx.notify();
+                }
+            })
+        }).collect();
+        let model = cx.new(|cx| SelectState::new(MODELS.to_vec(), Some(IndexPath::new(0)), window, cx));
+        subs.push(cx.subscribe(&model, |this, _, _: &SelectEvent<Vec<&'static str>>, cx| {
+            this.prompt_paste_message = None;
+            this.artist_weights.close();
+            cx.notify();
         }));
-        let agent_input = cx.new(|cx| InputState::new(window, cx));
-        Self { inspector: 0, model: 0, prompt, negative, tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
-            exporting: false, queue_open: false, status: "本地模式".into() }
+        let generation_settings = generation_settings::GenerationSettings::new(window, cx);
+        let prompt = cx.new(|cx| InputState::new(window, cx).auto_grow(1, 4).default_value("1girl, masterpiece, best quality"));
+        subs.push(cx.subscribe(&prompt, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) { cx.notify(); }
+        }));
+        let negative = cx.new(|cx| InputState::new(window, cx).auto_grow(1, 4));
+        let tags = tag_panel::TagPicker::new(window, cx);
+        subs.push(cx.subscribe_in(&tags.input, window, |this, _, event, window, cx| {
+            match event {
+                InputEvent::Change => this.search_tags(cx),
+                InputEvent::PressEnter { .. } => this.insert_first_tag(window, cx),
+                _ => {}
+            }
+        }));
+        let agent_input = cx.new(|cx| InputState::new(window, cx)
+            .auto_grow(2, 5)
+            .placeholder("输入对白或提示词，再选择操作…"));
+        let agent_output = cx.new(|_| SharedString::from(""));
+        let prompt_writer = cx.new(|_| agent_prompt_writer::PromptWriter::default());
+        let prompt_brief = cx.new(|cx| InputState::new(window, cx)
+            .auto_grow(3, 7).placeholder("可插入模板，再填写标签或描述…"));
+        let dialogues = huige_core::skills::DialogueBook::new(page::SAMPLE);
+        let storyboard = storyboard_ui::StoryboardUi::new(window, cx);
+        let scene_agent = cx.new(|cx| scene_agent_ui::SceneAgent::new(window,cx));
+        Self { inspector: 0, project_open: true, storyboard, scene_agent, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, dialogues, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+            exporting: false, queue_open: false, export_notice: None }
+    }
+
+    fn project_rail_button(&self, cx: &mut Context<Self>) -> Button {
+        Button::new("toggle-project-rail").ghost().small().icon(IconName::PanelLeft)
+            .tooltip(if self.project_open { "收起创作过程" } else { "打开创作过程" })
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.project_open = !this.project_open;
+                cx.notify();
+            }))
     }
 
     fn export(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         if self.exporting { return; }
-        let texts = self.inputs.each_ref().map(|i| i.read(cx).value().to_string());
+        let texts: [String; 4] = std::array::from_fn(|panel| {
+            self.dialogues.inspect(panel).map(|dialogue| dialogue.text.clone()).unwrap_or_default()
+        });
         let renderer = self.renderer.clone();
         self.exporting = true;
-        self.status = "正在导出 4K PNG…".into();
+        self.export_notice = Some("正在导出 4K PNG…".into());
         cx.notify();
         let job = cx.background_spawn(async move {
             let start = Instant::now();
             let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
-            let output = std::env::current_dir()?.join(format!("huige-demo-{timestamp}.png"));
+            let directory = match huige_core::storage::LocalStore::portable_root() {
+                Some(root) => {
+                    let dir = root.join("exports");
+                    std::fs::create_dir_all(&dir)?;
+                    dir
+                },
+                None => std::env::current_dir()?,
+            };
+            let output = directory.join(format!("huige-demo-{timestamp}.png"));
             renderer.export(texts.each_ref().map(String::as_str), &output)?;
-            Ok::<_, anyhow::Error>((output, start.elapsed().as_millis()))
+            let archive = Gallery::local().and_then(|gallery| gallery.import(GalleryKind::Output, &output));
+            Ok::<_, anyhow::Error>((output, start.elapsed().as_millis(), archive))
         });
         cx.spawn(async move |this, cx| {
             let outcome = job.await;
             let _ = this.update(cx, |this, cx| {
                 this.exporting = false;
-                this.status = match outcome {
-                    Ok((path, ms)) => format!("已导出 {} · {ms} ms", path.display()).into(),
+                this.export_notice = Some(match outcome {
+                    Ok((path, ms, Ok(_))) => {
+                        this.refresh_output_gallery(cx);
+                        if this.workspace == workspace::Workspace::Illustration {
+                            this.refresh_illustration_recent(cx);
+                        }
+                        format!("已导出 {} · 已存入图库 · {ms} ms", path.display()).into()
+                    },
+                    Ok((path, _, Err(error))) => format!("已导出 {} · 图库存档失败：{error}", path.display()).into(),
                     Err(error) => format!("导出失败：{error}").into(),
-                };
+                });
                 cx.notify();
             });
         }).detach();
@@ -92,7 +215,8 @@ impl Render for Studio {
         let viewport = window.viewport_size();
         let vw: f32 = viewport.width.into();
         let vh: f32 = viewport.height.into();
-        let left_width = (vw * 0.17).clamp(120., 210.);
+        let project_visible = self.project_open && self.workspace == workspace::Workspace::Comic;
+        let left_width = if project_visible { (vw * 0.19).clamp(140., 230.) } else { 0. };
         let right_width = (vw * 0.26).clamp(210., 320.);
         let available_w = (vw - left_width - right_width - 48.).max(80.);
         let available_h = (vh - if self.queue_open { 300. } else { 220. }).max(80.);
@@ -100,8 +224,9 @@ impl Render for Studio {
         let scale = self.zoom * fit;
         let mut sheet = div().relative().flex_shrink_0().w(px(768. * scale)).h(px(1024. * scale))
             .child(img(self.art.clone()).size_full());
-        for ((x,y), input) in page::BUBBLES.into_iter().zip(&self.inputs) {
-            let lines = page::lines(input.read(cx).value().as_ref());
+        for (panel, (x,y)) in page::BUBBLES.into_iter().enumerate() {
+            let Ok(dialogue) = self.dialogues.inspect(panel) else { continue };
+            let lines = page::lines(&dialogue.text);
             if lines.is_empty() { continue; }
             sheet = sheet.child(div().absolute()
                 .left(px(x * scale)).top(px(y * scale)).w(px(270. * scale)).h(px(80. * scale))
@@ -127,84 +252,135 @@ impl Render for Studio {
                 cx.notify();
             }))
             .child(div().absolute().left(px((available_w + 48. - 768. * scale) / 2.) + self.offset.x).top(px(16.) + self.offset.y).child(sheet));
+        let tab_style = ButtonCustomVariant::new(cx)
+            .color(rgb(theme::SURFACE).into())
+            .foreground(rgb(theme::MUTED).into())
+            .hover(rgb(theme::TOOLBAR).into());
+        let active_tab_style = tab_style
+            .color(rgb(theme::SELECTED).into())
+            .foreground(rgb(theme::ACCENT).into())
+            .hover(rgb(theme::SELECTED).into());
         let tabs = workspace::Workspace::ALL.into_iter().enumerate().map(|(index, mode)| {
-            let active = self.workspace == mode;
-            div().id(("workspace", index)).px_3().py_2().rounded(px(8.))
-                .bg(rgb(if active { theme::SELECTED } else { theme::SURFACE }))
-                .text_color(rgb(if active { theme::ACCENT } else { theme::TEXT }))
-                .child(mode.label())
-                .on_click(cx.listener(move |this, _, _, cx| { this.workspace = mode; cx.notify(); }))
+            Button::new(("workspace", index))
+                .small().w(px(34.)).h(px(34.))
+                .icon(Icon::empty().path(mode.icon_path()))
+                .custom(if self.workspace == mode { active_tab_style } else { tab_style })
+                .tooltip(mode.label())
+                .tab_stop(true)
+                .on_click(cx.listener(move |this, _, _, cx| this.switch_workspace(mode, cx)))
         }).collect::<Vec<_>>();
         let comic = self.workspace == workspace::Workspace::Comic;
-        let center = if comic { canvas.into_any_element() } else {
+        let illustration = self.workspace == workspace::Workspace::Illustration;
+        let story_panel = self.storyboard.current;
+        let canvas_title = match story_panel {
+            Some((scene,panel)) if comic => format!("第 {:02} 幕 · 分镜 {:02}",scene+1,panel+1),
+            _ if comic => "末班车".into(),
+            _ => "画布".into(),
+        };
+        let center = if comic && story_panel.is_some() { self.storyboard_preview().into_any_element() }
+        else if comic { canvas.into_any_element() } else if illustration {
+            self.illustration_canvas(available_w + 48., cx).into_any_element()
+        } else {
             div().flex_1().h_full().bg(rgb(theme::CANVAS)).flex().flex_col().items_center().justify_center().gap_3()
                 .child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无创作内容")).into_any_element()
         };
-        let inspector_tabs = ["生成", "属性", "Agent"].into_iter().enumerate().map(|(i, label)| {
+        let inspector_tabs = ["生成", "属性"].into_iter().enumerate().map(|(i, label)| {
             div().id(("inspector", i)).px_3().py_2().rounded(px(4.))
                 .bg(rgb(if self.inspector == i { theme::SELECTED } else { theme::SURFACE }))
                 .child(label).on_click(cx.listener(move |this, _, _, cx| { this.inspector = i; cx.notify(); }))
         }).collect::<Vec<_>>();
-        let models = ["NovelAI", "GPT Image", "Nano Banana", "Seedream", "Anima", "NoobAI", "Krea 2", "MOSS", "ComfyUI"];
-        let model_buttons = models.into_iter().enumerate().map(|(i, label)| {
-            div().id(("model", i)).px_2().py_1().rounded(px(4.))
-                .bg(rgb(if self.model == i { theme::SELECTED } else { theme::TOOLBAR }))
-                .child(label).on_click(cx.listener(move |this, _, _, cx| { this.model = i; cx.notify(); }))
-        }).collect::<Vec<_>>();
+        let artist_weights = self.artist_weight_panel(cx);
         let generation = div().flex().flex_col().gap_2()
-            .child("生成模型").child(div().flex().flex_wrap().gap_1().children(model_buttons))
-            .child("正向提示词").child(Input::new(&self.prompt))
-            .child("负向提示词").child(Input::new(&self.negative))
+            .child("生成模型").child(Select::new(&self.model).w_full())
+            .when(self.model.read(cx).selected_value() == Some(&NOVELAI_MODEL), |panel| {
+                panel.child(self.generation_settings.panel(cx))
+            })
+            .child("正向提示词").child(self.prompt_input(&self.prompt, cx))
+            .children(artist_weights)
+            .child("负向提示词").child(self.prompt_input(&self.negative, cx))
+            .children(self.prompt_paste_message.iter().map(|message| {
+                div().text_xs().text_color(rgb(theme::MUTED)).child(message.clone())
+            }))
             .child(self.tag_picker(cx))
             .child(div().px_3().py_2().rounded(px(4.)).bg(rgb(theme::TOOLBAR)).text_color(rgb(theme::MUTED)).child("生成图像 · 后端未连接"));
-        let agent = div().flex().flex_col().gap_3().child("创作 Agent")
-            .child(div().text_sm().text_color(rgb(theme::MUTED)).child("尚未连接创作助手"))
-            .child(Input::new(&self.agent_input));
+        let dialog_layer = Root::render_dialog_layer(window, cx);
+        let toolbar = div().flex().items_center().gap_2()
+            .when(comic && story_panel.is_none(), |bar| bar
+                .child(Button::new("zoom-out").label("−").on_click(cx.listener(|this,_,_,cx| { this.zoom=(this.zoom/1.15).max(0.42); cx.notify(); })))
+                .child(format!("{}%", (self.zoom*100.).round() as i32))
+                .child(Button::new("zoom-in").label("+").on_click(cx.listener(|this,_,_,cx| { this.zoom=(this.zoom*1.15).min(2.8); cx.notify(); })))
+                .child(Button::new("fit-canvas").label("适应窗口").tooltip("恢复画布的初始缩放和位置").on_click(cx.listener(|this,_,_,cx| {
+                    this.zoom=1.; this.offset=point(px(0.),px(0.)); cx.notify();
+                })))
+                .child(Button::new("export").primary().label("导出 4K PNG").on_click(cx.listener(|this, _, window, cx| this.export(window,cx)))))
+            .when(illustration && self.illustration.item.is_some(), |bar| bar.child(self.illustration_toolbar(cx)))
+            .child(Button::new("open-agent-chat")
+                .small().w(px(34.)).h(px(34.))
+                .icon(Icon::empty().path("icons/agent-chat.svg"))
+                .custom(tab_style).tooltip("Agent").tab_stop(true)
+                .on_click(cx.listener(|this, _, window, cx| this.open_agent_dialog(window, cx))));
         div().size_full().flex().flex_col().bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT))
             .child(div().min_h(px(48.)).flex_shrink_0().px_2().flex_wrap().flex().items_center().justify_between().border_b_1().border_color(rgb(theme::BORDER))
-                .child(div().flex().items_center().gap_4().child(img(self.logo.clone()).w(px(32.)).h(px(32.))).child(div().text_size(px(20.)).child("绘格"))
-                    .child(div().flex().flex_wrap().gap_1().children(tabs)))
-                .child(div().flex().items_center().gap_2().when(comic, |bar| bar
-                    .child(Button::new("zoom-out").label("−").on_click(cx.listener(|this,_,_,cx| { this.zoom=(this.zoom/1.15).max(0.42); cx.notify(); })))
-                    .child(format!("{}%", (self.zoom*100.).round() as i32))
-                    .child(Button::new("zoom-in").label("+").on_click(cx.listener(|this,_,_,cx| { this.zoom=(this.zoom*1.15).min(2.8); cx.notify(); })))
-                    .child(Button::new("reset").label("复位").on_click(cx.listener(|this,_,_,cx| {
-                        this.zoom=1.; this.offset=point(px(0.),px(0.)); cx.notify();
-                    })))
-                    .child(Button::new("export").primary().label("导出 4K PNG").on_click(cx.listener(|this, _, window, cx| this.export(window,cx)))))))
-            
-            .child(div().flex().flex_1().min_h(px(0.)).overflow_hidden().w_full()
-                .child(div().id("project-scroll").w(px(left_width)).flex_shrink_0().h_full().overflow_y_scroll().p_3().flex().flex_col().gap_3()
-                    .border_r_1().border_color(rgb(theme::BORDER))
-                    .child(div().border_t_1().border_color(rgb(theme::BORDER)).pt_3().text_sm().text_color(rgb(theme::MUTED)).child("当前项目"))
-                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child(if comic { "四格示例" } else { "尚未创建项目" })))
+                .child(div().flex().flex_wrap().items_center().gap_1().children(tabs))
+                .child(toolbar))
+            .when(self.workspace == workspace::Workspace::Assets, |root| {
+                root.child(div().flex_1().min_h_0().w_full().child(self.gallery_panel(vw, cx)))
+            })
+            .when(self.workspace != workspace::Workspace::Assets, |root| root
+              .child(div().flex().flex_1().min_h(px(0.)).overflow_hidden().w_full()
+                .when(project_visible, |body| body.child(
+                    div().id("project-scroll").w(px(left_width)).flex_shrink_0().h_full().overflow_y_scroll().p_3().flex().flex_col().gap_2()
+                        .border_r_1().border_color(rgb(theme::BORDER))
+                        .child(self.storyboard_rail(cx))
+                ))
                 .child(div().flex_1().min_w(px(0.)).h_full().flex().flex_col().overflow_hidden()
-                    .child(div().flex_shrink_0().px_4().py_2().bg(rgb(theme::TOOLBAR)).border_b_1().border_color(rgb(theme::BORDER)).text_size(px(16.)).child(if comic { "末班车" } else { "画布" }))
+                    .when(!illustration, |body| body.child(
+                        div().flex_shrink_0().h(px(37.)).px_2().flex().items_center().gap_2()
+                            .bg(rgb(theme::TOOLBAR)).border_b_1().border_color(rgb(theme::BORDER))
+                            .when(comic, |row| row.child(self.project_rail_button(cx)))
+                            .child(div().min_w_0().text_size(px(16.)).text_ellipsis().child(canvas_title))
+                    ))
                     .child(div().flex_1().min_h(px(0.)).overflow_hidden().child(center))
-                    .when(comic, |body| body.child(div().id("storyboard-strip").flex_shrink_0().overflow_x_scroll().flex().gap_2().p_2().bg(rgb(theme::TOOLBAR)).children((0usize..4).map(|i| div().id(("storyboard-card",i)).flex_shrink_0().w(px(66.)).h(px(56.)).rounded(px(8.)).border_1().border_color(rgb(if self.selected==i {theme::ACCENT} else {theme::BORDER})).bg(rgb(theme::SURFACE)).flex().items_center().justify_center().child(format!("分镜 {:02}",i+1)).on_click(cx.listener(move |this,_,_,cx| {this.selected=i;this.inspector=1;cx.notify();}))))))
-                    .child(div().flex_shrink_0().border_t_1().border_color(rgb(theme::BORDER)).p_2()
-                        .child(Button::new("queue-toggle").label(if self.queue_open { "收起任务队列" } else { "展开任务队列" }).on_click(cx.listener(|this, _, _, cx| { this.queue_open = !this.queue_open; cx.notify(); })))
-                        .when(self.queue_open, |panel| panel.child(div().id("queue-scroll").h(px(80.)).overflow_y_scroll().text_sm().text_color(rgb(theme::MUTED)).child("暂无生成任务")))))
+                    .when(!illustration, |body| body.child(
+                        div().flex_shrink_0().border_t_1().border_color(rgb(theme::BORDER)).p_2()
+                        .child(div().flex().items_center().gap_2()
+                            .child(Button::new("queue-toggle").label(if self.queue_open { "收起任务队列" } else { "展开任务队列" }).on_click(cx.listener(|this, _, _, cx| { this.queue_open = !this.queue_open; cx.notify(); })))
+                            .when(comic, |row| row.children(self.export_notice.iter().map(|message| {
+                                use gpui_component::tooltip::Tooltip;
+                                let tooltip = message.clone();
+                                div().id("export-notice").flex_1().min_w_0().text_sm().text_color(rgb(theme::MUTED))
+                                    .text_ellipsis().child(message.clone())
+                                    .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+                            }))))
+                        .when(self.queue_open, |panel| panel.child(div().id("queue-scroll").h(px(80.)).overflow_y_scroll().text_sm().text_color(rgb(theme::MUTED)).child("暂无生成任务"))))))
                 .child(div().id("inspector-scroll").flex_shrink_0().w(px(right_width)).h_full().overflow_y_scroll().p_3().flex().flex_col().gap_4().bg(rgb(theme::SURFACE))
                     .border_l_1().border_color(rgb(theme::BORDER))
                     .child(div().flex().gap_1().children(inspector_tabs))
                     .when(self.inspector == 0, |panel| panel.child(generation))
-                    .when(self.inspector == 2, |panel| panel.child(agent))
-                    .when(self.inspector == 1 && comic, |panel| panel
+                    .when(self.inspector == 1 && illustration, |panel| panel.child(self.illustration_properties()))
+                    .when(self.inspector == 1 && comic && story_panel.is_some(), |panel| panel.child(self.storyboard_properties(cx)))
+                    .when(self.inspector == 1 && comic && story_panel.is_none(), |panel| panel
                     .child(div().pt_3().child(format!("第 {} 格 · 对白",self.selected+1)))
                     .child(Input::new(&self.inputs[self.selected]))
                     .child(div().text_sm().text_color(rgb(theme::MUTED)).child("滚轮缩放 · 按住左键拖动画布"))
-                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("对白预览与导出最多 20 字"))).when(self.inspector == 1 && !comic, |panel| panel.child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无可编辑对象")))))
-            .child(div().flex_shrink_0().min_h(px(32.)).px_4().py_1().text_sm().border_t_1()
-                .border_color(rgb(theme::BORDER)).text_color(rgb(theme::MUTED)).child(self.status.clone()))
+                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("对白预览与导出最多 20 字"))).when(self.inspector == 1 && !comic && !illustration, |panel| panel.child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无可编辑对象"))))))
+            .children(dialog_layer)
     }
 }
 
 fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
     if let Some(flag) = args.next() {
+        if flag == "--data-dir" {
+            if args.next().is_some() { bail!("--data-dir 不接受参数"); }
+            let dir = huige_core::storage::LocalStore::default_root().context("找不到本地数据目录")?;
+            println!("{}", dir.display());
+            return Ok(());
+        }
         if flag == "tag" { return tag_cli::run(args); }
-        if flag != "--export-demo" { bail!("用法: huige [--export-demo <path.png> | tag <command>]"); }
+        if flag == "gallery" { return gallery_cli::run(args); }
+        if flag == "agent" { return agent_cli::run(args); }
+        if flag != "--export-demo" { bail!("用法: huige [--data-dir | --export-demo <path.png> | tag <command> | gallery <command> | agent <command>]"); }
         let path = PathBuf::from(args.next().context("请指定输出文件")?);
         let start = Instant::now();
         page::Renderer::new().export(page::SAMPLE, &path)?;
@@ -213,15 +389,14 @@ fn main() -> Result<()> {
     }
     let renderer = Arc::new(page::Renderer::new());
     let art = as_gpui_image(renderer.render(page::RAW_PAGE)?)?;
-    let logo = as_gpui_image(renderer.render(include_str!("../assets/huige.svg"))?)?;
-    Application::new().run(move |cx: &mut App| {
+    Application::new().with_assets(WorkspaceAssets).run(move |cx: &mut App| {
         gpui_component::init(cx);
         let bounds = Bounds::centered(None, size(px(1100.), px(700.)), cx);
         cx.open_window(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             ..WindowOptions::default()
         }, |window, cx| {
-            let view = cx.new(|cx| Studio::new(window, cx, renderer, art, logo));
+            let view = cx.new(|cx| Studio::new(window, cx, renderer, art));
             cx.new(|cx| Root::new(view, window, cx))
         }).expect("无法打开绘格窗口");
         cx.activate(true);

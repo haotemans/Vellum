@@ -1,0 +1,17 @@
+﻿绘格 Windows x64 便携版
+
+1. 解压整个 ZIP 到可写的普通目录。不要在压缩包里运行。
+2. 双击 huige.exe，或双击 Start-Huige.cmd。无需安装 Rust 或 Visual Studio。
+3. portable.flag 是便携模式标记，请和 huige.exe 放在一起。
+   素材、出图、漫画分镜草稿和已安装词库均保存在 data。
+   示例漫画的 PNG 导出文件在 data\exports；不会搬动普通版的本机数据。
+4. 搬家时先关闭绘格，再复制整个目录。升级时解压到新目录，
+   把旧便携版的整个 data 复制到新版，不要用空 data 覆盖旧库。
+
+离线词库（可选）
+此包不包含大型 tags.sqlite。从对应的 Tag library 工作流安装包取得它后，
+拖到 Install-Tags.cmd，或放在 huige.exe 旁后双击 Install-Tags.cmd。
+脚本安装当前便携版的词库，替换前会确认。
+examples\comic-sample.svg 是随包提供的四格素材，绘格内部也有示例。
+VERSION.txt 用于核对来源提交。程序常规运行不要求联网。
+Windows 实机窗口和输入法的体验请以实际运行结果为准。

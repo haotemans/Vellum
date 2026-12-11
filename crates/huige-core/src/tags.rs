@@ -184,22 +184,15 @@ pub struct TagCatalog {
 
 impl TagCatalog {
     pub fn default_path() -> Result<PathBuf, TagError> {
+        if let Some(root) = crate::storage::LocalStore::portable_root() {
+            return Ok(root.join("databases/tags.sqlite"));
+        }
         if let Some(path) = env::var_os("HUIGE_TAG_DB").filter(|path| !path.is_empty()) {
             return Ok(PathBuf::from(path));
         }
-        let root = if cfg!(target_os = "windows") {
-            env::var_os("LOCALAPPDATA").map(PathBuf::from)
-        } else if cfg!(target_os = "macos") {
-            env::home_dir().map(|home| home.join("Library/Application Support"))
-        } else {
-            env::var_os("XDG_DATA_HOME")
-                .filter(|path| !path.is_empty())
-                .map(PathBuf::from)
-                .or_else(|| env::home_dir().map(|home| home.join(".local/share")))
-        };
-        Ok(root
+        Ok(crate::storage::LocalStore::default_root()
             .ok_or(TagError::NoDataDirectory)?
-            .join("Huige/databases/tags.sqlite"))
+            .join("databases/tags.sqlite"))
     }
 
     pub fn open(path: &Path) -> Result<Self, TagError> {
