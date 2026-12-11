@@ -5,7 +5,7 @@ use gpui_component::{
     button::{Button, ButtonVariants},
     input::{Input, InputState},
 };
-use huige_core::{storage::LocalStore, storyboard::Storyboard};
+use huige_core::{panel_canvas::{ColorLayer,PanelCanvas,TextBox},storage::LocalStore, storyboard::Storyboard};
 use std::{collections::BTreeSet, path::PathBuf};
 
 pub(crate) struct StoryboardUi {
@@ -15,6 +15,8 @@ pub(crate) struct StoryboardUi {
     expanded: BTreeSet<usize>,
     sample_open: bool,
     input: Entity<InputState>,
+    box_input: Entity<InputState>,
+    box_selected: Option<usize>,
     notice: Option<SharedString>,
 }
 
@@ -34,7 +36,13 @@ impl StoryboardUi {
             expanded: BTreeSet::new(),
             sample_open: true,
             input: cx.new(|cx| InputState::new(window, cx).auto_grow(3, 6).placeholder("画面、镜头或对白草稿")),
+            box_input:cx.new(|cx| InputState::new(window,cx).auto_grow(2,4).placeholder("文字框内容")),
+            box_selected:None,
         }
+    }
+
+    fn canvas(&self) -> PanelCanvas {
+        self.current.and_then(|(s,p)|self.board.panel_canvas(s,p).ok()).unwrap_or_default()
     }
 
     fn note(&self) -> &str {
@@ -106,6 +114,7 @@ impl Studio {
     fn open_story_panel(&mut self, sid: usize, pid: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.storyboard.current == Some((sid,pid)) || !self.can_leave_story_panel(cx) { return; }
         self.storyboard.current = Some((sid,pid));
+        self.storyboard.box_selected = None;
         self.storyboard.expanded.insert(sid);
         self.storyboard.notice = None;
         let note = self.storyboard.note().to_owned();
@@ -182,16 +191,87 @@ impl Studio {
             .children(self.storyboard.notice.iter().map(|msg| div().text_xs().text_color(rgb(theme::MUTED)).child(msg.clone())))
     }
 
-    pub(crate) fn storyboard_preview(&self) -> Div {
-        let note = self.storyboard.note();
-        div().flex_1().h_full().bg(rgb(theme::CANVAS)).flex().items_center().justify_center().p_4()
-            .child(div().w_full().max_w(px(520.)).max_h(px(320.)).min_h(px(176.)).rounded(px(8.))
-                .border_1().border_color(rgb(theme::BORDER)).bg(rgb(theme::SURFACE)).p_4()
-                .child(if note.is_empty() { "空白分镜".to_owned() } else { note.chars().take(400).collect() }))
+    pub(crate) fn storyboard_preview(&self, available_w:f32, available_h:f32) -> Div {
+        let w=(available_w-36.).min((available_h-20.)*1.30).clamp(96.,600.);
+        div().flex_1().h_full().bg(rgb(theme::CANVAS)).flex().items_center().justify_center().p_3()
+            .child(render_panel_canvas(&self.storyboard.canvas(),w,w/1.30,self.storyboard.box_selected))
+    }
+
+    fn edit_panel_canvas(&mut self, f:impl FnOnce(&mut PanelCanvas), cx:&mut Context<Self>) -> bool {
+        let Some((s,p))=self.storyboard.current else {return false};
+        let mut canvas=self.storyboard.canvas();
+        f(&mut canvas);
+        let mut next=self.storyboard.board.clone();
+        let result=next.set_panel_canvas(s,p,canvas).and_then(|()|self.storyboard.save(next));
+        let ok=result.is_ok();
+        self.storyboard.notice=result.err().map(|e|e.to_string().into());
+        cx.notify();
+        ok
+    }
+
+    fn select_panel_box(&mut self,index:usize,window:&mut Window,cx:&mut Context<Self>) {
+        let canvas=self.storyboard.canvas();
+        let Some(item)=canvas.boxes.get(index) else {return};
+        self.storyboard.box_selected=Some(index);
+        self.storyboard.box_input.update(cx,|input,cx|input.set_value(item.text.clone(),window,cx));
+        cx.notify();
+    }
+
+    fn canvas_inspector(&self,cx:&mut Context<Self>) -> Div {
+        let canvas=self.storyboard.canvas();
+        let layer_count=canvas.layers.len();
+        let layers=canvas.layers.iter().enumerate().map(|(i,l)| Button::new(("canvas-layer",i)).small().ghost()
+            .label(format!("{} {}",if l.hidden {"○"} else {"●"},l.name))
+            .tooltip("显示 / 隐藏图层")
+            .on_click(cx.listener(move |this,_,_,cx| {this.edit_panel_canvas(|c| {
+                if let Some(l)=c.layers.get_mut(i){ l.hidden=!l.hidden; }
+            },cx); }))).collect::<Vec<_>>();
+        let selected=self.storyboard.box_selected;
+        let boxes=canvas.boxes.iter().enumerate().map(|(i,_)|{
+            let b=Button::new(("select-box",i)).small().label(format!("{}",i+1));
+            (if selected==Some(i){b.primary()}else{b.ghost()})
+                .on_click(cx.listener(move |this,_,window,cx|this.select_panel_box(i,window,cx)))
+        }).collect::<Vec<_>>();
+        let arrows=[("left","←",-40,0),("right","→",40,0),("up","↑",0,-40),("down","↓",0,40)].into_iter()
+            .map(|(id,label,dx,dy)|Button::new(id).ghost().small().label(label)
+                .on_click(cx.listener(move |this,_,_,cx|{
+                    let Some(i)=this.storyboard.box_selected else{return};
+                    this.edit_panel_canvas(|c| if let Some(b)=c.boxes.get_mut(i){
+                        b.x=(i32::from(b.x)+dx).clamp(0,1000-i32::from(b.w)) as u16;
+                        b.y=(i32::from(b.y)+dy).clamp(0,850) as u16;
+                    },cx);
+                }))).collect::<Vec<_>>();
+        div().flex().flex_col().gap_2()
+            .child(div().flex().items_center().justify_between().child("图层")
+                .when(layer_count<8,|row|row.child(Button::new("add-color-layer").small().ghost().label("＋ 色块")
+                    .on_click(cx.listener(move |this,_,_,cx|{
+                        this.edit_panel_canvas(|c|c.layers.push(ColorLayer{name:format!("色块 {}",layer_count+1),
+                            color:if layer_count%2==0{0xdad4ed}else{0xebded0},x:100,y:100,w:800,h:800,hidden:false}),cx);
+                    })))))
+            .child(div().flex().flex_wrap().gap_1().children(layers))
+            .child(div().flex().items_center().justify_between().child("文字框")
+                .when(boxes.len()<8,|row|row.child(Button::new("add-canvas-box").small().ghost().label("＋ 文字框")
+                    .on_click(cx.listener(|this,_,window,cx|{
+                        let i=this.storyboard.canvas().boxes.len();
+                        if this.edit_panel_canvas(|c|c.boxes.push(TextBox{text:"新文字".into(),x:140,
+                            y:(100+i*95).min(850) as u16,w:460}),cx){
+                            this.select_panel_box(i,window,cx);
+                        }
+                    })))))
+            .child(div().flex().flex_wrap().gap_1().children(boxes))
+            .when_some(selected,|body,i|body
+                .child(Input::new(&self.storyboard.box_input).w_full())
+                .child(div().flex().flex_wrap().gap_1().children(arrows)
+                    .child(Button::new("save-canvas-box").small().outline().label("保存文字")
+                        .on_click(cx.listener(move |this,_,_,cx|{
+                            let text=this.storyboard.box_input.read(cx).value().to_string();
+                            this.edit_panel_canvas(|c|if let Some(b)=c.boxes.get_mut(i){b.text=text;},cx);
+                        })))))
     }
 
     pub(crate) fn storyboard_properties(&self, cx: &mut Context<Self>) -> Div {
         div().flex().flex_col().gap_2()
+            .child(self.canvas_inspector(cx))
             .child("分镜备注").child(Input::new(&self.storyboard.input).w_full())
             .child(div().flex().flex_wrap().gap_1()
                 .child(Button::new("save-story-note").small().primary().label("保存")
@@ -205,4 +285,19 @@ impl Studio {
                     }))))
             .children(self.storyboard.notice.iter().map(|msg| div().text_xs().text_color(rgb(theme::MUTED)).child(msg.clone())))
     }
+}
+
+pub(crate) fn render_panel_canvas(canvas:&PanelCanvas,w:f32,h:f32,selected:Option<usize>) -> Div {
+    let x=|v:u16|px(w*f32::from(v)/1000.);
+    let y=|v:u16|px(h*f32::from(v)/1000.);
+    div().relative().flex_shrink_0().w(px(w)).h(px(h)).overflow_hidden().bg(rgb(0xffffff))
+        .border_1().border_color(rgb(theme::BORDER))
+        .children(canvas.layers.iter().filter(|l|!l.hidden).map(|l|
+            div().absolute().left(x(l.x)).top(y(l.y)).w(x(l.w)).h(y(l.h)).bg(rgb(l.color))))
+        .children(canvas.boxes.iter().enumerate().map(|(i,b)|
+            div().absolute().left(x(b.x)).top(y(b.y)).w(x(b.w)).max_h(px(h*0.14))
+                .overflow_hidden().rounded_md().p_1().bg(rgb(0xfffaf0))
+                .border_1().border_color(rgb(if selected==Some(i){theme::ACCENT}else{0x555060}))
+                .text_color(rgb(0x25203a)).text_size(px((w*0.035).clamp(8.,19.)))
+                .child(b.text.clone())))
 }

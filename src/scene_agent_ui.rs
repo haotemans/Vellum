@@ -5,9 +5,9 @@ use gpui_component::{
     button::{Button, ButtonVariants},
     input::{Input, InputEvent, InputState},
 };
-use huige_agent::creation_task::{IllustrationSnapshot, TaskDraft, TaskResult, TaskTarget, run_with_api};
-use huige_core::scene_plan::ScenePlanReceipt;
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use huige_agent::creation_task::{IllustrationSnapshot, TaskDraft, TaskResult, TaskTarget, run_with_progress};
+use huige_core::{creation_journal,scene_plan::ScenePlanReceipt,storage::LocalStore};
+use std::{sync::{Arc, atomic::{AtomicBool, Ordering},mpsc},time::Duration,path::PathBuf};
 
 pub(crate) struct SceneAgent {
     pub(crate) visible: bool,
@@ -22,6 +22,9 @@ pub(crate) struct SceneAgent {
     prompt_receipt: Option<(IllustrationSnapshot, IllustrationSnapshot)>,
     receipt: Option<ScenePlanReceipt>,
     notice: Option<SharedString>,
+    timeline: Vec<String>,
+    journal_path:Option<PathBuf>,
+    journal_error:bool,
 }
 impl SceneAgent {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -35,14 +38,26 @@ impl SceneAgent {
                 cx.notify();
             }
         });
+        let journal_path=LocalStore::default_root().map(|p|p.join("agent/creation-session.sqlite"));
+        let history=journal_path.as_deref().map(creation_journal::load).transpose();
+        let journal_error=history.is_err();
         Self {
             visible: false,
             endpoint, key, _endpoint_change: endpoint_change,
             model: cx.new(|cx| InputState::new(window,cx).placeholder("API 的对话模型 ID")),
             task: cx.new(|cx| InputState::new(window,cx).auto_grow(2,4)
                 .placeholder("例如：补三个分镜，保留角色服装和对白")),
-            working: false, pending: None, cancel: None, prompt_receipt: None, receipt: None, notice: None,
+            working: false, pending: None, cancel: None, prompt_receipt: None, receipt: None, notice: None, timeline:history.ok().flatten().unwrap_or_default(),journal_path,journal_error,
         }
+    }
+
+    fn remember(&mut self,line:String) {
+        if let Some(p)=self.journal_path.as_deref() {
+            if creation_journal::append(p,&line).is_err() { self.journal_error=true; }
+        }
+        self.timeline.push(line);
+        let excess=self.timeline.len().saturating_sub(32);
+        if excess>0 { self.timeline.drain(..excess); }
     }
 }
 
@@ -90,7 +105,9 @@ impl Studio {
         };
         let cancel = Arc::new(AtomicBool::new(false));
         let token = cancel.clone();
+        let task_summary=task.chars().take(160).collect::<String>();
         state.update(cx, |view,cx| {
+            view.remember(format!("你：{task_summary}"));
             view.cancel = Some(cancel);
             view.working = true;
             view.pending = None;
@@ -99,10 +116,23 @@ impl Studio {
         });
         let sent_endpoint = endpoint.clone();
         let sent_model = model.clone();
+        let (send_step,receive_step)=mpsc::channel();
+        let executor=cx.background_executor().clone();
         let job = cx.background_spawn(async move {
-            run_with_api(snapshot,&endpoint,&key,&model,&task,|| token.load(Ordering::Relaxed))
+            run_with_progress(snapshot,&endpoint,&key,&model,&task,
+                || token.load(Ordering::Relaxed), move |step| {let _=send_step.send(step);})
         });
         cx.spawn(async move |studio, cx| {
+            loop {
+                match receive_step.try_recv() {
+                    Ok(step) => {let _=studio.update(cx,|_,cx|state.update(cx,|view,cx|{
+                        view.remember(step);
+                        cx.notify();
+                    }));}
+                    Err(mpsc::TryRecvError::Empty) => executor.timer(Duration::from_millis(130)).await,
+                    Err(mpsc::TryRecvError::Disconnected)=>break,
+                }
+            }
             let result = job.await;
             let _ = studio.update(cx, |_,cx| state.update(cx, |view,cx| {
                 view.working = false;
@@ -115,7 +145,10 @@ impl Studio {
                 }
                 match result {
                     Ok(plan) => { view.pending = Some(plan); view.notice = None; },
-                    Err(error) => { view.notice = Some(error.to_string().into()); },
+                    Err(error) => {
+                        view.remember(error.to_string());
+                        view.notice = Some(error.to_string().into());
+                    },
                 }
                 cx.notify();
             }));
@@ -133,7 +166,9 @@ impl Studio {
                         Ok(receipt) => {
                             view.pending = None;
                             view.receipt = Some(receipt);
-                            view.notice = Some(format!("已新增 {} 个分镜",plan.additions().len()).into());
+                            let status=format!("已写回 {} 个分镜画布",plan.additions().len());
+                            view.remember(status.clone());
+                            view.notice = Some(status.into());
                         },
                         Err(error) => { view.notice = Some(error.to_string().into()); },
                     }
@@ -153,6 +188,7 @@ impl Studio {
                         Ok(next) => {
                             view.pending = None;
                             view.prompt_receipt = Some((before,next));
+                            view.remember("提示词已应用，未出图".into());
                             view.notice = Some("提示词已应用，未出图".into());
                         },
                         Err(error) => { view.notice = Some(error.to_string().into()); },
@@ -212,6 +248,10 @@ pub(crate) fn panel(state: &Entity<SceneAgent>, studio: &WeakEntity<Studio>, sce
                 .on_click(move |_,_,cx| back.update(cx,|view,cx| { view.visible = false; cx.notify(); }))))
         .child(settings)
         .child(div().text_xs().text_color(rgb(theme::MUTED)).child("启动后最多四轮请求；只在工具读取时发送当前幕或当前插画提示词，不上传图片。可能消耗 API 额度。"))
+        .when(view.journal_error,|body|body.child(div().text_xs().child("本地任务记录暂不可写；当前任务仍可继续。")))
+        .when(!view.timeline.is_empty(),|body|body.child(div().id("creation-task-timeline").max_h(px(160.)).overflow_y_scroll()
+            .child(div().flex().flex_col().gap_1().children(view.timeline.iter().rev().map(|line|
+                div().p_1().text_sm().child(line.clone()))))))
         .child(Input::new(&view.task).w_full())
         .when(!view.working && (scene.is_some() || illustration), |box_| box_.child(
             Button::new("scene-agent-ask").small().primary().label("用 API 执行任务")
@@ -223,14 +263,16 @@ pub(crate) fn panel(state: &Entity<SceneAgent>, studio: &WeakEntity<Studio>, sce
                 view.notice = Some("已停止后续调用，等待正在发送的请求返回".into());
                 cx.notify();
             }))))
-        .when_some(view.pending.as_ref(), |box_,result| {
+        .when_some(view.pending.as_ref().filter(|r| matches!(&r.draft,TaskDraft::Illustration{..})==illustration), |box_,result| {
             let preview = match &result.draft {
                 TaskDraft::Comic(plan) => {
                     let from = plan.source().existing_count();
                     div().flex().flex_col().gap_2()
                         .child(format!("第 {:02} 幕 · 保留 {} 格，新增 {} 格",plan.source().scene_number(),from,plan.additions().len()))
                         .children(plan.additions().iter().enumerate().map(|(i,note)| div().p_2().rounded_md().bg(rgb(theme::TOOLBAR))
-                            .child(format!("＋ 分镜 {:02} · {note}",from+i+1))))
+                            .child(format!("＋ 分镜 {:02} · {note}",from+i+1))
+                            .when_some(plan.drawings().get(i),|card,canvas|
+                                card.child(crate::storyboard_ui::render_panel_canvas(canvas,144.,111.,None)))))
                 },
                 TaskDraft::Illustration{before,positive,negative} => div().flex().flex_col().gap_2()
                     .child(format!("{} · 正向提示词",before.model)).child(positive.clone())

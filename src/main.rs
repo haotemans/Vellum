@@ -277,7 +277,7 @@ impl Render for Studio {
             _ if comic => "末班车".into(),
             _ => "画布".into(),
         };
-        let center = if comic && story_panel.is_some() { self.storyboard_preview().into_any_element() }
+        let center = if comic && story_panel.is_some() { self.storyboard_preview(available_w,available_h).into_any_element() }
         else if comic { canvas.into_any_element() } else if illustration {
             self.illustration_canvas(available_w + 48., cx).into_any_element()
         } else {

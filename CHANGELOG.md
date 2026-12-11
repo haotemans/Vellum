@@ -1,5 +1,6 @@
 # Changelog
 ## Unreleased
+- 创作 Agent 增加本地会话任务记录、实时计划和可预览的多格画布；确认后写回独立色块图层与可编辑文字框。
 - 创作 Agent 支持漫画及插画的有限工具调用、提案确认、撤销和停止后续请求。
 - 将分镜 Agent 任务和 HTTPS Provider 从 Core 拆为独立 crate；新增下载便携产物后的 Windows 命令行检查。
 - 创作 Agent 改为自配 OpenAI 兼容 HTTPS 文本 API；不要求本机模型，Key 不写盘，切换地址时清空。

@@ -1,6 +1,7 @@
 //! Typed scene proposals and receipts used by any host. No network.
 use crate::storyboard::MAX_PANELS;
-use std::io;
+use std::{collections::BTreeMap,io};
+use crate::panel_canvas::PanelCanvas;
 
 const MAX_NEW: usize = 12;
 const MAX_DETAIL: usize = 1_500;
@@ -9,6 +10,7 @@ const MAX_DETAIL: usize = 1_500;
 pub struct SceneSnapshot {
     pub(crate) index: usize,
     pub(crate) notes: Vec<String>,
+    pub(crate) canvases: BTreeMap<usize,PanelCanvas>,
 }
 impl SceneSnapshot {
     pub fn scene_number(&self) -> usize { self.index + 1 }
@@ -20,6 +22,7 @@ impl SceneSnapshot {
 pub struct ScenePlan {
     pub(crate) source: SceneSnapshot,
     pub(crate) additions: Vec<String>,
+    pub(crate) drawings: Vec<PanelCanvas>,
 }
 impl ScenePlan {
     pub fn new(source: SceneSnapshot, proposed: Vec<String>) -> io::Result<Self> {
@@ -35,9 +38,16 @@ impl ScenePlan {
             }
             additions.push(note.to_owned());
         }
-        Ok(Self { source, additions })
+        Ok(Self { source, additions, drawings: Vec::new() })
     }
 
+    pub fn with_drawings(mut self, drawings: Vec<PanelCanvas>) -> io::Result<Self> {
+        if drawings.len()!=self.additions.len() { return Err(io::Error::other("分镜与画布数量不一致")); }
+        for drawing in &drawings { drawing.validate()?; }
+        self.drawings=drawings;
+        Ok(self)
+    }
+    pub fn drawings(&self) -> &[PanelCanvas] { &self.drawings }
     pub fn source(&self) -> &SceneSnapshot { &self.source }
     pub fn additions(&self) -> &[String] { &self.additions }
 }

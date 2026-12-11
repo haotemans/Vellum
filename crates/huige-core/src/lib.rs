@@ -14,3 +14,5 @@ pub mod prompt_writer;
 pub mod agent_tools;
 pub mod storyboard;
 pub mod scene_plan;
+pub mod panel_canvas;
+pub mod creation_journal;
