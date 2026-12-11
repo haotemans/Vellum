@@ -1,5 +1,5 @@
-use crate::{Studio, theme};
-use gpui::{Context, Div, Entity, SharedString, Task, Window, div, prelude::*, px, rgb};
+use crate::{NOVELAI_MODEL, Studio, theme};
+use gpui::{App, Context, Div, Entity, SharedString, Task, Window, div, prelude::*, px, rgb};
 use gpui_component::{
     Sizable, StyledExt as _,
     button::{Button, ButtonCustomVariant, ButtonVariants},
@@ -86,7 +86,7 @@ impl Studio {
     }
 
     fn insert_tag(&mut self, tag: &Tag, window: &mut Window, cx: &mut Context<Self>) {
-        let format = self.tag_prompt_format();
+        let format = self.tag_prompt_format(cx);
         let weight_input = self.tags.weight.read(cx).value();
         let value = weight_input.trim();
         let weight = if format == PromptFormat::NovelAi && !value.is_empty() {
@@ -122,8 +122,8 @@ impl Studio {
         cx.notify();
     }
 
-    fn tag_prompt_format(&self) -> PromptFormat {
-        if self.model == 0 {
+    fn tag_prompt_format(&self, cx: &App) -> PromptFormat {
+        if self.model.read(cx).selected_value() == Some(&NOVELAI_MODEL) {
             PromptFormat::NovelAi
         } else {
             PromptFormat::Danbooru
@@ -177,7 +177,7 @@ impl Studio {
                 }))
             });
 
-        let format = self.tag_prompt_format();
+        let format = self.tag_prompt_format(cx);
         let chip_style = ButtonCustomVariant::new(cx)
             .color(rgb(theme::SURFACE).into())
             .foreground(rgb(theme::TEXT).into())
@@ -240,7 +240,7 @@ impl Studio {
                             .child("添加到"),
                     )
                     .children(targets)
-                    .when(self.model == 0, |row| {
+                    .when(format == PromptFormat::NovelAi, |row| {
                         row.child(
                             div()
                                 .w(px(74.))

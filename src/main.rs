@@ -5,10 +5,35 @@ mod tag_cli;
 mod tag_panel;
 
 use anyhow::{Context as _, Result, bail};
-use gpui::{App, Application, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
-use gpui_component::{Root, button::{Button, ButtonVariants}, input::{Input, InputEvent, InputState}};
+use gpui::{App, Application, AssetSource, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
+use gpui_component::{
+    IndexPath, Root,
+    button::{Button, ButtonVariants},
+    input::{Input, InputEvent, InputState},
+    select::{Select, SelectEvent, SelectState},
+};
 use image::{Frame, RgbaImage};
-use std::{path::PathBuf, sync::Arc, time::{Instant, SystemTime, UNIX_EPOCH}};
+use std::{borrow::Cow, path::PathBuf, sync::Arc, time::{Instant, SystemTime, UNIX_EPOCH}};
+
+
+const NOVELAI_MODEL: &str = "NovelAI";
+const MODELS: [&str; 9] = [
+    NOVELAI_MODEL, "GPT Image", "Nano Banana", "Seedream", "Anima",
+    "NoobAI", "Krea 2", "MOSS", "ComfyUI",
+];
+
+struct WorkspaceAssets;
+
+impl AssetSource for WorkspaceAssets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        const CHEVRON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
+        Ok((path == "icons/chevron-down.svg").then_some(Cow::Borrowed(CHEVRON)))
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        Ok(if path == "icons" { vec!["icons/chevron-down.svg".into()] } else { Vec::new() })
+    }
+}
 
 
 fn as_gpui_image(pixmap: resvg::tiny_skia::Pixmap) -> Result<Arc<RenderImage>> {
@@ -23,7 +48,7 @@ fn as_gpui_image(pixmap: resvg::tiny_skia::Pixmap) -> Result<Arc<RenderImage>> {
 struct Studio {
     workspace: workspace::Workspace,
     inspector: usize,
-    model: usize,
+    model: Entity<SelectState<Vec<&'static str>>>,
     prompt: Entity<InputState>,
     negative: Entity<InputState>,
     tags: tag_panel::TagPicker,
@@ -48,6 +73,8 @@ impl Studio {
         let mut subs: Vec<_> = inputs.iter().map(|input| cx.subscribe_in(input, window, |_, _, event, _, cx| {
             if matches!(event, InputEvent::Change) { cx.notify(); }
         })).collect();
+        let model = cx.new(|cx| SelectState::new(MODELS.to_vec(), Some(IndexPath::new(0)), window, cx));
+        subs.push(cx.subscribe(&model, |_, _, _: &SelectEvent<Vec<&'static str>>, cx| cx.notify()));
         let prompt = cx.new(|cx| InputState::new(window, cx).default_value("1girl, masterpiece, best quality"));
         let negative = cx.new(|cx| InputState::new(window, cx));
         let tags = tag_panel::TagPicker::new(window, cx);
@@ -59,7 +86,7 @@ impl Studio {
             }
         }));
         let agent_input = cx.new(|cx| InputState::new(window, cx));
-        Self { inspector: 0, model: 0, prompt, negative, tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        Self { inspector: 0, model, prompt, negative, tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, status: "本地模式".into() }
     }
 
@@ -149,14 +176,8 @@ impl Render for Studio {
                 .bg(rgb(if self.inspector == i { theme::SELECTED } else { theme::SURFACE }))
                 .child(label).on_click(cx.listener(move |this, _, _, cx| { this.inspector = i; cx.notify(); }))
         }).collect::<Vec<_>>();
-        let models = ["NovelAI", "GPT Image", "Nano Banana", "Seedream", "Anima", "NoobAI", "Krea 2", "MOSS", "ComfyUI"];
-        let model_buttons = models.into_iter().enumerate().map(|(i, label)| {
-            div().id(("model", i)).px_2().py_1().rounded(px(4.))
-                .bg(rgb(if self.model == i { theme::SELECTED } else { theme::TOOLBAR }))
-                .child(label).on_click(cx.listener(move |this, _, _, cx| { this.model = i; cx.notify(); }))
-        }).collect::<Vec<_>>();
         let generation = div().flex().flex_col().gap_2()
-            .child("生成模型").child(div().flex().flex_wrap().gap_1().children(model_buttons))
+            .child("生成模型").child(Select::new(&self.model).w_full())
             .child("正向提示词").child(Input::new(&self.prompt))
             .child("负向提示词").child(Input::new(&self.negative))
             .child(self.tag_picker(cx))
@@ -218,7 +239,7 @@ fn main() -> Result<()> {
     let renderer = Arc::new(page::Renderer::new());
     let art = as_gpui_image(renderer.render(page::RAW_PAGE)?)?;
     let logo = as_gpui_image(renderer.render(include_str!("../assets/huige.svg"))?)?;
-    Application::new().run(move |cx: &mut App| {
+    Application::new().with_assets(WorkspaceAssets).run(move |cx: &mut App| {
         gpui_component::init(cx);
         let bounds = Bounds::centered(None, size(px(1100.), px(700.)), cx);
         cx.open_window(WindowOptions {
