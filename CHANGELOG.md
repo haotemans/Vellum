@@ -7,3 +7,5 @@
 - GPUI/Core 集成、真实推理及 Windows 实机验证仍待完成。
 
 - GPUI 默认浅色主题、生成/属性/Agent 面板切换、模型选择与提示词输入、任务队列空状态；未连接生成后端。
+
+- Windows release EXE CI and local dist download script.
