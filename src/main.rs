@@ -1,4 +1,5 @@
 mod page;
+mod workspace;
 
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Application, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
@@ -18,6 +19,7 @@ fn as_gpui_image(pixmap: resvg::tiny_skia::Pixmap) -> Result<Arc<RenderImage>> {
 }
 
 struct Studio {
+    workspace: workspace::Workspace,
     art: Arc<RenderImage>,
     logo: Arc<RenderImage>,
     renderer: Arc<page::Renderer>,
@@ -37,7 +39,7 @@ impl Studio {
         let subs = inputs.iter().map(|input| cx.subscribe_in(input, window, |_, _, event, _, cx| {
             if matches!(event, InputEvent::Change) { cx.notify(); }
         })).collect();
-        Self { art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        Self { workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, status: "测试素材 · 不调用任何云端 API".into() }
     }
 
@@ -85,7 +87,7 @@ impl Render for Studio {
                 .flex().flex_col().items_center().justify_center()
                 .children(lines.into_iter().map(|line| div().child(line))));
         }
-        let canvas = div().id("canvas").relative().flex_1().h_full().overflow_hidden().bg(rgb(0xecece6))
+        let canvas = div().id("canvas").relative().flex_1().h_full().overflow_hidden().bg(rgb(0x171a20))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &gpui::MouseDownEvent, _, _| { this.drag = Some(e.position); }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &gpui::MouseUpEvent, _, _| { this.drag = None; }))
             .on_mouse_move(cx.listener(|this, e: &gpui::MouseMoveEvent, _, cx| {
@@ -105,27 +107,47 @@ impl Render for Studio {
             Button::new(("panel", index)).label(format!("{:02}", index+1))
                 .on_click(cx.listener(move |this, _, _, cx| { this.selected = index; cx.notify(); }))
         });
-        div().size_full().flex().flex_col().bg(rgb(0xfafaf6)).text_color(rgb(0x202627))
-            .child(div().h(px(56.)).flex_shrink_0().px_5().flex().items_center().justify_between().border_b_1().border_color(rgb(0xe3e5df))
+        let tabs = workspace::Workspace::ALL.into_iter().enumerate().map(|(index, mode)| {
+            let active = self.workspace == mode;
+            div().id(("workspace", index)).px_3().py_2().rounded(px(4.))
+                .bg(rgb(if active { 0x353d49 } else { 0x20242b }))
+                .text_color(rgb(if active { 0xffffff } else { 0xaeb7c5 }))
+                .child(mode.label())
+                .on_click(cx.listener(move |this, _, _, cx| { this.workspace = mode; cx.notify(); }))
+        }).collect::<Vec<_>>();
+        let comic = self.workspace == workspace::Workspace::Comic;
+        let center = if comic { canvas } else {
+            div().flex_1().h_full().bg(rgb(0x171a20)).flex().flex_col().items_center().justify_center().gap_3()
+                .child(div().text_size(px(22.)).child(self.workspace.label()))
+                .child(div().text_sm().text_color(rgb(0x929dad)).child("工作空间功能待接入"))
+        };
+        div().size_full().flex().flex_col().bg(rgb(0x20242b)).text_color(rgb(0xe4e8ef))
+            .child(div().h(px(56.)).flex_shrink_0().px_5().flex().items_center().justify_between().border_b_1().border_color(rgb(0x353b45))
                 .child(div().flex().items_center().gap_4().child(img(self.logo.clone()).w(px(66.)).h(px(28.)))
-                    .child(div().text_sm().text_color(rgb(0x536365)).child("末班车 · 四格 / 技术原型")))
-                .child(div().flex().items_center().gap_2()
+                    .child(div().flex().gap_1().children(tabs)))
+                .child(div().flex().items_center().gap_2().when(comic, |bar| bar
                     .child(format!("{}%", (self.zoom*100.).round() as i32))
                     .child(Button::new("reset").label("复位").on_click(cx.listener(|this,_,_,cx| {
                         this.zoom=1.; this.offset=point(px(0.),px(0.)); cx.notify();
                     })))
-                    .child(Button::new("export").primary().label("导出 4K PNG").on_click(cx.listener(|this, _, window, cx| this.export(window,cx))))))
-            .child(div().flex().flex_1().overflow_hidden().w_full().child(canvas)
-                .child(div().flex_shrink_0().w(px(306.)).h_full().p_5().flex().flex_col().gap_4().bg(rgb(0xffffff))
-                    .border_l_1().border_color(rgb(0xe3e5df))
-                    .child("分镜")
+                    .child(Button::new("export").primary().label("导出 4K PNG").on_click(cx.listener(|this, _, window, cx| this.export(window,cx)))))))
+            .child(div().flex().flex_1().overflow_hidden().w_full()
+                .child(div().w(px(190.)).flex_shrink_0().h_full().p_4().flex().flex_col().gap_3()
+                    .border_r_1().border_color(rgb(0x353b45))
+                    .child(div().text_sm().text_color(rgb(0x929dad)).child("项目 / 资源"))
+                    .child(self.workspace.label())
+                    .child(div().text_sm().text_color(rgb(0x929dad)).child(if comic { "末班车 · 四格示例" } else { "尚未创建项目" })))
+                .child(center)
+                .child(div().flex_shrink_0().w(px(306.)).h_full().p_5().flex().flex_col().gap_4().bg(rgb(0x252a32))
+                    .border_l_1().border_color(rgb(0x353b45))
+                    .when(comic, |panel| panel.child("分镜")
                     .child(div().flex().gap_2().children(panels))
                     .child(div().pt_3().child(format!("第 {} 格 · 对白",self.selected+1)))
                     .child(Input::new(&self.inputs[self.selected]))
-                    .child(div().text_sm().text_color(rgb(0x536365)).child("滚轮缩放 · 按住左键拖动画布"))
-                    .child(div().text_sm().text_color(rgb(0x536365)).child("对白预览与导出最多 20 字"))))
+                    .child(div().text_sm().text_color(rgb(0x929dad)).child("滚轮缩放 · 按住左键拖动画布"))
+                    .child(div().text_sm().text_color(rgb(0x929dad)).child("对白预览与导出最多 20 字"))).when(!comic, |panel| panel.child("属性").child(div().text_sm().text_color(rgb(0x929dad)).child("暂无可编辑对象")))))
             .child(div().flex_shrink_0().min_h(px(32.)).px_4().py_1().text_sm().border_t_1()
-                .border_color(rgb(0xe3e5df)).text_color(rgb(0x536365)).child(self.status.clone()))
+                .border_color(rgb(0x353b45)).text_color(rgb(0x929dad)).child(self.status.clone()))
     }
 }
 
@@ -144,7 +166,7 @@ fn main() -> Result<()> {
     let logo = as_gpui_image(renderer.render(include_str!("../assets/huige.svg"))?)?;
     Application::new().run(move |cx: &mut App| {
         gpui_component::init(cx);
-        let bounds = Bounds::centered(None, size(px(1100.), px(760.)), cx);
+        let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
         cx.open_window(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             ..WindowOptions::default()
