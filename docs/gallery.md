@@ -11,8 +11,11 @@
 .\huige.exe gallery save-output .\output.png
 .\huige.exe gallery list materials
 .\huige.exe gallery list outputs
+.\huige.exe gallery settings .\novelai-original.png
 ```
 
 命令输出 JSON。Windows 实机文件选择器、预览和外部原图打开待验收。
 
 插画页的「最近图片」来自本地图库里的最近出图与打开记录。素材通过插画页导入，或在图库选择「在插画中打开」后进入最近列表。浏览缩略条不会打乱当前左右顺序。
+
+选择带有可读取生成参数的 NovelAI PNG 时，缩略条右侧会出现「套用参数」。它读取存档原图的 PNG 文本元数据，已有图库条目可以直接使用。CLI 的 `gallery settings` 读取同一份数据，返回 JSON，参数缺失或超出面板支持范围时返回 `null`。当前范围为 PNG 文本中可映射到生成面板的参数。

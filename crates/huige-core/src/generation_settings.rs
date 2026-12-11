@@ -8,7 +8,7 @@ pub const NOVELAI_STEPS_MIN: u32 = 1;
 pub const NOVELAI_STEPS_MAX: u32 = 50;
 pub const NOVELAI_STEPS_DEFAULT: u32 = 28;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum NovelAiSampler {
     EulerAncestral,
     Euler,
@@ -43,6 +43,20 @@ impl NovelAiSampler {
             Self::DpmFast => "DPM Fast",
             Self::Ddim => "DDIM",
         }
+    }
+
+    pub fn from_novelai_id(id: &str) -> Option<Self> {
+        Some(match id {
+            "k_euler_ancestral" => Self::EulerAncestral,
+            "k_euler" => Self::Euler,
+            "k_dpmpp_2m" => Self::Dpmpp2m,
+            "k_dpmpp_2s_ancestral" => Self::Dpmpp2sAncestral,
+            "k_dpmpp_sde" => Self::DpmppSde,
+            "k_dpm_2" => Self::Dpm2,
+            "k_dpm_fast" => Self::DpmFast,
+            "ddim" | "ddim_v3" => Self::Ddim,
+            _ => return None,
+        })
     }
 }
 

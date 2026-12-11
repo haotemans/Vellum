@@ -178,7 +178,8 @@ impl Render for Studio {
         let viewport = window.viewport_size();
         let vw: f32 = viewport.width.into();
         let vh: f32 = viewport.height.into();
-        let left_width = if self.project_open { (vw * 0.17).clamp(120., 210.) } else { 0. };
+        let project_visible = self.project_open && self.workspace != workspace::Workspace::Illustration;
+        let left_width = if project_visible { (vw * 0.17).clamp(120., 210.) } else { 0. };
         let right_width = (vw * 0.26).clamp(210., 320.);
         let available_w = (vw - left_width - right_width - 48.).max(80.);
         let available_h = (vh - if self.queue_open { 300. } else { 220. }).max(80.);
@@ -263,8 +264,7 @@ impl Render for Studio {
         div().size_full().flex().flex_col().bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT))
             .child(div().min_h(px(48.)).flex_shrink_0().px_2().flex_wrap().flex().items_center().justify_between().border_b_1().border_color(rgb(theme::BORDER))
                 .child(div().flex().items_center().gap_4().child(img(self.logo.clone()).w(px(32.)).h(px(32.)))
-                    .child(div().flex().flex_wrap().items_center().gap_1().children(tabs)
-                        .when(illustration, |nav| nav.child(self.project_rail_button(cx)))))
+                    .child(div().flex().flex_wrap().items_center().gap_1().children(tabs)))
                 .child(div().flex().items_center().gap_2().when(comic, |bar| bar
                     .child(Button::new("zoom-out").label("−").on_click(cx.listener(|this,_,_,cx| { this.zoom=(this.zoom/1.15).max(0.42); cx.notify(); })))
                     .child(format!("{}%", (self.zoom*100.).round() as i32))
@@ -280,7 +280,7 @@ impl Render for Studio {
             })
             .when(self.workspace != workspace::Workspace::Assets, |root| root
               .child(div().flex().flex_1().min_h(px(0.)).overflow_hidden().w_full()
-                .when(self.project_open, |body| body.child(
+                .when(project_visible, |body| body.child(
                     div().id("project-scroll").w(px(left_width)).flex_shrink_0().h_full().overflow_y_scroll().p_3().flex().flex_col().gap_2()
                         .border_r_1().border_color(rgb(theme::BORDER))
                         .child(div().text_xs().text_color(rgb(theme::MUTED)).child("当前项目"))

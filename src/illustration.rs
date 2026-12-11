@@ -1,14 +1,15 @@
-use crate::{Studio, theme, workspace::Workspace};
+use crate::{NOVELAI_MODEL, Studio, theme, workspace::Workspace};
 use anyhow::{Context as _, Result};
 use gpui::{
     Context, Div, FocusHandle, KeyDownEvent, MouseButton, ObjectFit, PathPromptOptions, Pixels,
-    Point, SharedString, Task, div, img, point, prelude::*, px, relative, rgb,
+    Point, SharedString, Task, Window, div, img, point, prelude::*, px, relative, rgb,
 };
 use gpui_component::{
     Disableable, IconName, Sizable,
     button::{Button, ButtonCustomVariant, ButtonVariants},
 };
 use huige_core::gallery::{Gallery, GalleryItem, GalleryKind};
+use huige_core::image_parameters::NovelAiImageParameters;
 
 const RECENT_LIMIT: usize = 24;
 const VISIBLE_RECENT: usize = 5;
@@ -44,6 +45,8 @@ pub struct Illustration {
     drag: Option<Point<Pixels>>,
     notice: Option<SharedString>,
     pending: Option<Task<()>>,
+    parameters: Option<NovelAiImageParameters>,
+    reading_parameters: Option<Task<()>>,
 }
 
 impl Illustration {
@@ -57,6 +60,8 @@ impl Illustration {
             drag: None,
             notice: None,
             pending: None,
+            parameters: None,
+            reading_parameters: None,
         }
     }
     fn set_item(&mut self, item: GalleryItem) {
@@ -90,9 +95,50 @@ impl Illustration {
 }
 
 impl Studio {
+    fn preview_illustration(&mut self, item: GalleryItem, cx: &mut Context<Self>) {
+        let path = item.original.clone();
+        self.illustration.set_item(item);
+        self.illustration.parameters = None;
+        self.illustration.reading_parameters = None;
+        if !path.extension().is_some_and(|extension| extension == "png") {
+            return;
+        }
+        let read = cx.background_spawn(async move { NovelAiImageParameters::read_png(&path) });
+        self.illustration.reading_parameters = Some(cx.spawn(async move |this, cx| {
+            let parameters = read.await;
+            let _ = this.update(cx, |this, cx| {
+                this.illustration.reading_parameters = None;
+                this.illustration.parameters = parameters;
+                cx.notify();
+            });
+        }));
+    }
+
+    fn apply_illustration_parameters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(parameters) = &self.illustration.parameters else {
+            return;
+        };
+        self.model.update(cx, |model, cx| {
+            model.set_selected_value(&NOVELAI_MODEL, window, cx)
+        });
+        self.generation_settings
+            .apply_image_parameters(parameters, window, cx);
+        self.prompt.update(cx, |input, cx| {
+            input.set_value(parameters.prompt.clone(), window, cx)
+        });
+        self.negative.update(cx, |input, cx| {
+            input.set_value(parameters.negative_prompt.clone(), window, cx)
+        });
+        self.artist_weights.close();
+        self.prompt_paste_message = None;
+        self.inspector = 0;
+        self.illustration.notice = Some("已套用参数".into());
+        cx.notify();
+    }
+
     pub fn open_gallery_illustration(&mut self, item: GalleryItem, cx: &mut Context<Self>) {
         self.illustration.pending = None;
-        self.illustration.set_item(item.clone());
+        self.preview_illustration(item.clone(), cx);
         self.illustration.recent.pending_opened.push(item);
         self.refresh_illustration_recent(cx);
         self.workspace = Workspace::Illustration;
@@ -134,7 +180,7 @@ impl Studio {
                 this.illustration.pending = None;
                 match outcome {
                     Ok(Some(item)) => {
-                        this.illustration.set_item(item.clone());
+                        this.preview_illustration(item.clone(), cx);
                         this.illustration.recent.pending_opened.push(item);
                         this.refresh_illustration_recent(cx);
                     }
@@ -189,7 +235,7 @@ impl Studio {
     fn select_recent_illustration(&mut self, index: usize, cx: &mut Context<Self>) {
         if let Some(item) = self.illustration.recent.entries.get(index).cloned() {
             self.illustration.pending = None;
-            self.illustration.set_item(item);
+            self.preview_illustration(item, cx);
             cx.notify();
         }
     }
@@ -235,7 +281,18 @@ impl Studio {
         }
 
         let selected = view.selected_recent();
-        let visible = (((width - 160.0) / 72.0).floor() as usize).clamp(1, VISIBLE_RECENT);
+        let apply = view.parameters.as_ref().map(|_| {
+            Button::new("illustration-apply-parameters")
+                .small()
+                .flex_shrink_0()
+                .label("套用参数")
+                .tooltip("用这张图的设置替换生成面板的当前参数")
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.apply_illustration_parameters(window, cx);
+                }))
+        });
+        let reserved = if apply.is_some() { 248.0 } else { 160.0 };
+        let visible = (((width - reserved) / 72.0).floor() as usize).clamp(1, VISIBLE_RECENT);
         let last_start = recent.entries.len().saturating_sub(visible);
         let start = selected.map_or(last_start, |index| {
             index.saturating_sub(visible / 2).min(last_start)
@@ -313,7 +370,8 @@ impl Studio {
                             .overflow_x_scroll()
                             .children(thumbnails),
                     )
-                    .child(next),
+                    .child(next)
+                    .children(apply),
             ),
         )
     }
