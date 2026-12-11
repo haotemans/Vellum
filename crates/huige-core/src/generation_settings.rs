@@ -4,6 +4,10 @@ pub const NOVELAI_CFG_MAX: f32 = 30.0;
 pub const NOVELAI_CFG_STEP: f32 = 0.1;
 pub const NOVELAI_CFG_DEFAULT: f32 = 5.0;
 
+pub const NOVELAI_STEPS_MIN: u32 = 1;
+pub const NOVELAI_STEPS_MAX: u32 = 50;
+pub const NOVELAI_STEPS_DEFAULT: u32 = 28;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NovelAiSampler {
     EulerAncestral,

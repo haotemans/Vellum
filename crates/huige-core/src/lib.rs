@@ -7,3 +7,4 @@ pub mod yuntuan;
 pub mod tags;
 pub mod novelai_prompt;
 pub mod generation_settings;
+pub mod gallery;

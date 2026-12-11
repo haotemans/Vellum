@@ -9,8 +9,8 @@ use gpui_component::{
     slider::{Slider, SliderEvent, SliderState},
 };
 use huige_core::generation_settings::{
-    NOVELAI_CFG_DEFAULT, NOVELAI_CFG_MAX, NOVELAI_CFG_MIN, NOVELAI_CFG_STEP, NovelAiResolution,
-    NovelAiSampler,
+    NOVELAI_CFG_DEFAULT, NOVELAI_CFG_MAX, NOVELAI_CFG_MIN, NOVELAI_CFG_STEP, NOVELAI_STEPS_DEFAULT,
+    NOVELAI_STEPS_MAX, NOVELAI_STEPS_MIN, NovelAiResolution, NovelAiSampler,
 };
 
 use crate::Studio;
@@ -32,9 +32,10 @@ impl SelectItem for SamplerItem {
 
 pub struct GenerationSettings {
     cfg: Entity<SliderState>,
+    steps: Entity<SliderState>,
     sampler: Entity<SelectState<Vec<SamplerItem>>>,
     resolution: NovelAiResolution,
-    _cfg_subscription: Subscription,
+    _slider_subscriptions: [Subscription; 2],
 }
 
 impl GenerationSettings {
@@ -45,6 +46,13 @@ impl GenerationSettings {
                 .max(NOVELAI_CFG_MAX)
                 .step(NOVELAI_CFG_STEP)
                 .default_value(NOVELAI_CFG_DEFAULT)
+        });
+        let steps = cx.new(|_| {
+            SliderState::new()
+                .min(NOVELAI_STEPS_MIN as f32)
+                .max(NOVELAI_STEPS_MAX as f32)
+                .step(1.0)
+                .default_value(NOVELAI_STEPS_DEFAULT as f32)
         });
         let sampler = cx.new(|cx| {
             SelectState::new(
@@ -57,12 +65,14 @@ impl GenerationSettings {
                 cx,
             )
         });
-        let cfg_subscription = cx.subscribe(&cfg, |_, _, _: &SliderEvent, cx| cx.notify());
+        let slider_subscriptions = [&cfg, &steps]
+            .map(|slider| cx.subscribe(slider, |_, _, _: &SliderEvent, cx| cx.notify()));
         Self {
             cfg,
+            steps,
             sampler,
             resolution: NovelAiResolution::Portrait,
-            _cfg_subscription: cfg_subscription,
+            _slider_subscriptions: slider_subscriptions,
         }
     }
 
@@ -158,5 +168,26 @@ impl GenerationSettings {
                     ),
             )
             .child(div().flex().gap_2().children(presets))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().text_xs().text_color(rgb(theme::MUTED)).child("步数"))
+                    .child(
+                        Slider::new(&self.steps)
+                            .bg(rgb(theme::ACCENT))
+                            .text_color(rgb(theme::SURFACE)),
+                    )
+                    .child(
+                        div()
+                            .w(px(23.))
+                            .flex_shrink_0()
+                            .text_right()
+                            .text_xs()
+                            .text_color(rgb(theme::ACCENT))
+                            .child(format!("{:.0}", self.steps.read(cx).value().start())),
+                    ),
+            )
     }
 }

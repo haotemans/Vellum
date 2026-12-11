@@ -6,6 +6,8 @@ mod tag_panel;
 mod prompt_input;
 mod artist_weights;
 mod generation_settings;
+mod gallery_panel;
+mod gallery_cli;
 
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Application, AssetSource, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
@@ -15,6 +17,7 @@ use gpui_component::{
     input::{Input, InputEvent, InputState},
     select::{Select, SelectEvent, SelectState},
 };
+use huige_core::gallery::{Gallery, GalleryKind};
 use image::{Frame, RgbaImage};
 use std::{borrow::Cow, path::PathBuf, sync::Arc, time::{Instant, SystemTime, UNIX_EPOCH}};
 
@@ -53,6 +56,7 @@ struct Studio {
     inspector: usize,
     model: Entity<SelectState<Vec<&'static str>>>,
     generation_settings: generation_settings::GenerationSettings,
+    gallery: gallery_panel::GalleryPanel,
     prompt: Entity<InputState>,
     negative: Entity<InputState>,
     prompt_paste_message: Option<SharedString>,
@@ -100,7 +104,7 @@ impl Studio {
             }
         }));
         let agent_input = cx.new(|cx| InputState::new(window, cx));
-        Self { inspector: 0, model, generation_settings, prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        Self { inspector: 0, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, status: "本地模式".into() }
     }
 
@@ -116,14 +120,19 @@ impl Studio {
             let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
             let output = std::env::current_dir()?.join(format!("huige-demo-{timestamp}.png"));
             renderer.export(texts.each_ref().map(String::as_str), &output)?;
-            Ok::<_, anyhow::Error>((output, start.elapsed().as_millis()))
+            let archive = Gallery::local().and_then(|gallery| gallery.import(GalleryKind::Output, &output));
+            Ok::<_, anyhow::Error>((output, start.elapsed().as_millis(), archive))
         });
         cx.spawn(async move |this, cx| {
             let outcome = job.await;
             let _ = this.update(cx, |this, cx| {
                 this.exporting = false;
                 this.status = match outcome {
-                    Ok((path, ms)) => format!("已导出 {} · {ms} ms", path.display()).into(),
+                    Ok((path, ms, Ok(_))) => {
+                        this.refresh_output_gallery(cx);
+                        format!("已导出 {} · 已存入图库 · {ms} ms", path.display()).into()
+                    },
+                    Ok((path, _, Err(error))) => format!("已导出 {} · 图库存档失败：{error}", path.display()).into(),
                     Err(error) => format!("导出失败：{error}").into(),
                 };
                 cx.notify();
@@ -178,7 +187,7 @@ impl Render for Studio {
                 .bg(rgb(if active { theme::SELECTED } else { theme::SURFACE }))
                 .text_color(rgb(if active { theme::ACCENT } else { theme::TEXT }))
                 .child(mode.label())
-                .on_click(cx.listener(move |this, _, _, cx| { this.workspace = mode; cx.notify(); }))
+                .on_click(cx.listener(move |this, _, _, cx| this.switch_workspace(mode, cx)))
         }).collect::<Vec<_>>();
         let comic = self.workspace == workspace::Workspace::Comic;
         let center = if comic { canvas.into_any_element() } else {
@@ -220,7 +229,11 @@ impl Render for Studio {
                     })))
                     .child(Button::new("export").primary().label("导出 4K PNG").on_click(cx.listener(|this, _, window, cx| this.export(window,cx)))))))
             
-            .child(div().flex().flex_1().min_h(px(0.)).overflow_hidden().w_full()
+            .when(self.workspace == workspace::Workspace::Assets, |root| {
+                root.child(div().flex_1().min_h_0().w_full().child(self.gallery_panel(vw, cx)))
+            })
+            .when(self.workspace != workspace::Workspace::Assets, |root| root
+              .child(div().flex().flex_1().min_h(px(0.)).overflow_hidden().w_full()
                 .child(div().id("project-scroll").w(px(left_width)).flex_shrink_0().h_full().overflow_y_scroll().p_3().flex().flex_col().gap_3()
                     .border_r_1().border_color(rgb(theme::BORDER))
                     .child(div().border_t_1().border_color(rgb(theme::BORDER)).pt_3().text_sm().text_color(rgb(theme::MUTED)).child("当前项目"))
@@ -241,7 +254,7 @@ impl Render for Studio {
                     .child(div().pt_3().child(format!("第 {} 格 · 对白",self.selected+1)))
                     .child(Input::new(&self.inputs[self.selected]))
                     .child(div().text_sm().text_color(rgb(theme::MUTED)).child("滚轮缩放 · 按住左键拖动画布"))
-                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("对白预览与导出最多 20 字"))).when(self.inspector == 1 && !comic, |panel| panel.child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无可编辑对象")))))
+                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("对白预览与导出最多 20 字"))).when(self.inspector == 1 && !comic, |panel| panel.child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无可编辑对象"))))))
             .child(div().flex_shrink_0().min_h(px(32.)).px_4().py_1().text_sm().border_t_1()
                 .border_color(rgb(theme::BORDER)).text_color(rgb(theme::MUTED)).child(self.status.clone()))
     }
@@ -251,7 +264,8 @@ fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
     if let Some(flag) = args.next() {
         if flag == "tag" { return tag_cli::run(args); }
-        if flag != "--export-demo" { bail!("用法: huige [--export-demo <path.png> | tag <command>]"); }
+        if flag == "gallery" { return gallery_cli::run(args); }
+        if flag != "--export-demo" { bail!("用法: huige [--export-demo <path.png> | tag <command> | gallery <command>]"); }
         let path = PathBuf::from(args.next().context("请指定输出文件")?);
         let start = Instant::now();
         page::Renderer::new().export(page::SAMPLE, &path)?;
