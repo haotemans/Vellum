@@ -8,7 +8,6 @@ use gpui_component::{Root, button::{Button, ButtonVariants}, input::{Input, Inpu
 use image::{Frame, RgbaImage};
 use std::{path::PathBuf, sync::Arc, time::{Instant, SystemTime, UNIX_EPOCH}};
 
-const SCALE: f32 = 0.51;
 
 fn as_gpui_image(pixmap: resvg::tiny_skia::Pixmap) -> Result<Arc<RenderImage>> {
     let width = pixmap.width();
@@ -36,6 +35,7 @@ struct Studio {
     offset: Point<Pixels>,
     drag: Option<Point<Pixels>>,
     exporting: bool,
+    queue_open: bool,
     status: SharedString,
 }
 
@@ -49,7 +49,7 @@ impl Studio {
         let negative = cx.new(|cx| InputState::new(window, cx));
         let agent_input = cx.new(|cx| InputState::new(window, cx));
         Self { inspector: 1, model: 0, prompt, negative, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
-            exporting: false, status: "测试素材 · 不调用任何云端 API".into() }
+            exporting: false, queue_open: false, status: "测试素材 · 不调用任何云端 API".into() }
     }
 
     fn export(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
@@ -81,8 +81,16 @@ impl Studio {
 }
 
 impl Render for Studio {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let scale = self.zoom * SCALE;
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let viewport = window.viewport_size();
+        let vw: f32 = viewport.width.into();
+        let vh: f32 = viewport.height.into();
+        let left_width = (vw * 0.17).clamp(120., 210.);
+        let right_width = (vw * 0.26).clamp(210., 320.);
+        let available_w = (vw - left_width - right_width - 48.).max(80.);
+        let available_h = (vh - if self.queue_open { 230. } else { 150. }).max(80.);
+        let fit = (available_w / 768.).min(available_h / 1024.);
+        let scale = self.zoom * fit;
         let mut sheet = div().relative().flex_shrink_0().w(px(768. * scale)).h(px(1024. * scale))
             .child(img(self.art.clone()).size_full());
         for ((x,y), input) in page::BUBBLES.into_iter().zip(&self.inputs) {
@@ -111,7 +119,7 @@ impl Render for Studio {
                 this.zoom = (this.zoom * (delta * 0.008).exp()).clamp(0.42, 2.8);
                 cx.notify();
             }))
-            .child(div().absolute().left(px(38.) + self.offset.x).top(px(24.) + self.offset.y).child(sheet));
+            .child(div().absolute().left(px((available_w + 48. - 768. * scale) / 2.) + self.offset.x).top(px(16.) + self.offset.y).child(sheet));
         let panels = (0usize..4).map(|index| {
             Button::new(("panel", index)).label(format!("{:02}", index+1))
                 .on_click(cx.listener(move |this, _, _, cx| { this.selected = index; cx.notify(); }))
@@ -151,36 +159,34 @@ impl Render for Studio {
             .child(div().text_sm().text_color(rgb(theme::MUTED)).child("Agent Runtime 尚未连接"))
             .child(Input::new(&self.agent_input));
         div().size_full().flex().flex_col().bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT))
-            .child(div().h(px(56.)).flex_shrink_0().px_5().flex().items_center().justify_between().border_b_1().border_color(rgb(theme::BORDER))
+            .child(div().min_h(px(48.)).flex_shrink_0().px_2().flex_wrap().flex().items_center().justify_between().border_b_1().border_color(rgb(theme::BORDER))
                 .child(div().flex().items_center().gap_4().child(img(self.logo.clone()).w(px(32.)).h(px(32.)))
-                    .child(div().flex().gap_1().children(tabs)))
+                    .child(div().flex().flex_wrap().gap_1().children(tabs)))
                 .child(div().flex().items_center().gap_2().when(comic, |bar| bar
                     .child(format!("{}%", (self.zoom*100.).round() as i32))
                     .child(Button::new("reset").label("复位").on_click(cx.listener(|this,_,_,cx| {
                         this.zoom=1.; this.offset=point(px(0.),px(0.)); cx.notify();
                     })))
                     .child(Button::new("export").primary().label("导出 4K PNG").on_click(cx.listener(|this, _, window, cx| this.export(window,cx)))))))
-            .child(div().h(px(30.)).px_4().flex().items_center().gap_4().bg(rgb(theme::TOOLBAR)).text_sm()
-                .child("文件").child("编辑").child("视图").child("画布").child("图层").child("模型").child("帮助")
-                .child(div().text_color(rgb(theme::MUTED)).child("菜单待接入")))
-            .child(div().flex().flex_1().overflow_hidden().w_full()
-                .child(div().w(px(190.)).flex_shrink_0().h_full().p_4().flex().flex_col().gap_3()
+            
+            .child(div().flex().flex_1().min_h(px(0.)).overflow_hidden().w_full()
+                .child(div().id("project-scroll").w(px(left_width)).flex_shrink_0().h_full().overflow_y_scroll().p_3().flex().flex_col().gap_3()
                     .border_r_1().border_color(rgb(theme::BORDER))
                     .child(div().text_sm().text_color(rgb(theme::MUTED)).child("项目 / 资源"))
                     .child(self.workspace.label())
                     .child(div().text_sm().text_color(rgb(theme::MUTED)).child(if comic { "末班车 · 四格示例" } else { "尚未创建项目" })))
-                .child(div().flex_1().h_full().flex().flex_col().overflow_hidden()
-                    .child(div().flex_1().overflow_hidden().child(center))
-                    .child(div().h(px(96.)).flex_shrink_0().border_t_1().border_color(rgb(theme::BORDER)).p_3()
-                        .child("生成候选 / 任务队列")
-                        .child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无生成任务"))))
-                .child(div().flex_shrink_0().w(px(306.)).h_full().p_5().flex().flex_col().gap_4().bg(rgb(theme::SURFACE))
+                .child(div().flex_1().min_w(px(0.)).h_full().flex().flex_col().overflow_hidden()
+                    .child(div().flex_1().min_h(px(0.)).overflow_hidden().child(center))
+                    .child(div().flex_shrink_0().border_t_1().border_color(rgb(theme::BORDER)).p_2()
+                        .child(Button::new("queue-toggle").label(if self.queue_open { "收起任务队列" } else { "展开任务队列" }).on_click(cx.listener(|this, _, _, cx| { this.queue_open = !this.queue_open; cx.notify(); })))
+                        .when(self.queue_open, |panel| panel.child(div().id("queue-scroll").h(px(80.)).overflow_y_scroll().text_sm().text_color(rgb(theme::MUTED)).child("暂无生成任务")))))
+                .child(div().id("inspector-scroll").flex_shrink_0().w(px(right_width)).h_full().overflow_y_scroll().p_3().flex().flex_col().gap_4().bg(rgb(theme::SURFACE))
                     .border_l_1().border_color(rgb(theme::BORDER))
                     .child(div().flex().gap_1().children(inspector_tabs))
                     .when(self.inspector == 0, |panel| panel.child(generation))
                     .when(self.inspector == 2, |panel| panel.child(agent))
                     .when(self.inspector == 1 && comic, |panel| panel.child("分镜")
-                    .child(div().flex().gap_2().children(panels))
+                    .child(div().flex().flex_wrap().gap_2().children(panels))
                     .child(div().pt_3().child(format!("第 {} 格 · 对白",self.selected+1)))
                     .child(Input::new(&self.inputs[self.selected]))
                     .child(div().text_sm().text_color(rgb(theme::MUTED)).child("滚轮缩放 · 按住左键拖动画布"))
@@ -205,7 +211,7 @@ fn main() -> Result<()> {
     let logo = as_gpui_image(renderer.render(include_str!("../assets/huige.svg"))?)?;
     Application::new().run(move |cx: &mut App| {
         gpui_component::init(cx);
-        let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
+        let bounds = Bounds::centered(None, size(px(1100.), px(700.)), cx);
         cx.open_window(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             ..WindowOptions::default()
