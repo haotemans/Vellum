@@ -1,31 +1,34 @@
 # 绘格
 
-绘格是面向插画和漫画的本地创作工作台，采用 Rust + GPUI，Windows 优先。项目、素材、出图和离线词库保存在本机，不做云同步。当前是开发预览，不包含可用的生图或 Agent 后端。
+本地插画与漫画工作台。白色画布、右侧生成参数、底部最近图片；素材、出图和标签词库都留在本机。使用 Rust + GPUI，Windows 优先。
 
-## Windows 试用
+## 下载试用
 
-打开 [Windows EXE 工作流](https://github.com/haotemans/huige/actions/workflows/windows-build.yml)，选与你要试的提交对应的成功构建，下载 `huige-windows-x64`。把解压后的 `huige.exe` 放入仓库的 `dist` 文件夹，双击运行；试用预编译版不需要 Rust、Visual Studio 或 GitHub CLI。测试 PR 时要选该 PR 的构建，不要误用较旧的 main 版。详见 [下载、源码构建与验收](docs/windows-build.md)。
+**[下载 Windows x64 预览版](https://github.com/haotemans/huige/actions/runs/48725501584/artifacts/16491778041)** · [其他构建](https://github.com/haotemans/huige/actions/workflows/windows-build.yml)
 
-## 工作台怎么用
+这是 [PR #2](https://github.com/haotemans/huige/pull/2) 中包含顶栏 Agent 的构建。登录有仓库权限的 GitHub 账号后下载 ZIP，解压出 `huige.exe`，放进项目的 `dist` 目录并双击。只试用不需要安装 Rust、Visual Studio 或 GitHub CLI。下载过期或要试其他提交时，去「其他构建」选择对应版本。编译和打包已通过，Windows 实机交互尚未验收。
 
-1. **插画**：导入一张图，或在资产中心选「在插画中打开」。滚轮缩放、拖动画布；用「适应窗口」回到初始视图。文件名和尺寸在右侧「属性」。画布底部的「最近图片」可收起，可以点缩略图或用左右按钮翻看。
-2. **漫画**：打开内置四格《末班车》，选中分镜编辑独立对白，导出 3072 × 4096 PNG。它仍是原型：每格最多渲染 20 字，不适合长对白。
-3. **资产中心**：在「素材」「出图」之间切换，批量导入或预览本地图片。漫画导出的 PNG 会尝试归档到「出图」，归档失败不影响已导出的文件。
-4. **生成**：在右栏选择模型，编辑正负提示词。NovelAI 面板支持逐画师权重、CFG、采样器、步数和三种图形化画幅。当前只编辑参数，不会调用模型。
-5. **Agent**：点击第一行右侧的对话图标打开独立弹窗，不占绘画侧栏。当前可写草稿，但后端未接入，不能发送。
+## 打开后从哪开始
 
-首次使用标签词库，下载并解压 [Tag library 工作流](https://github.com/haotemans/huige/actions/workflows/tag-library.yml) 的 `huige-tag-library`，把 `tags.sqlite` 和新版 EXE 放在同一目录，从该目录执行：
+- **插画**：导入一张图片，或从「资产中心」选择「在插画中打开」。底部可翻看最近图片，右侧「属性」查看原图尺寸。
+- **漫画**：打开四格样例《末班车》，点分镜改对白，再导出 3072 × 4096 PNG。预览和导出目前每格最多渲染 20 字。
+- **生成与图库**：右侧调整正负提示词、单个画师权重和 NovelAI 参数。资产中心分别保存「素材」和「出图」，漫画导出会尝试归档到「出图」。
+- **Agent**：点第一行右侧的对话图标打开独立弹窗，不占绘画侧栏。关掉后，本次会话的草稿仍保留。后端未接入，不能发送。
+
+> **翻图和套用参数是两件事。** 翻图只换预览；点「套用参数」才读取 NovelAI PNG 内的生成记录，包括原尺寸。比如套用一张 896 × 1152 的图后，三档预设不会高亮。点击画幅图形可切回竖图 **832 × 1216**、方图 **1024 × 1024** 或横图 **1216 × 832**。
+
+## 安装离线词库
+
+从 [Tag library 工作流](https://github.com/haotemans/huige/actions/workflows/tag-library.yml) 的成功运行下载 `huige-tag-library`。解压后把 `tags.sqlite` 放在 `huige.exe` 旁边，在该目录打开 PowerShell，执行一次：
 
 ```powershell
 .\huige.exe tag install .\tags.sqlite
 ```
 
-之后在「生成」里按画师、角色、通用标签离线查找，点选即可加入提示词。数据库安装目前是一次性命令，日常使用在 GUI。详见 [离线词库](docs/tag-engine.md) 和 [本地图库](docs/gallery.md)。
+之后打开右侧「生成」，就能离线搜画师、角色和通用标签，点击加入正向或负向提示词。词库只是标签数据，不附带图片，也不把投稿总量当成静态图数量。
 
-## 预览边界
+## 当前范围
 
-- 顶栏以图标切换工作区，悬停显示名称，当前项使用淡紫底。风格实验室仍是空状态。
-- 云团界面暂停；真实推理、Agent 与 GUI 的项目编辑双向同步未实现。CLI 是 Agent 和开发工具入口，不是日常创作界面。
-- 编译成功不等于实机验收。Windows 窗口、滚动与缩放、DPI 和微软拼音请按 [验收清单](docs/windows-build.md#实机验收) 核对。
+真实模型调用、Agent 与 GUI 的项目编辑双向同步尚未接入；风格实验室仍为空，云团界面暂缓。绘格不提供云同步。
 
-[文档索引](docs/README.md) · [界面设计](docs/design/workspace.md) · [更新记录](CHANGELOG.md)
+[界面说明](docs/design/workspace.md) · [离线词库](docs/tag-engine.md) · [本地图库](docs/gallery.md) · [源码构建与实机验收](docs/windows-build.md) · [文档索引](docs/README.md) · [更新记录](CHANGELOG.md)
