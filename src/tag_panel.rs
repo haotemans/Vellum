@@ -86,11 +86,7 @@ impl Studio {
     }
 
     fn insert_tag(&mut self, tag: &Tag, window: &mut Window, cx: &mut Context<Self>) {
-        let format = if self.model == 0 {
-            PromptFormat::NovelAi
-        } else {
-            PromptFormat::Danbooru
-        };
+        let format = self.tag_prompt_format();
         let weight_input = self.tags.weight.read(cx).value();
         let value = weight_input.trim();
         let weight = if format == PromptFormat::NovelAi && !value.is_empty() {
@@ -124,6 +120,14 @@ impl Studio {
             Err(error) => self.tags.message = Some(error.to_string().into()),
         }
         cx.notify();
+    }
+
+    fn tag_prompt_format(&self) -> PromptFormat {
+        if self.model == 0 {
+            PromptFormat::NovelAi
+        } else {
+            PromptFormat::Danbooru
+        }
     }
 
     pub fn tag_picker(&self, cx: &mut Context<Self>) -> Div {
@@ -173,67 +177,34 @@ impl Studio {
                 }))
             });
 
-        let search_text = self.tags.input.read(cx).value();
-        let query = search_text.trim();
-        let results = self.tags.results.iter().enumerate().map(|(index, tag)| {
-            let alias = tag
-                .aliases
-                .iter()
-                .find(|name| name.eq_ignore_ascii_case(query))
-                .or_else(|| tag.aliases.iter().find(|name| name.starts_with(query)))
-                .or(tag.translation.as_ref())
-                .or_else(|| tag.aliases.first());
-            let count = tag
-                .static_count
-                .map(|count| format!("静态 {count}"))
-                .or_else(|| tag.post_count.map(|count| format!("{count} 帖")));
-            let metadata = [
-                Some(tag.category.label()),
-                alias.map(String::as_str),
-                count.as_deref(),
-            ]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · ");
-            let name = tag.name.clone();
-            let tag = tag.clone();
-
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .flex_shrink_0()
-                .px_2()
-                .py_1()
-                .when(index > 0, |row| {
-                    row.border_t_1().border_color(rgb(theme::BORDER))
-                })
-                .hover(|row| row.bg(rgb(theme::SELECTED)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().text_ellipsis().child(name.clone()))
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(theme::MUTED))
-                                .text_ellipsis()
-                                .child(metadata),
-                        ),
-                )
-                .child(
-                    Button::new(("add-tag", index))
-                        .ghost()
-                        .small()
-                        .label("+")
-                        .tooltip(format!("添加 {name}"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.insert_tag(&tag, window, cx)
-                        })),
-                )
-        });
+        let format = self.tag_prompt_format();
+        let chip_style = ButtonCustomVariant::new(cx)
+            .color(rgb(theme::SURFACE).into())
+            .foreground(rgb(theme::TEXT).into())
+            .border(rgb(theme::BORDER).into())
+            .hover(rgb(theme::SELECTED).into())
+            .active(rgb(theme::SELECTED).into());
+        let results = self
+            .tags
+            .results
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(index, tag)| {
+                let label = match format {
+                    PromptFormat::NovelAi => &tag.novelai_candidate,
+                    PromptFormat::Danbooru => &tag.name,
+                };
+                Button::new(("add-tag", index))
+                    .custom(chip_style)
+                    .small()
+                    .rounded(px(12.))
+                    .child(div().max_w(px(145.)).text_ellipsis().child(label.clone()))
+                    .tooltip(format!("添加 {label}"))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.insert_tag(&tag, window, cx)),
+                    )
+            });
 
         div()
             .flex()
@@ -282,15 +253,9 @@ impl Studio {
                 panel.child(
                     div()
                         .id("tag-results-scroll")
-                        .max_h(px(204.))
+                        .max_h(px(164.))
                         .overflow_y_scroll()
-                        .flex()
-                        .flex_col()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(rgb(theme::BORDER))
-                        .bg(rgb(theme::SURFACE))
-                        .children(results),
+                        .child(div().flex().flex_wrap().gap_1().p_1().children(results)),
                 )
             })
             .children(self.tags.message.iter().map(|message| {
