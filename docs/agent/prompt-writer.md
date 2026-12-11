@@ -14,3 +14,17 @@
 ## 验收
 
 同一份草稿分别预览两种格式，检查画师前缀、权重写法、负面分离和 Anima 的自然描述。然后用错误字段或在 Anima 标签内粘贴 NovelAI 权重，确认显示错误、不覆盖草稿、不保留错误请求的预览。Windows 对话框滚动与复制待实机核对。
+
+## Agent 系统词（尚未连接对话模型）
+
+[系统词正文](../../crates/huige-core/prompts/image-prompt-writer.zh-CN.md) 定义从一句画面需求生成目标模型草稿的约束。本页现有离线模板不执行这份系统词；等接入对话模型后，再用下面的输入做验收，不把示例当成实测结果。
+
+| 验收输入 | 合格结果 |
+| --- | --- |
+| 初音未来在雨夜等末班车，积水映着车灯；画师 Mika Pikazo、.sin | 两个目标都保留两位画师及角色身份、末班车和倒影；Anima 的两位画师分别加 `@`。 |
+| NovelAI 有某画师 1.2，切 Anima | 保留画师，不移植权重数值；无 Anima 专属权重时给出提示。 |
+| 两位已命名角色穿不同颜色的衣服，互换位置 | 不调换身份与服装；支持角色框便逐人输出，否则在单段中指清位置。 |
+| 只把透明伞改为红伞 | 不改原来的画师、角色、动作、构图和其他道具。 |
+| 未核实的画师名或角色标签 | 不发明别名、不默默换人，在警告中标出未核实。 |
+
+规则依据：[Anima 模型卡](https://huggingface.co/circlestone-labs/Anima#prompting)、[NovelAI 数字权重](https://docs.novelai.net/en/image/strengthening-weakening/)、[NovelAI 角色提示框](https://docs.novelai.net/en/image/multiplecharacters/)。
