@@ -1,5 +1,8 @@
 # Changelog
 ## Unreleased
+- 修复 Danbooru 画师和角色源 CSV 的列映射。生成带别名检索、关联索引和校验清单的离线词库。
+- 接通 GPUI 提示词、无头 CLI、类型化 Agent 标签查询。支持按分类搜索、解析、译名、校验与关联查询，以及 NovelAI 数字权重格式。
+- 应用与 Core 共用 Cargo workspace 锁文件。
 - 初始 Core、模型接口、画师配方、目录初始化及 Agent Tools。
 - 新增云团本地提示策略骨架与设计文档；暂停桌宠界面开发。
 - 新增强制文档维护规范。
