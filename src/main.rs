@@ -49,7 +49,7 @@ impl Studio {
         let negative = cx.new(|cx| InputState::new(window, cx));
         let agent_input = cx.new(|cx| InputState::new(window, cx));
         Self { inspector: 0, model: 0, prompt, negative, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
-            exporting: false, queue_open: false, status: "测试素材 · 不调用任何云端 API".into() }
+            exporting: false, queue_open: false, status: "本地模式".into() }
     }
 
     fn export(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
@@ -120,10 +120,6 @@ impl Render for Studio {
                 cx.notify();
             }))
             .child(div().absolute().left(px((available_w + 48. - 768. * scale) / 2.) + self.offset.x).top(px(16.) + self.offset.y).child(sheet));
-        let panels = (0usize..4).map(|index| {
-            Button::new(("panel", index)).label(format!("{:02}", index+1))
-                .on_click(cx.listener(move |this, _, _, cx| { this.selected = index; cx.notify(); }))
-        });
         let tabs = workspace::Workspace::ALL.into_iter().enumerate().map(|(index, mode)| {
             let active = self.workspace == mode;
             div().id(("workspace", index)).px_3().py_2().rounded(px(8.))
@@ -135,8 +131,7 @@ impl Render for Studio {
         let comic = self.workspace == workspace::Workspace::Comic;
         let center = if comic { canvas.into_any_element() } else {
             div().flex_1().h_full().bg(rgb(theme::CANVAS)).flex().flex_col().items_center().justify_center().gap_3()
-                .child(div().text_size(px(22.)).child(self.workspace.label()))
-                .child(div().text_sm().text_color(rgb(theme::MUTED)).child("工作空间功能待接入")).into_any_element()
+                .child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无创作内容")).into_any_element()
         };
         let inspector_tabs = ["生成", "属性", "Agent"].into_iter().enumerate().map(|(i, label)| {
             div().id(("inspector", i)).px_3().py_2().rounded(px(4.))
@@ -150,14 +145,12 @@ impl Render for Studio {
                 .child(label).on_click(cx.listener(move |this, _, _, cx| { this.model = i; cx.notify(); }))
         }).collect::<Vec<_>>();
         let generation = div().flex().flex_col().gap_2()
-            .child(div().text_size(px(16.)).child("创作设置"))
             .child("生成模型").child(div().flex().flex_wrap().gap_1().children(model_buttons))
             .child("正向提示词").child(Input::new(&self.prompt))
             .child("负向提示词").child(Input::new(&self.negative))
-            .child(div().text_sm().text_color(rgb(theme::MUTED)).child("模型参数与参考图接口待接入"))
             .child(div().px_3().py_2().rounded(px(4.)).bg(rgb(theme::TOOLBAR)).text_color(rgb(theme::MUTED)).child("生成图像 · 后端未连接"));
         let agent = div().flex().flex_col().gap_3().child("创作 Agent")
-            .child(div().text_sm().text_color(rgb(theme::MUTED)).child("Agent Runtime 尚未连接"))
+            .child(div().text_sm().text_color(rgb(theme::MUTED)).child("尚未连接创作助手"))
             .child(Input::new(&self.agent_input));
         div().size_full().flex().flex_col().bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT))
             .child(div().min_h(px(48.)).flex_shrink_0().px_2().flex_wrap().flex().items_center().justify_between().border_b_1().border_color(rgb(theme::BORDER))
@@ -175,13 +168,10 @@ impl Render for Studio {
             .child(div().flex().flex_1().min_h(px(0.)).overflow_hidden().w_full()
                 .child(div().id("project-scroll").w(px(left_width)).flex_shrink_0().h_full().overflow_y_scroll().p_3().flex().flex_col().gap_3()
                     .border_r_1().border_color(rgb(theme::BORDER))
-                    .child(div().rounded(px(10.)).bg(rgb(theme::SELECTED)).text_color(rgb(theme::ACCENT)).px_3().py_2().child("创作工作台"))
-                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("工作空间"))
-                    .children(workspace::Workspace::ALL.into_iter().enumerate().map(|(i, mode)| div().id(("side-workspace",i)).rounded(px(8.)).px_3().py_2().bg(rgb(if self.workspace == mode { theme::SELECTED } else { theme::SURFACE })).child(mode.label()).on_click(cx.listener(move |this,_,_,cx| { this.workspace=mode; cx.notify(); }))))
                     .child(div().border_t_1().border_color(rgb(theme::BORDER)).pt_3().text_sm().text_color(rgb(theme::MUTED)).child("当前项目"))
-                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child(if comic { "末班车 · 四格示例" } else { "尚未创建项目" })))
+                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child(if comic { "四格示例" } else { "尚未创建项目" })))
                 .child(div().flex_1().min_w(px(0.)).h_full().flex().flex_col().overflow_hidden()
-                    .child(div().flex_shrink_0().px_4().py_2().bg(rgb(theme::TOOLBAR)).border_b_1().border_color(rgb(theme::BORDER)).text_size(px(16.)).child(if comic { "漫画分镜 · 末班车" } else { self.workspace.label() }))
+                    .child(div().flex_shrink_0().px_4().py_2().bg(rgb(theme::TOOLBAR)).border_b_1().border_color(rgb(theme::BORDER)).text_size(px(16.)).child(if comic { "末班车" } else { "画布" }))
                     .child(div().flex_1().min_h(px(0.)).overflow_hidden().child(center))
                     .when(comic, |body| body.child(div().id("storyboard-strip").flex_shrink_0().overflow_x_scroll().flex().gap_2().p_2().bg(rgb(theme::TOOLBAR)).children((0usize..4).map(|i| div().id(("storyboard-card",i)).flex_shrink_0().w(px(66.)).h(px(56.)).rounded(px(8.)).border_1().border_color(rgb(if self.selected==i {theme::ACCENT} else {theme::BORDER})).bg(rgb(theme::SURFACE)).flex().items_center().justify_center().child(format!("分镜 {:02}",i+1)).on_click(cx.listener(move |this,_,_,cx| {this.selected=i;this.inspector=1;cx.notify();}))))))
                     .child(div().flex_shrink_0().border_t_1().border_color(rgb(theme::BORDER)).p_2()
@@ -192,12 +182,11 @@ impl Render for Studio {
                     .child(div().flex().gap_1().children(inspector_tabs))
                     .when(self.inspector == 0, |panel| panel.child(generation))
                     .when(self.inspector == 2, |panel| panel.child(agent))
-                    .when(self.inspector == 1 && comic, |panel| panel.child("分镜")
-                    .child(div().flex().flex_wrap().gap_2().children(panels))
+                    .when(self.inspector == 1 && comic, |panel| panel
                     .child(div().pt_3().child(format!("第 {} 格 · 对白",self.selected+1)))
                     .child(Input::new(&self.inputs[self.selected]))
                     .child(div().text_sm().text_color(rgb(theme::MUTED)).child("滚轮缩放 · 按住左键拖动画布"))
-                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("对白预览与导出最多 20 字"))).when(self.inspector == 1 && !comic, |panel| panel.child("属性").child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无可编辑对象")))))
+                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("对白预览与导出最多 20 字"))).when(self.inspector == 1 && !comic, |panel| panel.child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无可编辑对象")))))
             .child(div().flex_shrink_0().min_h(px(32.)).px_4().py_1().text_sm().border_t_1()
                 .border_color(rgb(theme::BORDER)).text_color(rgb(theme::MUTED)).child(self.status.clone()))
     }
