@@ -283,7 +283,7 @@ impl Studio {
                         .on_click(cx.listener(move |this,_,_,cx|{
                             let text=this.storyboard.box_input.read(cx).value().to_string();
                             this.edit_panel_canvas(|c|if let Some(b)=c.boxes.get_mut(i){b.text=text;},cx);
-                        }))
+                        })))
                     .child(Button::new("revert-canvas-box").small().ghost().label("还原文字")
                         .on_click(cx.listener(move |this,_,window,cx|{
                             if let Some(saved)=this.storyboard.canvas().boxes.get(i) {
