@@ -51,8 +51,12 @@ impl Studio {
         let prompt = cx.new(|cx| InputState::new(window, cx).default_value("1girl, masterpiece, best quality"));
         let negative = cx.new(|cx| InputState::new(window, cx));
         let tags = tag_panel::TagPicker::new(window, cx);
-        subs.push(cx.subscribe_in(&tags.input, window, |this, _, event, _, cx| {
-            if matches!(event, InputEvent::Change) { this.search_tags(cx); }
+        subs.push(cx.subscribe_in(&tags.input, window, |this, _, event, window, cx| {
+            match event {
+                InputEvent::Change => this.search_tags(cx),
+                InputEvent::PressEnter { .. } => this.insert_first_tag(window, cx),
+                _ => {}
+            }
         }));
         let agent_input = cx.new(|cx| InputState::new(window, cx));
         Self { inspector: 0, model: 0, prompt, negative, tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,

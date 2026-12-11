@@ -1,5 +1,6 @@
 # Changelog
 ## Unreleased
+- 整理生成面板的标签词库，增加清晰的正负向目标切换、独立滚动的结果及键盘添加。
 - 修复 Danbooru 画师和角色源 CSV 的列映射。生成带别名检索、关联索引和校验清单的离线词库。
 - 接通 GPUI 提示词、无头 CLI、类型化 Agent 标签查询。支持按分类搜索、解析、译名、校验与关联查询，以及 NovelAI 数字权重格式。
 - 应用与 Core 共用 Cargo workspace 锁文件。
