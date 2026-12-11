@@ -59,12 +59,4 @@ impl NovelAiResolution {
             Self::Square => (1024, 1024),
         }
     }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Portrait => "竖图",
-            Self::Landscape => "横图",
-            Self::Square => "方图",
-        }
-    }
 }

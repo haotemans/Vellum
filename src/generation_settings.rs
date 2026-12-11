@@ -1,7 +1,10 @@
 use crate::theme;
-use gpui::{Context, Div, Entity, SharedString, Subscription, Window, div, prelude::*, px, rgb};
+use gpui::{
+    Context, Div, Entity, SharedString, Subscription, Window, div, prelude::*, px, relative, rgb,
+};
 use gpui_component::{
     IndexPath, Sizable,
+    button::{Button, ButtonCustomVariant, ButtonVariants},
     select::{Select, SelectItem, SelectState},
     slider::{Slider, SliderEvent, SliderState},
 };
@@ -27,26 +30,10 @@ impl SelectItem for SamplerItem {
     }
 }
 
-#[derive(Clone, Copy)]
-struct ResolutionItem(NovelAiResolution);
-
-impl SelectItem for ResolutionItem {
-    type Value = NovelAiResolution;
-
-    fn title(&self) -> SharedString {
-        let (width, height) = self.0.dimensions();
-        format!("{width} × {height} · {}", self.0.label()).into()
-    }
-
-    fn value(&self) -> &Self::Value {
-        &self.0
-    }
-}
-
 pub struct GenerationSettings {
     cfg: Entity<SliderState>,
     sampler: Entity<SelectState<Vec<SamplerItem>>>,
-    resolution: Entity<SelectState<Vec<ResolutionItem>>>,
+    resolution: NovelAiResolution,
     _cfg_subscription: Subscription,
 }
 
@@ -70,91 +57,97 @@ impl GenerationSettings {
                 cx,
             )
         });
-        let resolution = cx.new(|cx| {
-            SelectState::new(
-                NovelAiResolution::ALL
-                    .into_iter()
-                    .map(ResolutionItem)
-                    .collect::<Vec<_>>(),
-                Some(IndexPath::new(0)),
-                window,
-                cx,
-            )
-        });
         let cfg_subscription = cx.subscribe(&cfg, |_, _, _: &SliderEvent, cx| cx.notify());
         Self {
             cfg,
             sampler,
-            resolution,
+            resolution: NovelAiResolution::Portrait,
             _cfg_subscription: cfg_subscription,
         }
     }
 
     pub fn panel(&self, cx: &mut Context<Studio>) -> Div {
-        let label = |name| {
-            div()
-                .w(px(48.))
-                .flex_shrink_0()
-                .text_xs()
-                .text_color(rgb(theme::MUTED))
-                .child(name)
-        };
         let value = self.cfg.read(cx).value().start();
+        let preset_style = ButtonCustomVariant::new(cx)
+            .color(rgb(theme::TOOLBAR).into())
+            .foreground(rgb(theme::TEXT).into())
+            .border(rgb(theme::BORDER).into())
+            .hover(rgb(theme::SELECTED).into());
+        let selected_style = preset_style
+            .color(rgb(theme::SELECTED).into())
+            .foreground(rgb(theme::ACCENT).into());
+        let presets = NovelAiResolution::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(index, resolution)| {
+                let (width, height) = resolution.dimensions();
+                let style = if self.resolution == resolution {
+                    selected_style
+                } else {
+                    preset_style
+                };
+                Button::new(("resolution-preset", index))
+                    .small()
+                    .custom(style)
+                    .flex_1()
+                    .min_w_0()
+                    .px(px(3.))
+                    .child(
+                        div()
+                            .whitespace_nowrap()
+                            .text_size(px(11.))
+                            .child(format!("{width}×{height}")),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.generation_settings.resolution = resolution;
+                        cx.notify();
+                    }))
+            });
         div()
             .flex()
             .flex_col()
-            .gap_2()
-            .p_2()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(theme::BORDER))
-            .bg(rgb(theme::TOOLBAR))
+            .gap_1()
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .child(label("CFG"))
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_xs()
+                            .text_color(rgb(theme::MUTED))
+                            .child("CFG"),
+                    )
                     .child(
                         Slider::new(&self.cfg)
+                            .min_w(px(20.))
                             .bg(rgb(theme::ACCENT))
                             .text_color(rgb(theme::SURFACE)),
                     )
                     .child(
                         div()
-                            .w(px(27.))
                             .flex_shrink_0()
+                            .w(px(23.))
                             .text_right()
                             .text_xs()
                             .text_color(rgb(theme::ACCENT))
                             .child(format!("{value:.1}")),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(label("采样器"))
+                    )
                     .child(
                         div()
+                            .w(relative(0.53))
+                            .max_w(px(158.))
                             .min_w_0()
-                            .flex_1()
-                            .child(Select::new(&self.sampler).small().w_full()),
+                            .flex_shrink_0()
+                            .child(
+                                Select::new(&self.sampler)
+                                    .small()
+                                    .w_full()
+                                    .menu_width(px(180.)),
+                            ),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(label("分辨率"))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex_1()
-                            .child(Select::new(&self.resolution).small().w_full()),
-                    ),
-            )
+            .child(div().flex().gap_1().children(presets))
     }
 }
