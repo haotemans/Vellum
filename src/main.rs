@@ -12,6 +12,7 @@ mod illustration;
 mod local_agent;
 mod agent_prompt_writer;
 mod agent_cli;
+mod storyboard_ui;
 
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Application, AssetSource, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
@@ -77,6 +78,7 @@ struct Studio {
     workspace: workspace::Workspace,
     inspector: usize,
     project_open: bool,
+    storyboard: storyboard_ui::StoryboardUi,
     model: Entity<SelectState<Vec<&'static str>>>,
     generation_settings: generation_settings::GenerationSettings,
     gallery: gallery_panel::GalleryPanel,
@@ -145,13 +147,14 @@ impl Studio {
         let prompt_brief = cx.new(|cx| InputState::new(window, cx)
             .auto_grow(3, 7).placeholder("可插入模板，再填写标签或描述…"));
         let dialogues = huige_core::skills::DialogueBook::new(page::SAMPLE);
-        Self { inspector: 0, project_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, dialogues, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        let storyboard = storyboard_ui::StoryboardUi::new(window, cx);
+        Self { inspector: 0, project_open: true, storyboard, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, dialogues, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, export_notice: None }
     }
 
     fn project_rail_button(&self, cx: &mut Context<Self>) -> Button {
         Button::new("toggle-project-rail").ghost().small().icon(IconName::PanelLeft)
-            .tooltip(if self.project_open { "收起项目栏" } else { "打开项目栏" })
+            .tooltip(if self.project_open { "收起创作过程" } else { "打开创作过程" })
             .on_click(cx.listener(|this, _, _, cx| {
                 this.project_open = !this.project_open;
                 cx.notify();
@@ -201,8 +204,8 @@ impl Render for Studio {
         let viewport = window.viewport_size();
         let vw: f32 = viewport.width.into();
         let vh: f32 = viewport.height.into();
-        let project_visible = self.project_open && self.workspace != workspace::Workspace::Illustration;
-        let left_width = if project_visible { (vw * 0.17).clamp(120., 210.) } else { 0. };
+        let project_visible = self.project_open && self.workspace == workspace::Workspace::Comic;
+        let left_width = if project_visible { (vw * 0.19).clamp(140., 230.) } else { 0. };
         let right_width = (vw * 0.26).clamp(210., 320.);
         let available_w = (vw - left_width - right_width - 48.).max(80.);
         let available_h = (vh - if self.queue_open { 300. } else { 220. }).max(80.);
@@ -257,7 +260,14 @@ impl Render for Studio {
         }).collect::<Vec<_>>();
         let comic = self.workspace == workspace::Workspace::Comic;
         let illustration = self.workspace == workspace::Workspace::Illustration;
-        let center = if comic { canvas.into_any_element() } else if illustration {
+        let story_panel = self.storyboard.current;
+        let canvas_title = match story_panel {
+            Some((scene,panel)) if comic => format!("第 {:02} 幕 · 分镜 {:02}",scene+1,panel+1),
+            _ if comic => "末班车".into(),
+            _ => "画布".into(),
+        };
+        let center = if comic && story_panel.is_some() { self.storyboard_preview().into_any_element() }
+        else if comic { canvas.into_any_element() } else if illustration {
             self.illustration_canvas(available_w + 48., cx).into_any_element()
         } else {
             div().flex_1().h_full().bg(rgb(theme::CANVAS)).flex().flex_col().items_center().justify_center().gap_3()
@@ -284,7 +294,7 @@ impl Render for Studio {
             .child(div().px_3().py_2().rounded(px(4.)).bg(rgb(theme::TOOLBAR)).text_color(rgb(theme::MUTED)).child("生成图像 · 后端未连接"));
         let dialog_layer = Root::render_dialog_layer(window, cx);
         let toolbar = div().flex().items_center().gap_2()
-            .when(comic, |bar| bar
+            .when(comic && story_panel.is_none(), |bar| bar
                 .child(Button::new("zoom-out").label("−").on_click(cx.listener(|this,_,_,cx| { this.zoom=(this.zoom/1.15).max(0.42); cx.notify(); })))
                 .child(format!("{}%", (self.zoom*100.).round() as i32))
                 .child(Button::new("zoom-in").label("+").on_click(cx.listener(|this,_,_,cx| { this.zoom=(this.zoom*1.15).min(2.8); cx.notify(); })))
@@ -310,18 +320,16 @@ impl Render for Studio {
                 .when(project_visible, |body| body.child(
                     div().id("project-scroll").w(px(left_width)).flex_shrink_0().h_full().overflow_y_scroll().p_3().flex().flex_col().gap_2()
                         .border_r_1().border_color(rgb(theme::BORDER))
-                        .child(div().text_xs().text_color(rgb(theme::MUTED)).child("当前项目"))
-                        .child(div().text_sm().child(if comic { "四格示例" } else { "尚未创建项目" }))
+                        .child(self.storyboard_rail(cx))
                 ))
                 .child(div().flex_1().min_w(px(0.)).h_full().flex().flex_col().overflow_hidden()
                     .when(!illustration, |body| body.child(
                         div().flex_shrink_0().h(px(37.)).px_2().flex().items_center().gap_2()
                             .bg(rgb(theme::TOOLBAR)).border_b_1().border_color(rgb(theme::BORDER))
-                            .child(self.project_rail_button(cx))
-                            .child(div().min_w_0().text_size(px(16.)).text_ellipsis().child(if comic { "末班车" } else { "画布" }))
+                            .when(comic, |row| row.child(self.project_rail_button(cx)))
+                            .child(div().min_w_0().text_size(px(16.)).text_ellipsis().child(canvas_title))
                     ))
                     .child(div().flex_1().min_h(px(0.)).overflow_hidden().child(center))
-                    .when(comic, |body| body.child(div().id("storyboard-strip").flex_shrink_0().overflow_x_scroll().flex().gap_2().p_2().bg(rgb(theme::TOOLBAR)).children((0usize..4).map(|i| div().id(("storyboard-card",i)).flex_shrink_0().w(px(66.)).h(px(56.)).rounded(px(8.)).border_1().border_color(rgb(if self.selected==i {theme::ACCENT} else {theme::BORDER})).bg(rgb(theme::SURFACE)).flex().items_center().justify_center().child(format!("分镜 {:02}",i+1)).on_click(cx.listener(move |this,_,_,cx| {this.selected=i;this.inspector=1;cx.notify();}))))))
                     .when(!illustration, |body| body.child(
                         div().flex_shrink_0().border_t_1().border_color(rgb(theme::BORDER)).p_2()
                         .child(div().flex().items_center().gap_2()
@@ -339,7 +347,8 @@ impl Render for Studio {
                     .child(div().flex().gap_1().children(inspector_tabs))
                     .when(self.inspector == 0, |panel| panel.child(generation))
                     .when(self.inspector == 1 && illustration, |panel| panel.child(self.illustration_properties()))
-                    .when(self.inspector == 1 && comic, |panel| panel
+                    .when(self.inspector == 1 && comic && story_panel.is_some(), |panel| panel.child(self.storyboard_properties(cx)))
+                    .when(self.inspector == 1 && comic && story_panel.is_none(), |panel| panel
                     .child(div().pt_3().child(format!("第 {} 格 · 对白",self.selected+1)))
                     .child(Input::new(&self.inputs[self.selected]))
                     .child(div().text_sm().text_color(rgb(theme::MUTED)).child("滚轮缩放 · 按住左键拖动画布"))

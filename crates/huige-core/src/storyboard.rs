@@ -1,0 +1,119 @@
+//! Local storyboard outline. Sample-page artwork/dialogue are separate from user drafts.
+use serde::{Deserialize, Serialize};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use std::{fs, io, path::Path};
+
+const MAX_SCENES: usize = 100;
+const MAX_PANELS: usize = 100;
+const MAX_NOTE: usize = 8_000;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Storyboard {
+    scenes: Vec<Scene>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scene {
+    pub panels: Vec<String>,
+}
+
+impl Storyboard {
+    pub fn scenes(&self) -> &[Scene] { &self.scenes }
+
+    pub fn add_scene(&mut self) -> io::Result<(usize, usize)> {
+        if self.scenes.len() >= MAX_SCENES { return Err(invalid("已达到幕数上限")); }
+        let index = self.scenes.len();
+        self.scenes.push(Scene { panels: vec![String::new()] });
+        Ok((index, 0))
+    }
+
+    pub fn add_panel(&mut self, scene: usize) -> io::Result<(usize, usize)> {
+        let panels = &mut self.scenes.get_mut(scene).ok_or_else(|| invalid("找不到这一幕"))?.panels;
+        if panels.len() >= MAX_PANELS { return Err(invalid("已达到单幕分镜上限")); }
+        let index = panels.len();
+        panels.push(String::new());
+        Ok((scene, index))
+    }
+
+    pub fn set_note(&mut self, scene: usize, panel: usize, value: String) -> io::Result<()> {
+        if value.chars().count() > MAX_NOTE { return Err(invalid("分镜备注不能超过 8000 字")); }
+        let target = self.scenes.get_mut(scene).and_then(|s| s.panels.get_mut(panel));
+        *target.ok_or_else(|| invalid("找不到这个分镜"))? = value;
+        Ok(())
+    }
+
+    pub fn load(path: &Path) -> io::Result<Self> {
+        if !path.try_exists()? { return Ok(Self::default()); }
+        let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(db_error)?;
+        Self::read(&db)
+    }
+
+    fn read(db: &Connection) -> io::Result<Self> {
+        let value: Option<String> = db.query_row("SELECT payload FROM storyboard WHERE id = 1", [], |r| r.get(0))
+            .optional().map_err(db_error)?;
+        let Some(value) = value else { return Ok(Self::default()); };
+        let result: Self = serde_json::from_str(&value).map_err(io::Error::other)?;
+        if result.scenes.len() > MAX_SCENES || result.scenes.iter().any(|scene| {
+            scene.panels.is_empty() || scene.panels.len() > MAX_PANELS ||
+                scene.panels.iter().any(|note| note.chars().count() > MAX_NOTE)
+        }) {
+            return Err(invalid("分镜草稿格式无效"));
+        }
+        Ok(result)
+    }
+
+    pub fn save(&self, path: &Path, expected: &Self) -> io::Result<()> {
+        let parent = path.parent().filter(|p| !p.as_os_str().is_empty())
+            .ok_or_else(|| invalid("缺少分镜文件目录"))?;
+        fs::create_dir_all(parent)?;
+        let mut db = Connection::open(path).map_err(db_error)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_error)?;
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS storyboard (id INTEGER PRIMARY KEY, payload TEXT NOT NULL);")
+            .map_err(db_error)?;
+        if &Self::read(&tx)? != expected {
+            return Err(io::Error::other("创作过程已被另一个窗口修改，请重新打开绘格"));
+        }
+        tx.execute("INSERT INTO storyboard (id, payload) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+            params![serde_json::to_string(self).map_err(io::Error::other)?]).map_err(db_error)?;
+        tx.commit().map_err(db_error)
+    }
+
+}
+fn db_error(error: rusqlite::Error) -> io::Error { io::Error::other(error) }
+fn invalid(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn new_scene_and_panel_notes_round_trip_in_order() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("projects/storyboard.sqlite");
+        let mut board = Storyboard::load(&path).unwrap();
+        assert_eq!(board.add_scene().unwrap(), (0, 0));
+        assert_eq!(board.add_panel(0).unwrap(), (0, 1));
+        assert_eq!(board.add_scene().unwrap(), (1, 0));
+        board.set_note(0, 1, "拉远\n末班车进站。".into()).unwrap();
+        board.set_note(1, 0, "雨夜".into()).unwrap();
+        board.save(&path, &Storyboard::default()).unwrap();
+        let previous = board.clone();
+        board.set_note(1, 0, "雨停".into()).unwrap();
+        board.save(&path, &previous).unwrap();
+        assert!(previous.save(&path, &previous).is_err());
+        assert_eq!(Storyboard::load(&path).unwrap(), board);
+        assert_eq!(board.scenes()[0].panels, ["", "拉远\n末班车进站。"]);
+        assert!(board.set_note(9, 0, "错误".into()).is_err());
+    }
+    #[test]
+    fn malformed_file_is_not_treated_as_empty() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("storyboard.sqlite");
+        fs::write(&path, b"{bad").unwrap();
+        assert!(Storyboard::load(&path).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"{bad");
+    }
+}

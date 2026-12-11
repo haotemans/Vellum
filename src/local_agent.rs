@@ -29,13 +29,13 @@ impl Studio {
         let writer = self.prompt_writer.clone();
         let brief = self.prompt_brief.clone();
         writer.update(cx, |state, _| state.visible = false);
-        let comic = self.workspace == Workspace::Comic;
+        let comic = self.workspace == Workspace::Comic && self.storyboard.current.is_none();
         let panel = self.selected;
         output.update(cx, |message, _| {
             *message = if comic {
                 format!("当前分镜：第 {} 格", panel + 1).into()
             } else {
-                "可整理提示词；分镜操作仅在漫画页可用。".into()
+                "可整理提示词；离线对白工具仅适用于四格示例。".into()
             };
         });
         window.open_dialog(cx, move |dialog, window, cx| {
@@ -88,7 +88,7 @@ impl Studio {
         let panel = self.selected;
         let draft = self.agent_input.read(cx).value();
         if matches!(action, LocalSkill::Read) {
-            let selected = (self.workspace == Workspace::Comic)
+            let selected = (self.workspace == Workspace::Comic && self.storyboard.current.is_none())
                 .then(|| self.dialogues.inspect(panel).ok().map(|snapshot| (panel, snapshot))).flatten();
             let message: SharedString = match dispatch(ToolCall::ReadSelectedPanel(EmptyArgs {}),
                 ToolContext { catalog: None, selected }) {
@@ -102,7 +102,7 @@ impl Studio {
         }
         let result = match action {
             LocalSkill::Format => self.dialogues.run(Skill::NormalizeNovelAi(draft.as_ref())),
-            _ if self.workspace != Workspace::Comic => Err("请先切换到漫画并选择分镜。".into()),
+            _ if self.workspace != Workspace::Comic || self.storyboard.current.is_some() => Err("离线对白工具仅适用于四格示例。".into()),
             LocalSkill::Read => unreachable!(),
             LocalSkill::Apply => match self.dialogues.inspect(panel).map(|d| d.revision) {
                 Ok(expected_revision) => self.dialogues.run(Skill::SetDialogue {
