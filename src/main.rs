@@ -48,7 +48,7 @@ impl Studio {
         let prompt = cx.new(|cx| InputState::new(window, cx).default_value("1girl, masterpiece, best quality"));
         let negative = cx.new(|cx| InputState::new(window, cx));
         let agent_input = cx.new(|cx| InputState::new(window, cx));
-        Self { inspector: 1, model: 0, prompt, negative, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        Self { inspector: 0, model: 0, prompt, negative, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, status: "测试素材 · 不调用任何云端 API".into() }
     }
 
@@ -88,7 +88,7 @@ impl Render for Studio {
         let left_width = (vw * 0.17).clamp(120., 210.);
         let right_width = (vw * 0.26).clamp(210., 320.);
         let available_w = (vw - left_width - right_width - 48.).max(80.);
-        let available_h = (vh - if self.queue_open { 230. } else { 150. }).max(80.);
+        let available_h = (vh - if self.queue_open { 300. } else { 220. }).max(80.);
         let fit = (available_w / 768.).min(available_h / 1024.);
         let scale = self.zoom * fit;
         let mut sheet = div().relative().flex_shrink_0().w(px(768. * scale)).h(px(1024. * scale))
@@ -126,7 +126,7 @@ impl Render for Studio {
         });
         let tabs = workspace::Workspace::ALL.into_iter().enumerate().map(|(index, mode)| {
             let active = self.workspace == mode;
-            div().id(("workspace", index)).px_3().py_2().rounded(px(4.))
+            div().id(("workspace", index)).px_3().py_2().rounded(px(8.))
                 .bg(rgb(if active { theme::SELECTED } else { theme::SURFACE }))
                 .text_color(rgb(if active { theme::ACCENT } else { theme::TEXT }))
                 .child(mode.label())
@@ -150,6 +150,7 @@ impl Render for Studio {
                 .child(label).on_click(cx.listener(move |this, _, _, cx| { this.model = i; cx.notify(); }))
         }).collect::<Vec<_>>();
         let generation = div().flex().flex_col().gap_2()
+            .child(div().text_size(px(16.)).child("创作设置"))
             .child("生成模型").child(div().flex().flex_wrap().gap_1().children(model_buttons))
             .child("正向提示词").child(Input::new(&self.prompt))
             .child("负向提示词").child(Input::new(&self.negative))
@@ -160,10 +161,12 @@ impl Render for Studio {
             .child(Input::new(&self.agent_input));
         div().size_full().flex().flex_col().bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT))
             .child(div().min_h(px(48.)).flex_shrink_0().px_2().flex_wrap().flex().items_center().justify_between().border_b_1().border_color(rgb(theme::BORDER))
-                .child(div().flex().items_center().gap_4().child(img(self.logo.clone()).w(px(32.)).h(px(32.)))
+                .child(div().flex().items_center().gap_4().child(img(self.logo.clone()).w(px(32.)).h(px(32.))).child(div().text_size(px(20.)).child("绘格"))
                     .child(div().flex().flex_wrap().gap_1().children(tabs)))
                 .child(div().flex().items_center().gap_2().when(comic, |bar| bar
+                    .child(Button::new("zoom-out").label("−").on_click(cx.listener(|this,_,_,cx| { this.zoom=(this.zoom/1.15).max(0.42); cx.notify(); })))
                     .child(format!("{}%", (self.zoom*100.).round() as i32))
+                    .child(Button::new("zoom-in").label("+").on_click(cx.listener(|this,_,_,cx| { this.zoom=(this.zoom*1.15).min(2.8); cx.notify(); })))
                     .child(Button::new("reset").label("复位").on_click(cx.listener(|this,_,_,cx| {
                         this.zoom=1.; this.offset=point(px(0.),px(0.)); cx.notify();
                     })))
@@ -172,11 +175,15 @@ impl Render for Studio {
             .child(div().flex().flex_1().min_h(px(0.)).overflow_hidden().w_full()
                 .child(div().id("project-scroll").w(px(left_width)).flex_shrink_0().h_full().overflow_y_scroll().p_3().flex().flex_col().gap_3()
                     .border_r_1().border_color(rgb(theme::BORDER))
-                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("项目 / 资源"))
-                    .child(self.workspace.label())
+                    .child(div().rounded(px(10.)).bg(rgb(theme::SELECTED)).text_color(rgb(theme::ACCENT)).px_3().py_2().child("创作工作台"))
+                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("工作空间"))
+                    .children(workspace::Workspace::ALL.into_iter().enumerate().map(|(i, mode)| div().id(("side-workspace",i)).rounded(px(8.)).px_3().py_2().bg(rgb(if self.workspace == mode { theme::SELECTED } else { theme::SURFACE })).child(mode.label()).on_click(cx.listener(move |this,_,_,cx| { this.workspace=mode; cx.notify(); }))))
+                    .child(div().border_t_1().border_color(rgb(theme::BORDER)).pt_3().text_sm().text_color(rgb(theme::MUTED)).child("当前项目"))
                     .child(div().text_sm().text_color(rgb(theme::MUTED)).child(if comic { "末班车 · 四格示例" } else { "尚未创建项目" })))
                 .child(div().flex_1().min_w(px(0.)).h_full().flex().flex_col().overflow_hidden()
+                    .child(div().flex_shrink_0().px_4().py_2().bg(rgb(theme::TOOLBAR)).border_b_1().border_color(rgb(theme::BORDER)).text_size(px(16.)).child(if comic { "漫画分镜 · 末班车" } else { self.workspace.label() }))
                     .child(div().flex_1().min_h(px(0.)).overflow_hidden().child(center))
+                    .when(comic, |body| body.child(div().id("storyboard-strip").flex_shrink_0().overflow_x_scroll().flex().gap_2().p_2().bg(rgb(theme::TOOLBAR)).children((0usize..4).map(|i| div().id(("storyboard-card",i)).flex_shrink_0().w(px(66.)).h(px(56.)).rounded(px(8.)).border_1().border_color(rgb(if self.selected==i {theme::ACCENT} else {theme::BORDER})).bg(rgb(theme::SURFACE)).flex().items_center().justify_center().child(format!("分镜 {:02}",i+1)).on_click(cx.listener(move |this,_,_,cx| {this.selected=i;this.inspector=1;cx.notify();}))))))
                     .child(div().flex_shrink_0().border_t_1().border_color(rgb(theme::BORDER)).p_2()
                         .child(Button::new("queue-toggle").label(if self.queue_open { "收起任务队列" } else { "展开任务队列" }).on_click(cx.listener(|this, _, _, cx| { this.queue_open = !this.queue_open; cx.notify(); })))
                         .when(self.queue_open, |panel| panel.child(div().id("queue-scroll").h(px(80.)).overflow_y_scroll().text_sm().text_color(rgb(theme::MUTED)).child("暂无生成任务")))))
