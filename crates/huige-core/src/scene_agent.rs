@@ -1,4 +1,4 @@
-//! Read a single scene, ask a local planner for an append-only proposal, and validate it.
+//! Ask a configured text API for an append-only proposal for one scene.
 use crate::storyboard::{MAX_PANELS, Storyboard};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -71,10 +71,44 @@ pub fn request_plan(board: &Storyboard, scene: usize, port: u16, model: &str, ta
 }
 
 pub fn request_from_snapshot(snapshot: SceneSnapshot, port: u16, model: &str, task: &str) -> io::Result<ScenePlan> {
+    if port == 0 { return Err(invalid("无效的本机端口")); }
+    let url = zed_reqwest::Url::parse(&format!("http://127.0.0.1:{port}/v1/chat/completions"))
+        .map_err(|_| invalid("无效的本机端口"))?;
+    request_at(snapshot, url, None, model, task)
+}
+
+fn api_endpoint(base: &str) -> io::Result<zed_reqwest::Url> {
+    let mut url = zed_reqwest::Url::parse(base.trim()).map_err(|_| invalid("请输入有效的 HTTPS API 地址"))?;
+    if url.scheme() != "https" || url.host_str().is_none() ||
+        !url.username().is_empty() || url.password().is_some() ||
+        url.query().is_some() || url.fragment().is_some() {
+        return Err(invalid("API 地址必须用 HTTPS，不能内嵌凭证、查询或片段"));
+    }
+    let path = url.path().trim_end_matches('/');
+    let path = if path.ends_with("/chat/completions") { path.to_owned() }
+        else { format!("{path}/chat/completions") };
+    url.set_path(&path);
+    Ok(url)
+}
+
+pub fn request_api_plan(snapshot: SceneSnapshot, base: &str, key: &str, model: &str, task: &str)
+    -> io::Result<ScenePlan>
+{
+    let url = api_endpoint(base)?;
+    let key = key.trim();
+    if key.is_empty() || key.len() > 2_048 || !key.bytes().all(|b| (33..=126).contains(&b)) {
+        return Err(invalid("请填写有效的 API Key"));
+    }
+    request_at(snapshot, url, Some(key), model, task)
+}
+
+fn request_at(snapshot: SceneSnapshot, url: zed_reqwest::Url, key: Option<&str>, model: &str, task: &str)
+    -> io::Result<ScenePlan>
+{
     let model = model.trim();
     let task = task.trim();
-    if port == 0 || model.is_empty() || model.len() > 160 || model.chars().any(char::is_control) {
-        return Err(invalid("请填写本机端口与有效的对话模型名称"));
+    if model.is_empty() || model.len() > 160 || model.chars().any(char::is_control) {
+        return Err(invalid("请填写有效的对话模型 ID"));
     }
     if task.is_empty() || task.chars().count() > MAX_TASK {
         return Err(invalid("请填写创作任务（最多 4000 字）"));
@@ -93,32 +127,32 @@ pub fn request_from_snapshot(snapshot: SceneSnapshot, port: u16, model: &str, ta
             {"role":"user", "content": context},
         ],
     }).to_string();
-    // This first adapter accepts only a numeric loopback port. Never follow redirects or proxies.
-    let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
+    // No redirects: never forward the configured key or project data to a different host.
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all()
-        .build().map_err(|_| invalid("无法启动本地模型连接"))?;
+        .build().map_err(|_| invalid("无法启动模型 API 连接"))?;
     let text = runtime.block_on(async move {
         let client = zed_reqwest::Client::builder()
             .no_proxy().redirect_policy(zed_reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(3)).timeout(Duration::from_secs(90))
-            .build().map_err(|_| invalid("无法初始化本地模型连接"))?;
-        let mut response = client.post(url).header("content-type","application/json").body(body)
-            .send().await.map_err(|error| invalid(if error.is_timeout() {
-                "本地模型响应超时"
+            .build().map_err(|_| invalid("无法初始化模型 API 连接"))?;
+        let request = client.post(url).header("content-type","application/json").body(body);
+        let request = if let Some(key) = key { request.bearer_auth(key) } else { request };
+        let mut response = request.send().await.map_err(|error| invalid(if error.is_timeout() {
+                "模型 API 响应超时"
             } else {
-                "连不上本地模型，请检查服务与端口"
+                "连不上模型 API，请检查 HTTPS 地址和网络"
             }))?;
         if !response.status().is_success() {
-            return Err(io::Error::other(format!("本地模型返回 HTTP {}，请检查模型名与服务状态", response.status().as_u16())));
+            return Err(io::Error::other(format!("模型 API 返回 HTTP {}，请检查 Key、模型 ID、额度或服务状态", response.status().as_u16())));
         }
         let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| invalid("本地模型回复中断"))? {
-            if bytes.len().saturating_add(chunk.len()) > MAX_RESPONSE { return Err(invalid("本地模型回复过大")); }
+        while let Some(chunk) = response.chunk().await.map_err(|_| invalid("模型 API 回复中断"))? {
+            if bytes.len().saturating_add(chunk.len()) > MAX_RESPONSE { return Err(invalid("模型 API 回复过大")); }
             bytes.extend_from_slice(&chunk);
         }
-        let result: Value = serde_json::from_slice(&bytes).map_err(|_| invalid("本地模型回复不是 JSON"))?;
+        let result: Value = serde_json::from_slice(&bytes).map_err(|_| invalid("模型 API 回复不是 JSON"))?;
         result.pointer("/choices/0/message/content").and_then(Value::as_str).map(str::to_owned)
-            .ok_or_else(|| invalid("本地模型没有返回文字提案"))
+            .ok_or_else(|| invalid("模型 API 没有返回文字提案"))
     })?;
     parse_proposal(snapshot, &text)
 }
@@ -176,6 +210,17 @@ mod tests {
     }
 
     #[test]
+    fn endpoint_requires_https_and_normalizes_base_or_full_chat_route() {
+        for bad in ["http://example.test/v1","https://user:pass@example.test/v1",
+            "https://example.test/v1?token=x","https://example.test/v1#fragment","file:///secret"] {
+            assert!(api_endpoint(bad).is_err());
+        }
+        for base in ["https://example.test/custom/v1/","https://example.test/custom/v1/chat/completions"] {
+            assert_eq!(api_endpoint(base).unwrap().as_str(),"https://example.test/custom/v1/chat/completions");
+        }
+    }
+
+    #[test]
     fn a_local_http_round_trip_sends_only_the_selected_scene() {
         let listener = TcpListener::bind(("127.0.0.1",0)).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -187,14 +232,17 @@ mod tests {
             reader.read_line(&mut line).unwrap();
             assert!(line.starts_with("POST /v1/chat/completions "));
             let mut length = 0;
+            let mut authenticated = false;
             loop {
                 line.clear();
                 assert_ne!(reader.read_line(&mut line).unwrap(),0);
                 if line == "\r\n" { break; }
+                authenticated |= line.trim_end().eq_ignore_ascii_case("authorization: Bearer mock-test-key");
                 if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
                     length = value.trim().parse().unwrap();
                 }
             }
+            assert!(authenticated);
             let mut request = vec![0;length];
             reader.read_exact(&mut request).unwrap();
             let payload: Value = serde_json::from_slice(&request).unwrap();
@@ -209,7 +257,8 @@ mod tests {
         board.add_scene().unwrap();
         board.set_note(0,0,"只有选中内容".into()).unwrap();
         board.set_note(1,0,"另一幕的资料".into()).unwrap();
-        let plan = request_plan(&board,0,port,"local-test","加一个近景").unwrap();
+        let url = zed_reqwest::Url::parse(&format!("http://127.0.0.1:{port}/v1/chat/completions")).unwrap();
+        let plan = request_at(board.scene_snapshot(0).unwrap(),url,Some("mock-test-key"),"mock-model","加一个近景").unwrap();
         mock.join().unwrap();
         assert_eq!(plan.additions(), ["镜头拉近"]);
         assert_eq!(board.scenes()[0].panels.len(),1);
