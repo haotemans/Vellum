@@ -115,9 +115,67 @@ fn has_weight_suffix(output: &str) -> bool {
         && token.parse::<f64>().is_ok_and(f64::is_finite)
 }
 
+/// Identify an artist-only prompt using explicit artist tags or the caller's artist catalog.
+pub fn is_artist_chain(text: &str, mut is_artist: impl FnMut(&str) -> bool) -> bool {
+    let mut parentheses = 0usize;
+    let mut escaped = false;
+    let mut quoted = false;
+
+    !text.trim().is_empty()
+        && text
+            .split(|ch| {
+                if escaped {
+                    escaped = false;
+                    return false;
+                }
+                match ch {
+                    '\\' => escaped = true,
+                    '"' => quoted = !quoted,
+                    '(' if !quoted => parentheses += 1,
+                    ')' if !quoted => parentheses = parentheses.saturating_sub(1),
+                    ',' if !quoted && parentheses == 0 => return true,
+                    _ => {}
+                }
+                false
+            })
+            .all(|part| {
+                let mut name = trim_emphasis(part);
+                if let Some((prefix, rest)) = name.split_once("::") {
+                    if prefix.trim().parse::<f64>().is_ok_and(f64::is_finite) {
+                        name = rest;
+                    }
+                }
+                name = trim_emphasis(name.trim().trim_end_matches("::"));
+                if let Some(explicit) = name.strip_prefix("artist:") {
+                    !explicit.trim().is_empty()
+                } else {
+                    !name.is_empty() && is_artist(name)
+                }
+            })
+}
+
+fn trim_emphasis(part: &str) -> &str {
+    part.trim_matches(|ch: char| ch.is_whitespace() || matches!(ch, '{' | '}' | '[' | ']'))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identifies_artist_chains_without_moving_mixed_prompts() {
+        let known = |name: &str| matches!(name, "ask (askzy)" | "artist (a,b)" | "mika pikazo");
+        assert!(is_artist_chain(
+            "1.2::ask (askzy), artist (a,b)::, {{mika pikazo}}",
+            known
+        ));
+        assert!(is_artist_chain(
+            "1.2::artist:example::, artist:other",
+            |_| false
+        ));
+        assert!(!is_artist_chain("1.2::ask (askzy)::, 1girl", known));
+        assert!(!is_artist_chain("artist:", known));
+    }
 
     #[test]
     fn normalizes_pasted_lines_and_preserves_legacy_and_numeric_weights() {

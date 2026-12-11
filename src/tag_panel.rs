@@ -1,5 +1,8 @@
 use crate::{NOVELAI_MODEL, Studio, theme};
-use gpui::{App, Context, Div, Entity, SharedString, Task, Window, div, prelude::*, px, rgb};
+use gpui::{
+    App, Context, Div, Entity, EntityInputHandler as _, SharedString, Task, Window, div,
+    prelude::*, px, rgb,
+};
 use gpui_component::{
     Sizable, StyledExt as _,
     button::{Button, ButtonCustomVariant, ButtonVariants},
@@ -101,6 +104,9 @@ impl Studio {
         } else {
             None
         };
+        let artist_first = tag.category == TagCategory::Artist
+            && format == PromptFormat::NovelAi
+            && !self.tags.negative;
         match tag.prompt(format, weight) {
             Ok(tag) => {
                 let target = if self.tags.negative {
@@ -108,8 +114,16 @@ impl Studio {
                 } else {
                     &self.prompt
                 };
-                let text = append_to_prompt(target.read(cx).value().as_ref(), &tag);
-                target.update(cx, |input, cx| input.set_value(text, window, cx));
+                let existing = target.read(cx).value();
+                if artist_first && !existing.trim().is_empty() {
+                    let prefix = format!("{tag}, ");
+                    target.update(cx, |input, cx| {
+                        input.replace_text_in_range(Some(0..0), &prefix, window, cx)
+                    });
+                } else {
+                    let text = append_to_prompt(existing.as_ref(), &tag);
+                    target.update(cx, |input, cx| input.set_value(text, window, cx));
+                }
                 let target_label = if self.tags.negative {
                     "负向"
                 } else {
