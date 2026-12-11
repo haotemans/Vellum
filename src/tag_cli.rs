@@ -1,0 +1,98 @@
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use huige_core::{
+    agent::AgentTools,
+    tags::{PromptFormat, TagCatalog, TagOperation, TagQuery, TagResponse},
+};
+use std::{ffi::OsString, path::Path};
+
+const USAGE: &str = "用法: huige tag install <tags.sqlite> | <search|resolve|translate|validate|related> <tag> [artist|character|general] | format <tag> <artist|character|general> <novelai|danbooru> [weight]";
+
+pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
+    let action = args.next().context(USAGE)?;
+    let action = action.to_str().context(USAGE)?;
+    let input = args.next().context(USAGE)?;
+    let path = TagCatalog::default_path()?;
+    if action == "install" {
+        ensure!(args.next().is_none(), "{USAGE}");
+        TagCatalog::install(Path::new(&input), &path)?;
+        println!("{}", serde_json::json!({ "path": path }));
+        return Ok(());
+    }
+
+    let text = input.to_str().context("标签必须为 UTF-8")?;
+    let category = args
+        .next()
+        .map(|category| {
+            category
+                .to_str()
+                .context(USAGE)?
+                .parse()
+                .map_err(|error| anyhow!("{error}"))
+        })
+        .transpose()?;
+
+    if action == "format" {
+        let category = category.context(USAGE)?;
+        let format = match args.next().as_deref().and_then(|value| value.to_str()) {
+            Some("novelai") => PromptFormat::NovelAi,
+            Some("danbooru") => PromptFormat::Danbooru,
+            _ => bail!("{USAGE}"),
+        };
+        let weight = args
+            .next()
+            .map(|weight| {
+                weight
+                    .to_str()
+                    .context(USAGE)?
+                    .parse::<f32>()
+                    .context("无效的数字权重")
+            })
+            .transpose()?;
+        ensure!(args.next().is_none(), "{USAGE}");
+        let db = TagCatalog::open(&path)?;
+        let TagResponse::Tags(tags) = AgentTools::query_tags(
+            &db,
+            TagQuery {
+                operation: TagOperation::Resolve,
+                text,
+                category: Some(category),
+                limit: 2,
+            },
+        )?
+        else {
+            unreachable!("resolve returns tags")
+        };
+        let tag = tags
+            .iter()
+            .find(|tag| tag.name == text)
+            .or_else(|| (tags.len() == 1).then(|| &tags[0]))
+            .context("标签未找到或别名匹配多条，请提供 Danbooru 原名")?;
+        println!(
+            "{}",
+            serde_json::json!({ "prompt": tag.prompt(format, weight)? })
+        );
+        return Ok(());
+    }
+
+    ensure!(args.next().is_none(), "{USAGE}");
+    let operation = match action {
+        "search" => TagOperation::Search,
+        "resolve" => TagOperation::Resolve,
+        "translate" => TagOperation::Translate,
+        "validate" => TagOperation::Validate,
+        "related" => TagOperation::Related,
+        _ => bail!("{USAGE}"),
+    };
+    let db = TagCatalog::open(&path)?;
+    let result = AgentTools::query_tags(
+        &db,
+        TagQuery {
+            operation,
+            text,
+            category,
+            limit: 20,
+        },
+    )?;
+    println!("{}", serde_json::to_string(&result)?);
+    Ok(())
+}

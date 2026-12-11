@@ -1,6 +1,8 @@
 mod page;
 mod workspace;
 mod theme;
+mod tag_cli;
+mod tag_panel;
 
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Application, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
@@ -24,6 +26,7 @@ struct Studio {
     model: usize,
     prompt: Entity<InputState>,
     negative: Entity<InputState>,
+    tags: tag_panel::TagPicker,
     agent_input: Entity<InputState>,
     art: Arc<RenderImage>,
     logo: Arc<RenderImage>,
@@ -42,13 +45,17 @@ struct Studio {
 impl Studio {
     fn new(window: &mut Window, cx: &mut Context<Self>, renderer: Arc<page::Renderer>, art: Arc<RenderImage>, logo: Arc<RenderImage>) -> Self {
         let inputs = page::SAMPLE.map(|sample| cx.new(|cx| InputState::new(window, cx).default_value(sample)));
-        let subs = inputs.iter().map(|input| cx.subscribe_in(input, window, |_, _, event, _, cx| {
+        let mut subs: Vec<_> = inputs.iter().map(|input| cx.subscribe_in(input, window, |_, _, event, _, cx| {
             if matches!(event, InputEvent::Change) { cx.notify(); }
         })).collect();
         let prompt = cx.new(|cx| InputState::new(window, cx).default_value("1girl, masterpiece, best quality"));
         let negative = cx.new(|cx| InputState::new(window, cx));
+        let tags = tag_panel::TagPicker::new(window, cx);
+        subs.push(cx.subscribe_in(&tags.input, window, |this, _, event, _, cx| {
+            if matches!(event, InputEvent::Change) { this.search_tags(cx); }
+        }));
         let agent_input = cx.new(|cx| InputState::new(window, cx));
-        Self { inspector: 0, model: 0, prompt, negative, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        Self { inspector: 0, model: 0, prompt, negative, tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, status: "本地模式".into() }
     }
 
@@ -148,6 +155,7 @@ impl Render for Studio {
             .child("生成模型").child(div().flex().flex_wrap().gap_1().children(model_buttons))
             .child("正向提示词").child(Input::new(&self.prompt))
             .child("负向提示词").child(Input::new(&self.negative))
+            .child(self.tag_picker(cx))
             .child(div().px_3().py_2().rounded(px(4.)).bg(rgb(theme::TOOLBAR)).text_color(rgb(theme::MUTED)).child("生成图像 · 后端未连接"));
         let agent = div().flex().flex_col().gap_3().child("创作 Agent")
             .child(div().text_sm().text_color(rgb(theme::MUTED)).child("尚未连接创作助手"))
@@ -193,16 +201,17 @@ impl Render for Studio {
 }
 
 fn main() -> Result<()> {
-    let renderer = Arc::new(page::Renderer::new());
     let mut args = std::env::args_os().skip(1);
     if let Some(flag) = args.next() {
-        if flag != "--export-demo" { bail!("用法: huige-gpui-poc [--export-demo <path.png>]"); }
+        if flag == "tag" { return tag_cli::run(args); }
+        if flag != "--export-demo" { bail!("用法: huige [--export-demo <path.png> | tag <command>]"); }
         let path = PathBuf::from(args.next().context("请指定输出文件")?);
         let start = Instant::now();
-        renderer.export(page::SAMPLE, &path)?;
+        page::Renderer::new().export(page::SAMPLE, &path)?;
         println!("{}x{} PNG: {} ({} ms)", page::WIDTH, page::HEIGHT, path.display(), start.elapsed().as_millis());
         return Ok(());
     }
+    let renderer = Arc::new(page::Renderer::new());
     let art = as_gpui_image(renderer.render(page::RAW_PAGE)?)?;
     let logo = as_gpui_image(renderer.render(include_str!("../assets/huige.svg"))?)?;
     Application::new().run(move |cx: &mut App| {

@@ -4,6 +4,9 @@ on:
   push:
     paths:
       - 'scripts/build_tag_library.py'
+      - 'scripts/check_tag_library.py'
+      - 'crates/huige-core/**'
+      - 'Cargo.lock'
       - '.github/workflows/tag-library.yml'
 permissions:
   contents: read
@@ -13,7 +16,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked -p huige-core
       - run: python3 scripts/build_tag_library.py
+      - run: python3 scripts/check_tag_library.py tag-output/tags.sqlite
       - uses: actions/upload-artifact@v4
         with:
           name: huige-tag-library

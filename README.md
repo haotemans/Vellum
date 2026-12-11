@@ -23,6 +23,10 @@ cargo run --locked -- --export-demo sample-4k.png
 
 如果 GPUI 找不到 fxc，请指定 SDK 已安装的 fxc.exe 完整路径到环境变量 `GPUI_FXC_PATH`；不要从非官方来源单独下载。可参考 [Zed 官方 Windows 构建说明](https://zed.dev/docs/development/windows)。没有 Windows 可执行文件随包提供。
 
+## 离线标签词库
+
+下载 [Tag library 工作流](https://github.com/haotemans/huige/actions/workflows/tag-library.yml) 产物里的 `tags.sqlite`，执行 `.\huige.exe tag install .\tags.sqlite`。打开右侧「生成」，可搜索画师、角色或通用标签，点选后追加到提示词。命令和本地更新见 [离线标签词库](docs/tag-engine.md)。
+
 ## 已核验与待核验
 
 已核验：Linux 编译、中文分行和 XML 转义、固定 3072 × 4096 尺寸、命令行 PNG 实际输出、拒绝覆盖已有文件。附带样张是原型导出的 PNG，不是应用窗口截图，也不是生成模型的输出。
