@@ -18,13 +18,26 @@ impl PromptModel {
 /// Only the prompt-writing call should use this, after selecting its target.
 /// Keep a fresh request context on model switches; never append a second profile.
 pub fn model_system_prompt(model: Option<PromptModel>) -> Option<String> {
-    let common = include_str!("../prompts/image-prompt-writer.zh-CN.md");
-    let selected = match model? {
+    let selected = profile(model?);
+    Some(format!("{}\n\n{}", PROMPT_COMMON.trim_end(), selected.trim_end()))
+}
+
+const PROMPT_COMMON: &str = include_str!("../prompts/image-prompt-writer.zh-CN.md");
+
+fn profile(model: PromptModel) -> &'static str {
+    match model {
         PromptModel::NovelAi => include_str!("../prompts/prompt-model-novelai.zh-CN.md"),
         PromptModel::Anima => include_str!("../prompts/prompt-model-anima.zh-CN.md"),
-    };
-    Some(format!("{}\n\n{}", common.trim_end(), selected.trim_end()))
+    }
 }
+
+/// The runtime provides a tool schema; reuse writing rules but omit chat-only output instructions.
+pub fn model_tool_prompt(model: Option<PromptModel>) -> Option<String> {
+    let writing_rules = PROMPT_COMMON.split_once("## 输出格式").map_or(PROMPT_COMMON, |(rules,_)| rules);
+    let selected = profile(model?).lines().filter(|line| !line.starts_with("本次输出的 `model`")).collect::<Vec<_>>().join("\n");
+    Some(format!("{}\n\n{}", writing_rules.trim_end(), selected.trim_end()))
+}
+
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PromptPair {

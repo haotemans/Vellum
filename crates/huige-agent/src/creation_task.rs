@@ -1,5 +1,5 @@
 //! Bounded, read/prepare-only creation task runtime. Project writes belong to the host.
-use huige_core::{prompt_writer::{PromptModel, model_system_prompt}, scene_plan::{ScenePlan, SceneSnapshot}};
+use huige_core::{prompt_writer::{PromptModel, model_tool_prompt}, scene_plan::{ScenePlan, SceneSnapshot}};
 use huige_provider::{ChatCompletions, ToolProvider};
 use serde::Deserialize;
 use serde_json::{Value,json};
@@ -68,7 +68,7 @@ pub fn run_task(target: TaskTarget, provider: &dyn ToolProvider, model: &str, ta
         TaskTarget::Illustration(s) => (
             "read_illustration_prompt", "propose_illustration_prompt", "插画",
             json!({"model":s.model,"positive":s.positive,"negative":s.negative}),
-            model_system_prompt(match s.model.as_str() { "NovelAI" => Some(PromptModel::NovelAi),
+            model_tool_prompt(match s.model.as_str() { "NovelAI" => Some(PromptModel::NovelAi),
                 "Anima" => Some(PromptModel::Anima), _ => None })
                 .unwrap_or_else(|| "仅调整明确要求的画面内容，保留已有角色名、画师、服装和构图。不要发明目标模型专有语法。".into()),
             tool("propose_illustration_prompt","提交插画提示词供用户确认。未要求改负向时省略 negative",
@@ -143,6 +143,7 @@ mod tests {
             let n=self.turns.get();
             self.turns.set(n+1);
             assert_eq!(tools.len(),2);
+            assert!(!messages[0]["content"].as_str().unwrap().contains("只返回一个 JSON 对象"));
             if self.illegal { return Ok(call("0","launch_shell",json!({}))); }
             if n==0 {
                 assert!(!json!(messages).to_string().contains("仅在选中对象内"));
