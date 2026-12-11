@@ -4,6 +4,7 @@
 - [本地图库](gallery.md)
 - [ADR 0002 · 本地 SQLite 标签词库](adr/0002-tag-catalog.md)
 - [GPUI 工作空间](design/workspace.md)
+- [创作 Agent：分镜提案](agent/scene-planner.md)
 - [内置 Skills](agent/skills.md)
 - [Agent Tools](agent/tools.md)
 - [Anima / NovelAI 提示词与 Agent 系统词](agent/prompt-writer.md)

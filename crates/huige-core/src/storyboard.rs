@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::{fs, io, path::Path};
 
 const MAX_SCENES: usize = 100;
-const MAX_PANELS: usize = 100;
+pub(crate) const MAX_PANELS: usize = 100;
 const MAX_NOTE: usize = 8_000;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +40,35 @@ impl Storyboard {
         if value.chars().count() > MAX_NOTE { return Err(invalid("分镜备注不能超过 8000 字")); }
         let target = self.scenes.get_mut(scene).and_then(|s| s.panels.get_mut(panel));
         *target.ok_or_else(|| invalid("找不到这个分镜"))? = value;
+        Ok(())
+    }
+
+    pub fn scene_snapshot(&self, index: usize) -> io::Result<crate::scene_agent::SceneSnapshot> {
+        let scene = self.scenes.get(index).ok_or_else(|| invalid("找不到这一幕"))?;
+        Ok(crate::scene_agent::SceneSnapshot { index, notes: scene.panels.clone() })
+    }
+
+    pub fn apply_scene_plan(&mut self, plan: &crate::scene_agent::ScenePlan)
+        -> io::Result<crate::scene_agent::ScenePlanReceipt>
+    {
+        let scene = self.scenes.get_mut(plan.source.index).ok_or_else(|| invalid("找不到提案对应的幕"))?;
+        if scene.panels != plan.source.notes || scene.panels.len() + plan.additions.len() > MAX_PANELS {
+            return Err(invalid("这一幕已修改，请重新生成提案"));
+        }
+        scene.panels.extend(plan.additions.iter().cloned());
+        Ok(crate::scene_agent::ScenePlanReceipt(plan.clone()))
+    }
+
+    pub fn undo_scene_plan(&mut self, receipt: &crate::scene_agent::ScenePlanReceipt) -> io::Result<()> {
+        let plan = receipt.plan();
+        let scene = self.scenes.get_mut(plan.source.index).ok_or_else(|| invalid("找不到要撤销的幕"))?;
+        let length = plan.source.notes.len();
+        if scene.panels.len() != length + plan.additions.len() ||
+            scene.panels.get(..length) != Some(plan.source.notes.as_slice()) ||
+            scene.panels.get(length..) != Some(plan.additions.as_slice()) {
+            return Err(invalid("本幕已被修改，不会撤销以免覆盖新内容"));
+        }
+        scene.panels.truncate(length);
         Ok(())
     }
 

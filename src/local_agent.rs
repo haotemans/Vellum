@@ -28,6 +28,9 @@ impl Studio {
         let output = self.agent_output.clone();
         let writer = self.prompt_writer.clone();
         let brief = self.prompt_brief.clone();
+        let scene_state = self.scene_agent.clone();
+        let scene = if self.workspace == Workspace::Comic { self.storyboard.current.map(|(s,_)| s) } else { None };
+        scene_state.update(cx, |view,_| view.visible = scene.is_some());
         writer.update(cx, |state, _| state.visible = false);
         let comic = self.workspace == Workspace::Comic && self.storyboard.current.is_none();
         let panel = self.selected;
@@ -40,6 +43,12 @@ impl Studio {
         });
         window.open_dialog(cx, move |dialog, window, cx| {
             let viewport_width: f32 = window.viewport_size().width.into();
+            if scene_state.read(cx).visible {
+                return dialog.title("创作 Agent")
+                    .w(px((viewport_width - 32.).clamp(160., 560.)))
+                    .overlay_closable(false)
+                    .child(crate::scene_agent_ui::panel(&scene_state,&studio,scene,cx));
+            }
             if writer.read(cx).visible {
                 return dialog.title("Agent")
                     .w(px((viewport_width - 32.).clamp(160., 580.)))
@@ -48,6 +57,7 @@ impl Studio {
             }
             let result = output.read(cx).clone();
             let open_writer = writer.clone();
+            let open_scene = scene_state.clone();
             let first_field = brief.clone();
             let tools = [
                 ("read-dialogue", "读取对白", LocalSkill::Read),
@@ -76,12 +86,14 @@ impl Studio {
                                 });
                                 first_field.update(cx, |input, cx| input.focus(window, cx));
                             })))
+                    .when(scene.is_some(), |body| body.child(Button::new("scene-agent-open").small().outline().label("分镜 Agent")
+                        .on_click(move |_,_,cx| open_scene.update(cx, |state,cx| { state.visible = true; cx.notify(); }))))
                     .child(Input::new(&input).w_full())
                     .child(div().flex().flex_wrap().gap_2().children(tools))
                     .child(div().id("local-skill-result").max_h(px(110.)).overflow_y_scroll()
                         .text_sm().text_color(rgb(theme::MUTED)).child(result)))
         });
-        self.agent_input.update(cx, |input, cx| input.focus(window, cx));
+        if scene.is_none() { self.agent_input.update(cx, |input, cx| input.focus(window, cx)); }
     }
 
     fn run_local_skill(&mut self, action: LocalSkill, window: &mut Window, cx: &mut Context<Self>) {

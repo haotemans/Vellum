@@ -13,3 +13,4 @@ pub mod skills;
 pub mod prompt_writer;
 pub mod agent_tools;
 pub mod storyboard;
+pub mod scene_agent;

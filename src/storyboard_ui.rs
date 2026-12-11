@@ -50,7 +50,51 @@ impl StoryboardUi {
 }
 
 impl Studio {
-    fn can_leave_story_panel(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn active_story_scene(&self) -> std::io::Result<huige_core::scene_agent::SceneSnapshot> {
+        let (scene,_) = self.storyboard.current.ok_or_else(|| std::io::Error::other("请先选择自建分镜"))?;
+        self.storyboard.board.scene_snapshot(scene)
+    }
+
+    pub(crate) fn commit_story_scene_plan(&mut self, plan: &huige_core::scene_agent::ScenePlan,
+        window: &mut Window, cx: &mut Context<Self>) -> std::io::Result<huige_core::scene_agent::ScenePlanReceipt>
+    {
+        if self.workspace != crate::workspace::Workspace::Comic || !self.can_leave_story_panel(cx) {
+            return Err(std::io::Error::other("请回到目标幕并保存或还原备注"));
+        }
+        if self.active_story_scene()? != *plan.source() {
+            return Err(std::io::Error::other("选中的幕已切换或内容已改，请重新生成提案"));
+        }
+        let mut next = self.storyboard.board.clone();
+        let receipt = next.apply_scene_plan(plan)?;
+        self.storyboard.save(next)?;
+        self.open_story_panel(plan.source().scene_number()-1,plan.source().existing_count(),window,cx);
+        Ok(receipt)
+    }
+
+    pub(crate) fn revert_story_scene_plan(&mut self, receipt: &huige_core::scene_agent::ScenePlanReceipt,
+        window: &mut Window, cx: &mut Context<Self>) -> std::io::Result<()>
+    {
+        if self.workspace != crate::workspace::Workspace::Comic || !self.can_leave_story_panel(cx) {
+            return Err(std::io::Error::other("请回到目标幕并保存或还原备注"));
+        }
+        let snapshot = receipt.plan().source();
+        let scene = self.active_story_scene()?;
+        if scene.scene_number() != snapshot.scene_number() {
+            return Err(std::io::Error::other("请切回刚才写入的那一幕再撤销"));
+        }
+        let mut next = self.storyboard.board.clone();
+        next.undo_scene_plan(receipt)?;
+        self.storyboard.save(next)?;
+        if self.storyboard.current.is_some_and(|(_,p)| p >= snapshot.existing_count()) {
+            self.storyboard.current = None;
+            self.open_story_panel(snapshot.scene_number()-1,snapshot.existing_count()-1,window,cx);
+        } else {
+            cx.notify();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn can_leave_story_panel(&mut self, cx: &mut Context<Self>) -> bool {
         if self.storyboard.current.is_some() && self.storyboard.input.read(cx).value().as_ref() != self.storyboard.note() {
             self.storyboard.notice = Some("先保存或还原当前分镜备注".into());
             cx.notify();

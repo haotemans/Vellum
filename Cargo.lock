@@ -2693,6 +2693,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
+ "zed-reqwest",
 ]
 
 [[package]]

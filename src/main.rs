@@ -13,6 +13,7 @@ mod local_agent;
 mod agent_prompt_writer;
 mod agent_cli;
 mod storyboard_ui;
+mod scene_agent_ui;
 
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Application, AssetSource, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
@@ -79,6 +80,7 @@ struct Studio {
     inspector: usize,
     project_open: bool,
     storyboard: storyboard_ui::StoryboardUi,
+    scene_agent: Entity<scene_agent_ui::SceneAgent>,
     model: Entity<SelectState<Vec<&'static str>>>,
     generation_settings: generation_settings::GenerationSettings,
     gallery: gallery_panel::GalleryPanel,
@@ -148,7 +150,8 @@ impl Studio {
             .auto_grow(3, 7).placeholder("可插入模板，再填写标签或描述…"));
         let dialogues = huige_core::skills::DialogueBook::new(page::SAMPLE);
         let storyboard = storyboard_ui::StoryboardUi::new(window, cx);
-        Self { inspector: 0, project_open: true, storyboard, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, dialogues, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        let scene_agent = cx.new(|cx| scene_agent_ui::SceneAgent::new(window,cx));
+        Self { inspector: 0, project_open: true, storyboard, scene_agent, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, dialogues, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, export_notice: None }
     }
 
