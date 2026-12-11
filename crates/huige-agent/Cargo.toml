@@ -1,0 +1,14 @@
+[package]
+name = "huige-agent"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+huige-core = { path = "../huige-core" }
+huige-provider = { path = "../huige-provider" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

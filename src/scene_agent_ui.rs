@@ -5,7 +5,8 @@ use gpui_component::{
     button::{Button, ButtonVariants},
     input::{Input, InputEvent, InputState},
 };
-use huige_core::scene_agent::{ScenePlan, ScenePlanReceipt, request_api_plan};
+use huige_agent::request_api_plan;
+use huige_core::scene_plan::{ScenePlan, ScenePlanReceipt};
 
 pub(crate) struct SceneAgent {
     pub(crate) visible: bool,

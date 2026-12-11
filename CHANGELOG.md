@@ -1,5 +1,6 @@
 # Changelog
 ## Unreleased
+- 将分镜 Agent 任务和 HTTPS Provider 从 Core 拆为独立 crate；新增下载便携产物后的 Windows 命令行检查。
 - 创作 Agent 改为自配 OpenAI 兼容 HTTPS 文本 API；不要求本机模型，Key 不写盘，切换地址时清空。
 - 创作 Agent 接入本机语言模型首个专用任务：按幕提出分镜、逐条预览、确认后追加及受版本保护的撤销。
 - Windows 新增便携包，附启动与词库安装脚本、示例素材、版本和 README；便携数据独立保存在包内。

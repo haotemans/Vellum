@@ -73,3 +73,20 @@ jobs:
           name: huige-windows-portable-x64
           path: dist/portable/
           if-no-files-found: error
+  verify-portable:
+    needs: build
+    runs-on: windows-2022
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: huige-windows-portable-x64
+          path: portable-check
+      - name: Verify the downloaded package
+        shell: pwsh
+        run: |
+          $app = (Resolve-Path 'portable-check/huige.exe').Path
+          $expected = Join-Path (Split-Path $app -Parent) 'data'
+          $actual = & $app --data-dir
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) {
+            throw "Downloaded portable bundle did not use its own data directory: $actual"
+          }

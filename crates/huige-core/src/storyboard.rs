@@ -43,23 +43,23 @@ impl Storyboard {
         Ok(())
     }
 
-    pub fn scene_snapshot(&self, index: usize) -> io::Result<crate::scene_agent::SceneSnapshot> {
+    pub fn scene_snapshot(&self, index: usize) -> io::Result<crate::scene_plan::SceneSnapshot> {
         let scene = self.scenes.get(index).ok_or_else(|| invalid("找不到这一幕"))?;
-        Ok(crate::scene_agent::SceneSnapshot { index, notes: scene.panels.clone() })
+        Ok(crate::scene_plan::SceneSnapshot { index, notes: scene.panels.clone() })
     }
 
-    pub fn apply_scene_plan(&mut self, plan: &crate::scene_agent::ScenePlan)
-        -> io::Result<crate::scene_agent::ScenePlanReceipt>
+    pub fn apply_scene_plan(&mut self, plan: &crate::scene_plan::ScenePlan)
+        -> io::Result<crate::scene_plan::ScenePlanReceipt>
     {
         let scene = self.scenes.get_mut(plan.source.index).ok_or_else(|| invalid("找不到提案对应的幕"))?;
         if scene.panels != plan.source.notes || scene.panels.len() + plan.additions.len() > MAX_PANELS {
             return Err(invalid("这一幕已修改，请重新生成提案"));
         }
         scene.panels.extend(plan.additions.iter().cloned());
-        Ok(crate::scene_agent::ScenePlanReceipt(plan.clone()))
+        Ok(crate::scene_plan::ScenePlanReceipt(plan.clone()))
     }
 
-    pub fn undo_scene_plan(&mut self, receipt: &crate::scene_agent::ScenePlanReceipt) -> io::Result<()> {
+    pub fn undo_scene_plan(&mut self, receipt: &crate::scene_plan::ScenePlanReceipt) -> io::Result<()> {
         let plan = receipt.plan();
         let scene = self.scenes.get_mut(plan.source.index).ok_or_else(|| invalid("找不到要撤销的幕"))?;
         let length = plan.source.notes.len();

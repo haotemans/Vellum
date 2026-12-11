@@ -50,13 +50,13 @@ impl StoryboardUi {
 }
 
 impl Studio {
-    pub(crate) fn active_story_scene(&self) -> std::io::Result<huige_core::scene_agent::SceneSnapshot> {
+    pub(crate) fn active_story_scene(&self) -> std::io::Result<huige_core::scene_plan::SceneSnapshot> {
         let (scene,_) = self.storyboard.current.ok_or_else(|| std::io::Error::other("请先选择自建分镜"))?;
         self.storyboard.board.scene_snapshot(scene)
     }
 
-    pub(crate) fn commit_story_scene_plan(&mut self, plan: &huige_core::scene_agent::ScenePlan,
-        window: &mut Window, cx: &mut Context<Self>) -> std::io::Result<huige_core::scene_agent::ScenePlanReceipt>
+    pub(crate) fn commit_story_scene_plan(&mut self, plan: &huige_core::scene_plan::ScenePlan,
+        window: &mut Window, cx: &mut Context<Self>) -> std::io::Result<huige_core::scene_plan::ScenePlanReceipt>
     {
         if self.workspace != crate::workspace::Workspace::Comic || !self.can_leave_story_panel(cx) {
             return Err(std::io::Error::other("请回到目标幕并保存或还原备注"));
@@ -71,7 +71,7 @@ impl Studio {
         Ok(receipt)
     }
 
-    pub(crate) fn revert_story_scene_plan(&mut self, receipt: &huige_core::scene_agent::ScenePlanReceipt,
+    pub(crate) fn revert_story_scene_plan(&mut self, receipt: &huige_core::scene_plan::ScenePlanReceipt,
         window: &mut Window, cx: &mut Context<Self>) -> std::io::Result<()>
     {
         if self.workspace != crate::workspace::Workspace::Comic || !self.can_leave_story_panel(cx) {
