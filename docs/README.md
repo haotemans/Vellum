@@ -5,6 +5,7 @@
 - [ADR 0002 · 本地 SQLite 标签词库](adr/0002-tag-catalog.md)
 - [GPUI 工作空间](design/workspace.md)
 - [内置 Skills](agent/skills.md)
+- [Anima / NovelAI 提示词](agent/prompt-writer.md)
 - [云团 Agent](agent/yuntuan.md)
 - [云团设计](design/yuntuan.md)
 - [ADR 0001：云团](adr/0001-yuntuan.md)

@@ -23,6 +23,9 @@ impl Studio {
         let studio = cx.weak_entity();
         let input = self.agent_input.clone();
         let output = self.agent_output.clone();
+        let writer = self.prompt_writer.clone();
+        let brief = self.prompt_brief.clone();
+        writer.update(cx, |state, _| state.visible = false);
         let comic = self.workspace == Workspace::Comic;
         let panel = self.selected;
         output.update(cx, |message, _| {
@@ -34,7 +37,15 @@ impl Studio {
         });
         window.open_dialog(cx, move |dialog, window, cx| {
             let viewport_width: f32 = window.viewport_size().width.into();
+            if writer.read(cx).visible {
+                return dialog.title("Agent")
+                    .w(px((viewport_width - 32.).clamp(160., 580.)))
+                    .overlay_closable(false)
+                    .child(crate::agent_prompt_writer::panel(&brief, &writer, cx));
+            }
             let result = output.read(cx).clone();
+            let open_writer = writer.clone();
+            let first_field = brief.clone();
             let tools = [
                 ("read-dialogue", "读取对白", LocalSkill::Read),
                 ("apply-dialogue", "应用为对白", LocalSkill::Apply),
@@ -52,7 +63,16 @@ impl Studio {
                 .w(px((viewport_width - 32.).clamp(160., 520.)))
                 .overlay_closable(false)
                 .child(div().flex().flex_col().gap_3()
-                    .child(div().text_xs().text_color(rgb(theme::MUTED)).child("内置 Skills · 不联网"))
+                    .child(div().flex().items_center().justify_between().gap_2()
+                        .child(div().text_xs().text_color(rgb(theme::MUTED)).child("内置 Skills · 不联网"))
+                        .child(Button::new("open-prompt-writer").small().outline().label("写提示词")
+                            .on_click(move |_, window, cx| {
+                                open_writer.update(cx, |state, cx| {
+                                    state.visible = true;
+                                    cx.notify();
+                                });
+                                first_field.update(cx, |input, cx| input.focus(window, cx));
+                            })))
                     .child(Input::new(&input).w_full())
                     .child(div().flex().flex_wrap().gap_2().children(tools))
                     .child(div().id("local-skill-result").max_h(px(110.)).overflow_y_scroll()

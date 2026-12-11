@@ -10,6 +10,7 @@ mod gallery_panel;
 mod gallery_cli;
 mod illustration;
 mod local_agent;
+mod agent_prompt_writer;
 
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Application, AssetSource, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
@@ -86,6 +87,8 @@ struct Studio {
     tags: tag_panel::TagPicker,
     agent_input: Entity<InputState>,
     agent_output: Entity<SharedString>,
+    prompt_writer: Entity<agent_prompt_writer::PromptWriter>,
+    prompt_brief: Entity<InputState>,
     dialogues: huige_core::skills::DialogueBook,
     last_agent_edit: [Option<huige_core::skills::DialogueEdit>; 4],
     art: Arc<RenderImage>,
@@ -138,8 +141,11 @@ impl Studio {
             .auto_grow(2, 5)
             .placeholder("输入对白或提示词，再选择操作…"));
         let agent_output = cx.new(|_| SharedString::from(""));
+        let prompt_writer = cx.new(|_| agent_prompt_writer::PromptWriter::default());
+        let prompt_brief = cx.new(|cx| InputState::new(window, cx)
+            .auto_grow(3, 7).placeholder("可插入模板，再填写标签或描述…"));
         let dialogues = huige_core::skills::DialogueBook::new(page::SAMPLE);
-        Self { inspector: 0, project_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, dialogues, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        Self { inspector: 0, project_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, dialogues, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, export_notice: None }
     }
 
