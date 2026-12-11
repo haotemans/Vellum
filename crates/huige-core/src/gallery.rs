@@ -172,6 +172,58 @@ impl Gallery {
         Ok(item(&committed, metadata))
     }
 
+    /// Record an explicit selection in the illustration workspace.
+    pub fn record_opened(&self, item: &GalleryItem) -> Result<(), GalleryError> {
+        let directory = item.original.parent().filter(|directory| {
+            [GalleryKind::Material, GalleryKind::Output]
+                .into_iter()
+                .any(|kind| directory.parent() == Some(self.root.join(kind.directory()).as_path()))
+                && directory
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with("image-"))
+        });
+        let Some(directory) = directory else {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "图片不属于当前图库").into());
+        };
+        if !item.original.is_file() {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "找不到图库原图").into());
+        }
+        fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(directory.join("last-opened"))?
+            .set_modified(SystemTime::now())?;
+        Ok(())
+    }
+
+    /// The newest saved outputs and explicitly opened images, ordered oldest to newest.
+    pub fn recent(&self, limit: usize) -> Result<Vec<GalleryItem>, GalleryError> {
+        let mut recent = Vec::new();
+        for kind in [GalleryKind::Material, GalleryKind::Output] {
+            for item in self.list(kind)?.items {
+                let opened = item
+                    .original
+                    .parent()
+                    .and_then(|directory| fs::metadata(directory.join("last-opened")).ok())
+                    .and_then(|metadata| metadata.modified().ok())
+                    .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
+                    .map(|elapsed| elapsed.as_millis() as u64);
+                let time = match (kind, opened) {
+                    (GalleryKind::Material, Some(time)) => time,
+                    (GalleryKind::Material, None) => continue,
+                    (GalleryKind::Output, time) => time.unwrap_or_default().max(item.imported_ms),
+                };
+                recent.push((time, item));
+            }
+        }
+        recent.sort_unstable_by(|(a, first), (b, second)| {
+            b.cmp(a).then_with(|| first.original.cmp(&second.original))
+        });
+        recent.truncate(limit);
+        Ok(recent.into_iter().rev().map(|(_, item)| item).collect())
+    }
+
     pub fn list(&self, kind: GalleryKind) -> Result<GalleryListing, GalleryError> {
         let directory = self.root.join(kind.directory());
         let mut listing = GalleryListing::default();
@@ -228,6 +280,35 @@ fn read_item(directory: &Path) -> Result<GalleryItem, GalleryError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_keeps_opened_materials_and_saved_outputs_across_restarts() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("sample.png");
+        image::RgbImage::new(24, 16).save(&source).unwrap();
+        let root = folder.path().join("local");
+        let gallery = Gallery::new(root.clone());
+        let material = gallery.import(GalleryKind::Material, &source).unwrap();
+        let unopened = gallery.import(GalleryKind::Material, &source).unwrap();
+        let output = gallery.import(GalleryKind::Output, &source).unwrap();
+        assert_eq!(gallery.recent(4).unwrap()[0].original, output.original);
+        gallery.record_opened(&material).unwrap();
+
+        // Give the material a deterministic earlier position than the new output.
+        fs::OpenOptions::new()
+            .write(true)
+            .open(material.original.parent().unwrap().join("last-opened"))
+            .unwrap()
+            .set_modified(UNIX_EPOCH + std::time::Duration::from_secs(10))
+            .unwrap();
+        let reopened = Gallery::new(root);
+        let recent = reopened.recent(4).unwrap();
+        assert_eq!(recent.len(), 2);
+        assert_eq!(recent[0].original, material.original);
+        assert_eq!(recent[1].original, output.original);
+        assert!(recent.iter().all(|item| item.original != unopened.original));
+        assert_eq!(reopened.recent(1).unwrap()[0].original, output.original);
+    }
 
     #[test]
     fn retains_local_copies_and_distinguishes_materials_from_outputs() {

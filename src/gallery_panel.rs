@@ -25,8 +25,12 @@ impl Studio {
     pub fn switch_workspace(&mut self, workspace: Workspace, cx: &mut Context<Self>) {
         let changed = self.workspace != workspace;
         self.workspace = workspace;
-        if changed && workspace == Workspace::Assets {
-            self.load_gallery(self.gallery.kind, cx);
+        if changed {
+            match workspace {
+                Workspace::Assets => self.load_gallery(self.gallery.kind, cx),
+                Workspace::Illustration => self.refresh_illustration_recent(cx),
+                _ => {}
+            }
         }
         cx.notify();
     }

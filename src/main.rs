@@ -33,6 +33,8 @@ struct WorkspaceAssets;
 
 impl WorkspaceAssets {
     const ICONS: &[(&str, &[u8])] = &[
+        ("icons/chevron-left.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#),
+        ("icons/chevron-right.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#),
         ("icons/chevron-down.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#),
         ("icons/panel-left.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></g></svg>"#),
         ("icons/workspace-illustration.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.4"/><path d="m3 17 5-4 3 2 4-5 6 6"/></g></svg>"#),
@@ -122,7 +124,7 @@ impl Studio {
             }
         }));
         let agent_input = cx.new(|cx| InputState::new(window, cx));
-        Self { inspector: 0, project_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::default(), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        Self { inspector: 0, project_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, export_notice: None }
     }
 
@@ -157,6 +159,9 @@ impl Studio {
                 this.export_notice = Some(match outcome {
                     Ok((path, ms, Ok(_))) => {
                         this.refresh_output_gallery(cx);
+                        if this.workspace == workspace::Workspace::Illustration {
+                            this.refresh_illustration_recent(cx);
+                        }
                         format!("已导出 {} · 已存入图库 · {ms} ms", path.display()).into()
                     },
                     Ok((path, _, Err(error))) => format!("已导出 {} · 图库存档失败：{error}", path.display()).into(),
@@ -228,7 +233,7 @@ impl Render for Studio {
         let comic = self.workspace == workspace::Workspace::Comic;
         let illustration = self.workspace == workspace::Workspace::Illustration;
         let center = if comic { canvas.into_any_element() } else if illustration {
-            self.illustration_canvas(cx).into_any_element()
+            self.illustration_canvas(available_w + 48., cx).into_any_element()
         } else {
             div().flex_1().h_full().bg(rgb(theme::CANVAS)).flex().flex_col().items_center().justify_center().gap_3()
                 .child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无创作内容")).into_any_element()
