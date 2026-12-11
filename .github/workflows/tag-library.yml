@@ -1,0 +1,21 @@
+name: Tag library
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/build_tag_library.py'
+      - '.github/workflows/tag-library.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/build_tag_library.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: huige-tag-library
+          path: tag-output/
+          if-no-files-found: error
