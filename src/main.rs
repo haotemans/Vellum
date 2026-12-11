@@ -4,6 +4,7 @@ mod theme;
 mod tag_cli;
 mod tag_panel;
 mod prompt_input;
+mod artist_weights;
 
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Application, AssetSource, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
@@ -53,6 +54,7 @@ struct Studio {
     prompt: Entity<InputState>,
     negative: Entity<InputState>,
     prompt_paste_message: Option<SharedString>,
+    artist_weights: artist_weights::ArtistWeights,
     tags: tag_panel::TagPicker,
     agent_input: Entity<InputState>,
     art: Arc<RenderImage>,
@@ -78,9 +80,13 @@ impl Studio {
         let model = cx.new(|cx| SelectState::new(MODELS.to_vec(), Some(IndexPath::new(0)), window, cx));
         subs.push(cx.subscribe(&model, |this, _, _: &SelectEvent<Vec<&'static str>>, cx| {
             this.prompt_paste_message = None;
+            this.artist_weights.close();
             cx.notify();
         }));
         let prompt = cx.new(|cx| InputState::new(window, cx).auto_grow(1, 4).default_value("1girl, masterpiece, best quality"));
+        subs.push(cx.subscribe(&prompt, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) { cx.notify(); }
+        }));
         let negative = cx.new(|cx| InputState::new(window, cx).auto_grow(1, 4));
         let tags = tag_panel::TagPicker::new(window, cx);
         subs.push(cx.subscribe_in(&tags.input, window, |this, _, event, window, cx| {
@@ -91,7 +97,7 @@ impl Studio {
             }
         }));
         let agent_input = cx.new(|cx| InputState::new(window, cx));
-        Self { inspector: 0, model, prompt, negative, prompt_paste_message: None, tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        Self { inspector: 0, model, prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, status: "本地模式".into() }
     }
 
@@ -181,9 +187,11 @@ impl Render for Studio {
                 .bg(rgb(if self.inspector == i { theme::SELECTED } else { theme::SURFACE }))
                 .child(label).on_click(cx.listener(move |this, _, _, cx| { this.inspector = i; cx.notify(); }))
         }).collect::<Vec<_>>();
+        let artist_weights = self.artist_weight_panel(cx);
         let generation = div().flex().flex_col().gap_2()
             .child("生成模型").child(Select::new(&self.model).w_full())
             .child("正向提示词").child(self.prompt_input(&self.prompt, cx))
+            .children(artist_weights)
             .child("负向提示词").child(self.prompt_input(&self.negative, cx))
             .children(self.prompt_paste_message.iter().map(|message| {
                 div().text_xs().text_color(rgb(theme::MUTED)).child(message.clone())

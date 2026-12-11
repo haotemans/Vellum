@@ -80,8 +80,12 @@ impl Studio {
 }
 
 fn artist_paste(text: &str) -> bool {
+    is_artist_chain(text, artist_catalog_matcher())
+}
+
+pub(crate) fn artist_catalog_matcher() -> impl FnMut(&str) -> bool {
     let catalog = OnceCell::new();
-    is_artist_chain(text, |name| {
+    move |name| {
         let db = catalog.get_or_init(|| TagCatalog::open(&TagCatalog::default_path().ok()?).ok());
         db.as_ref().is_some_and(|db| {
             matches!(
@@ -94,5 +98,5 @@ fn artist_paste(text: &str) -> bool {
                 Ok(TagResponse::Exists(true))
             )
         })
-    })
+    }
 }
