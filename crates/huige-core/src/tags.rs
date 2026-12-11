@@ -184,6 +184,9 @@ pub struct TagCatalog {
 
 impl TagCatalog {
     pub fn default_path() -> Result<PathBuf, TagError> {
+        if let Some(root) = crate::storage::LocalStore::portable_root() {
+            return Ok(root.join("databases/tags.sqlite"));
+        }
         if let Some(path) = env::var_os("HUIGE_TAG_DB").filter(|path| !path.is_empty()) {
             return Ok(PathBuf::from(path));
         }

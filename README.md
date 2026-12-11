@@ -4,9 +4,9 @@
 
 ## 下载试用
 
-**[下载 Windows x64 预览版](https://github.com/haotemans/huige/actions/runs/48725501584/artifacts/16491778041)** · [其他构建](https://github.com/haotemans/huige/actions/workflows/windows-build.yml)
+**[查看 Windows 构建](https://github.com/haotemans/huige/actions/workflows/windows-build.yml)** · [便携版说明](docs/windows-build.md#下载便携版)
 
-这是 [PR #2](https://github.com/haotemans/huige/pull/2) 中包含顶栏 Agent 的构建。登录有仓库权限的 GitHub 账号后下载 ZIP，解压出 `huige.exe`，放进项目的 `dist` 目录并双击。只试用不需要安装 Rust、Visual Studio 或 GitHub CLI。下载过期或要试其他提交时，去「其他构建」选择对应版本。编译和打包已通过，Windows 实机交互尚未验收。
+在目标提交对应的成功运行中，下载 `huige-windows-portable-x64`，完整解压后双击 `huige.exe`，保留同目录的 `portable.flag` 与 `data`。包内还有启动脚本、说明和素材示例。便携版不会搬动单 EXE 版的原有数据；单 EXE 仍可单独下载。离线词库另下。
 
 ## 打开后从哪开始
 

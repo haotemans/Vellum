@@ -173,7 +173,15 @@ impl Studio {
         let job = cx.background_spawn(async move {
             let start = Instant::now();
             let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
-            let output = std::env::current_dir()?.join(format!("huige-demo-{timestamp}.png"));
+            let directory = match huige_core::storage::LocalStore::portable_root() {
+                Some(root) => {
+                    let dir = root.join("exports");
+                    std::fs::create_dir_all(&dir)?;
+                    dir
+                },
+                None => std::env::current_dir()?,
+            };
+            let output = directory.join(format!("huige-demo-{timestamp}.png"));
             renderer.export(texts.each_ref().map(String::as_str), &output)?;
             let archive = Gallery::local().and_then(|gallery| gallery.import(GalleryKind::Output, &output));
             Ok::<_, anyhow::Error>((output, start.elapsed().as_millis(), archive))
@@ -360,10 +368,16 @@ impl Render for Studio {
 fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
     if let Some(flag) = args.next() {
+        if flag == "--data-dir" {
+            if args.next().is_some() { bail!("--data-dir 不接受参数"); }
+            let dir = huige_core::storage::LocalStore::default_root().context("找不到本地数据目录")?;
+            println!("{}", dir.display());
+            return Ok(());
+        }
         if flag == "tag" { return tag_cli::run(args); }
         if flag == "gallery" { return gallery_cli::run(args); }
         if flag == "agent" { return agent_cli::run(args); }
-        if flag != "--export-demo" { bail!("用法: huige [--export-demo <path.png> | tag <command> | gallery <command> | agent <command>]"); }
+        if flag != "--export-demo" { bail!("用法: huige [--data-dir | --export-demo <path.png> | tag <command> | gallery <command> | agent <command>]"); }
         let path = PathBuf::from(args.next().context("请指定输出文件")?);
         let start = Instant::now();
         page::Renderer::new().export(page::SAMPLE, &path)?;

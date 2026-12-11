@@ -1,6 +1,19 @@
 # Windows EXE：下载、构建与验收
 
-## 直接试用
+## 下载便携版
+
+从 [Windows EXE 工作流](https://github.com/haotemans/huige/actions/workflows/windows-build.yml) 选择目标提交对应的成功运行，下载 `huige-windows-portable-x64`。解压全部文件后双击 `huige.exe` 或 `Start-Huige.cmd`，不要只复制 EXE。包内含 `README.txt`、素材示例、可选词库安装脚本和版本号，不内置词库数据。
+
+GitHub CLI 用户可以使用：
+
+```powershell
+$RunId = Read-Host '输入 Windows EXE 的 Actions 运行编号'
+gh run download $RunId -R haotemans/huige -n huige-windows-portable-x64 -D dist/portable
+```
+
+便携版以 EXE 同目录的 `portable.flag` 为标记，素材、出图、分镜与词库留在 `data`，GUI 导出到 `data/exports`。便携模式不采用可能指向其他目录的 `HUIGE_TAG_DB`，也不会迁移普通版在 `%LOCALAPPDATA%\Huige` 中的数据。搬家前先关闭程序，再复制整个目录；升级时解压到新目录并保留旧版 `data`。运行 `huige.exe --data-dir` 可查看当前数据目录。CI 使用移到含空格路径的 EXE 核对带与不带标记时的数据目录，不等同于打开 GUI 实机验收。
+
+## 单 EXE 试用
 
 1. 登录有仓库访问权限的 GitHub 账号，打开 [Windows EXE 工作流](https://github.com/haotemans/huige/actions/workflows/windows-build.yml)。
 2. 选择目标提交的成功运行。试用某个 PR 时，核对运行所属 PR 和提交，不要下载不包含它的 main 构建。

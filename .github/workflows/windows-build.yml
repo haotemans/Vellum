@@ -41,3 +41,35 @@ jobs:
           name: huige-windows-x64
           path: dist/huige.exe
           if-no-files-found: error
+      - name: Stage and smoke-test Windows portable bundle
+        shell: pwsh
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $pack = Join-Path $PWD 'dist/portable'
+          New-Item -ItemType Directory -Force "$pack/data", "$pack/examples" | Out-Null
+          Copy-Item dist/huige.exe "$pack/huige.exe"
+          Copy-Item scripts/portable/Start-Huige.cmd "$pack/Start-Huige.cmd"
+          Copy-Item scripts/portable/Install-Tags.cmd "$pack/Install-Tags.cmd"
+          Copy-Item docs/windows-portable.txt "$pack/README.txt"
+          Copy-Item assets/page.svg "$pack/examples/comic-sample.svg"
+          Copy-Item vendor/xattr/LICENSE-MIT, vendor/xattr/LICENSE-APACHE "$pack/"
+          Set-Content -LiteralPath "$pack/portable.flag" -Value 'Huige portable mode' -Encoding ascii
+          Set-Content -LiteralPath "$pack/data/README.txt" -Value 'Huige portable data. Keep this directory when upgrading.' -Encoding ascii
+          Set-Content -LiteralPath "$pack/VERSION.txt" -Value @("Source: $env:SOURCE_SHA", "Build: $(git rev-parse HEAD)", "Actions run: $env:GITHUB_RUN_ID") -Encoding ascii
+          $moved = Join-Path $env:RUNNER_TEMP 'Huige Portable Smoke'
+          Copy-Item -Path $pack -Destination $moved -Recurse
+          $actual = & "$moved/huige.exe" --data-dir
+          if ($LASTEXITCODE -ne 0 -or $actual -ne (Join-Path $moved 'data')) {
+            throw "Moved portable copy returned the wrong data directory: $actual"
+          }
+          Remove-Item -LiteralPath "$moved/portable.flag"
+          $regular = & "$moved/huige.exe" --data-dir
+          if ($LASTEXITCODE -ne 0 -or $regular -ne (Join-Path $env:LOCALAPPDATA 'Huige')) {
+            throw "EXE without a marker returned the wrong data directory: $regular"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: huige-windows-portable-x64
+          path: dist/portable/
+          if-no-files-found: error

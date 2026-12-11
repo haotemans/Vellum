@@ -7,6 +7,9 @@ pub struct LocalStore {
 }
 impl LocalStore {
     pub fn default_root() -> Option<PathBuf> {
+        if let Some(root) = Self::portable_root() {
+            return Some(root);
+        }
         let root = if cfg!(target_os = "windows") {
             env::var_os("LOCALAPPDATA").map(PathBuf::from)
         } else if cfg!(target_os = "macos") {
@@ -18,6 +21,10 @@ impl LocalStore {
                 .or_else(|| env::home_dir().map(|home| home.join(".local/share")))
         };
         root.map(|root| root.join("Huige"))
+    }
+
+    pub fn portable_root() -> Option<PathBuf> {
+        portable_root_for(&env::current_exe().ok()?)
     }
 
     pub fn initialize(root: impl AsRef<Path>) -> io::Result<Self> {
@@ -42,5 +49,29 @@ impl LocalStore {
     }
     pub fn root(&self) -> &Path {
         &self.root
+    }
+}
+
+fn portable_root_for(exe: &Path) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    dir.join("portable.flag").is_file().then(|| dir.join("data"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_marker_file_beside_the_exe_enables_portable_data() {
+        let root = tempfile::tempdir().unwrap();
+        let exe = root.path().join("huige.exe");
+        let marker = root.path().join("portable.flag");
+        assert_eq!(portable_root_for(&exe), None);
+        std::fs::create_dir(&marker).unwrap();
+        assert_eq!(portable_root_for(&exe), None);
+        std::fs::remove_dir(&marker).unwrap();
+        std::fs::write(marker, "Huige portable").unwrap();
+        assert_eq!(portable_root_for(&exe), Some(root.path().join("data")));
+        assert_eq!(portable_root_for(&root.path().join("other/huige.exe")), None);
     }
 }
