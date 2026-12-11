@@ -13,8 +13,8 @@ mod illustration;
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Application, AssetSource, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
 use gpui_component::{
-    IconName, IndexPath, Root, Sizable,
-    button::{Button, ButtonVariants},
+    Icon, IconName, IndexPath, Root, Sizable,
+    button::{Button, ButtonCustomVariant, ButtonVariants},
     input::{Input, InputEvent, InputState},
     select::{Select, SelectEvent, SelectState},
 };
@@ -31,21 +31,31 @@ const MODELS: [&str; 9] = [
 
 struct WorkspaceAssets;
 
+impl WorkspaceAssets {
+    const ICONS: &[(&str, &[u8])] = &[
+        ("icons/chevron-down.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#),
+        ("icons/panel-left.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></g></svg>"#),
+        ("icons/workspace-illustration.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.4"/><path d="m3 17 5-4 3 2 4-5 6 6"/></g></svg>"#),
+        ("icons/workspace-comic.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18M12 4v16"/></g></svg>"#),
+        ("icons/workspace-style.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 0 0 0 18h.7a2 2 0 0 0 1.4-3.4 1.2 1.2 0 0 1 .9-2h2.4A3.6 3.6 0 0 0 21 12a9 9 0 0 0-9-9Z"/><path d="M7.5 12h.01M9.4 7.9h.01m4.2-.6h.01m3.2 2.7h.01"/></g></svg>"#),
+        ("icons/workspace-assets.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="15" height="13" rx="2"/><path d="M7 4h12a2 2 0 0 1 2 2v10M3 16l4-3 3 2 3-4 5 5"/></g></svg>"#),
+    ];
+}
+
 impl AssetSource for WorkspaceAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        const CHEVRON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
-        const PROJECT_PANEL: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></g></svg>"#;
-        Ok(match path {
-            "icons/chevron-down.svg" => Some(Cow::Borrowed(CHEVRON)),
-            "icons/panel-left.svg" => Some(Cow::Borrowed(PROJECT_PANEL)),
-            _ => None,
-        })
+        Ok(Self::ICONS.iter().find(|(name, _)| *name == path).map(|(_, bytes)| Cow::Borrowed(*bytes)))
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        Ok(if path == "icons" { vec!["icons/chevron-down.svg".into(), "icons/panel-left.svg".into()] } else { Vec::new() })
+        Ok(if path == "icons" {
+            Self::ICONS.iter().map(|(name, _)| (*name).into()).collect()
+        } else {
+            Vec::new()
+        })
     }
 }
+
 
 
 fn as_gpui_image(pixmap: resvg::tiny_skia::Pixmap) -> Result<Arc<RenderImage>> {
@@ -198,12 +208,21 @@ impl Render for Studio {
                 cx.notify();
             }))
             .child(div().absolute().left(px((available_w + 48. - 768. * scale) / 2.) + self.offset.x).top(px(16.) + self.offset.y).child(sheet));
+        let tab_style = ButtonCustomVariant::new(cx)
+            .color(rgb(theme::SURFACE).into())
+            .foreground(rgb(theme::MUTED).into())
+            .hover(rgb(theme::TOOLBAR).into());
+        let active_tab_style = tab_style
+            .color(rgb(theme::SELECTED).into())
+            .foreground(rgb(theme::ACCENT).into())
+            .hover(rgb(theme::SELECTED).into());
         let tabs = workspace::Workspace::ALL.into_iter().enumerate().map(|(index, mode)| {
-            let active = self.workspace == mode;
-            div().id(("workspace", index)).px_3().py_2().rounded(px(8.))
-                .bg(rgb(if active { theme::SELECTED } else { theme::SURFACE }))
-                .text_color(rgb(if active { theme::ACCENT } else { theme::TEXT }))
-                .child(mode.label())
+            Button::new(("workspace", index))
+                .small().w(px(34.)).h(px(34.))
+                .icon(Icon::empty().path(mode.icon_path()))
+                .custom(if self.workspace == mode { active_tab_style } else { tab_style })
+                .tooltip(mode.label())
+                .tab_stop(true)
                 .on_click(cx.listener(move |this, _, _, cx| this.switch_workspace(mode, cx)))
         }).collect::<Vec<_>>();
         let comic = self.workspace == workspace::Workspace::Comic;
