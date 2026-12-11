@@ -29,10 +29,11 @@ pub struct PromptPair {
     pub note: Option<&'static str>,
 }
 
-pub const BRIEF_TEMPLATE: &str = "主体：\n角色：\n画师：\n标签：\n描述：\n负面：";
+pub const BRIEF_TEMPLATE: &str = "质量：\n主体：\n角色：\n画师：\n标签：\n描述：\n负面：";
 
 pub fn draft_prompt(model: PromptModel, brief: &str) -> Result<PromptPair, String> {
     if brief.len() > 16_384 { return Err("草稿最多 16 KiB。".into()); }
+    let mut quality = Vec::new();
     let mut subjects = Vec::new();
     let mut characters = Vec::new();
     let mut artists = Vec::new();
@@ -47,19 +48,22 @@ pub fn draft_prompt(model: PromptModel, brief: &str) -> Result<PromptPair, Strin
         };
         let value = value.trim();
         match field.trim() {
+            "质量" => { if !value.is_empty() { quality.push(token_list(model, value)?); } }
             "主体" => { if !value.is_empty() { subjects.push(token_list(model, value)?); } }
             "角色" => { if !value.is_empty() { characters.push(token_list(model, value)?); } }
             "画师" => { if !value.is_empty() { artists.push(artist(model, value)?); } }
             "标签" => { if !value.is_empty() { tags.push(token_list(model, value)?); } }
             "描述" => { if !value.is_empty() { prose.push(value); } }
             "负面" => { if !value.is_empty() { negative.push(token_list(model, value)?); } }
-            _ => return Err(format!("第 {} 行字段无法识别。使用主体、角色、画师、标签、描述或负面。", n + 1)),
+            _ => return Err(format!("第 {} 行字段无法识别。使用质量、主体、角色、画师、标签、描述或负面。", n + 1)),
         }
     }
-    let mut positive = match model {
-        PromptModel::NovelAi => artists.into_iter().chain(subjects).chain(characters).chain(tags),
-        PromptModel::Anima => subjects.into_iter().chain(characters).chain(artists).chain(tags),
-    }.filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
+    let sections = match model {
+        PromptModel::NovelAi => [quality, artists, characters, subjects, tags],
+        PromptModel::Anima => [quality, subjects, characters, artists, tags],
+    };
+    let mut positive = sections.into_iter().flatten()
+        .filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
     let mut note = None;
     if !prose.is_empty() {
         match model {
@@ -152,15 +156,23 @@ mod tests {
 
     #[test]
     fn model_specific_order_artist_weights_and_prose() {
-        let brief = "主体：1girl\n角色：fern\n画师：ask_(askzy) | 1.2\n标签：night, score_7\n描述：Purple hair in the rain.\n负面：blurry，low_quality";
+        let brief = "质量：masterpiece\n主体：1girl\n角色：fern\n画师：ask_(askzy) | 1.2\n标签：night, score_7\n描述：Purple hair in the rain.\n负面：blurry，low_quality";
         let nai = draft_prompt(PromptModel::NovelAi, brief).unwrap();
-        assert_eq!(nai.positive, "1.2::ask (askzy)::, 1girl, fern, night, score_7");
+        assert_eq!(nai.positive, "masterpiece, 1.2::ask (askzy)::, fern, 1girl, night, score_7");
         assert_eq!(nai.negative, "blurry, low_quality");
         assert!(nai.note.is_some());
         let anima = draft_prompt(PromptModel::Anima, brief).unwrap();
-        assert_eq!(anima.positive, "1girl, fern, (@ask \\(askzy\\):1.2), night, score_7\nPurple hair in the rain.");
+        assert_eq!(anima.positive, "masterpiece, 1girl, fern, (@ask \\(askzy\\):1.2), night, score_7\nPurple hair in the rain.");
         assert_eq!(anima.negative, "blurry, low quality");
         assert!(anima.note.is_none());
+    }
+
+    #[test]
+    fn quality_goes_first_only_when_explicit() {
+        let prompt = draft_prompt(PromptModel::NovelAi, "角色：fern\n画师：.sin\n质量：masterpiece, best quality").unwrap();
+        assert_eq!(prompt.positive, "masterpiece, best quality, .sin, fern");
+        let without_quality = draft_prompt(PromptModel::NovelAi, "角色：fern\n画师：.sin").unwrap();
+        assert_eq!(without_quality.positive, ".sin, fern");
     }
 
     #[test]

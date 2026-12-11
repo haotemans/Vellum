@@ -51,7 +51,7 @@ pub fn panel(input: &Entity<InputState>, state: &Entity<PromptWriter>, cx: &App)
                         });
                     } else {
                         template_state.update(cx, |state, cx| {
-                            state.error = Some("草稿已有内容，未覆盖。每行可填主体、角色、画师、标签、描述或负面。".into());
+                            state.error = Some("草稿已有内容，未覆盖。每行可填质量、主体、角色、画师、标签、描述或负面。".into());
                             cx.notify();
                         });
                     }
