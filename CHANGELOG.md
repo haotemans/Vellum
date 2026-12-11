@@ -9,3 +9,5 @@
 - GPUI 默认浅色主题、生成/属性/Agent 面板切换、模型选择与提示词输入、任务队列空状态；未连接生成后端。
 
 - Windows release EXE CI and local dist download script.
+
+- 修复 GPUI 工作空间切换时 Stateful<Div> 与 Div 类型不一致的 Windows 编译错误，统一为 AnyElement；等待 CI 验证。

@@ -125,10 +125,10 @@ impl Render for Studio {
                 .on_click(cx.listener(move |this, _, _, cx| { this.workspace = mode; cx.notify(); }))
         }).collect::<Vec<_>>();
         let comic = self.workspace == workspace::Workspace::Comic;
-        let center = if comic { canvas } else {
+        let center = if comic { canvas.into_any_element() } else {
             div().flex_1().h_full().bg(rgb(theme::CANVAS)).flex().flex_col().items_center().justify_center().gap_3()
                 .child(div().text_size(px(22.)).child(self.workspace.label()))
-                .child(div().text_sm().text_color(rgb(theme::MUTED)).child("工作空间功能待接入"))
+                .child(div().text_sm().text_color(rgb(theme::MUTED)).child("工作空间功能待接入")).into_any_element()
         };
         let inspector_tabs = ["生成", "属性", "Agent"].into_iter().enumerate().map(|(i, label)| {
             div().id(("inspector", i)).px_3().py_2().rounded(px(4.))
