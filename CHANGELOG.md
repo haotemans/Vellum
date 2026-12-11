@@ -11,3 +11,5 @@
 - Windows release EXE CI and local dist download script.
 
 - 修复 GPUI 工作空间切换时 Stateful<Div> 与 Div 类型不一致的 Windows 编译错误，统一为 AnyElement；等待 CI 验证。
+
+- 采用 57 号色环品牌图标，替换界面旧标志；Windows CI 生成 ICO 并链接资源，待构建验证。

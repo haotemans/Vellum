@@ -152,7 +152,7 @@ impl Render for Studio {
             .child(Input::new(&self.agent_input));
         div().size_full().flex().flex_col().bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT))
             .child(div().h(px(56.)).flex_shrink_0().px_5().flex().items_center().justify_between().border_b_1().border_color(rgb(theme::BORDER))
-                .child(div().flex().items_center().gap_4().child(img(self.logo.clone()).w(px(66.)).h(px(28.)))
+                .child(div().flex().items_center().gap_4().child(img(self.logo.clone()).w(px(32.)).h(px(32.)))
                     .child(div().flex().gap_1().children(tabs)))
                 .child(div().flex().items_center().gap_2().when(comic, |bar| bar
                     .child(format!("{}%", (self.zoom*100.).round() as i32))
