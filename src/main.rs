@@ -5,6 +5,7 @@ mod tag_cli;
 mod tag_panel;
 mod prompt_input;
 mod artist_weights;
+mod generation_settings;
 
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Application, AssetSource, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
@@ -51,6 +52,7 @@ struct Studio {
     workspace: workspace::Workspace,
     inspector: usize,
     model: Entity<SelectState<Vec<&'static str>>>,
+    generation_settings: generation_settings::GenerationSettings,
     prompt: Entity<InputState>,
     negative: Entity<InputState>,
     prompt_paste_message: Option<SharedString>,
@@ -83,6 +85,7 @@ impl Studio {
             this.artist_weights.close();
             cx.notify();
         }));
+        let generation_settings = generation_settings::GenerationSettings::new(window, cx);
         let prompt = cx.new(|cx| InputState::new(window, cx).auto_grow(1, 4).default_value("1girl, masterpiece, best quality"));
         subs.push(cx.subscribe(&prompt, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) { cx.notify(); }
@@ -97,7 +100,7 @@ impl Studio {
             }
         }));
         let agent_input = cx.new(|cx| InputState::new(window, cx));
-        Self { inspector: 0, model, prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        Self { inspector: 0, model, generation_settings, prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, status: "本地模式".into() }
     }
 
@@ -190,6 +193,9 @@ impl Render for Studio {
         let artist_weights = self.artist_weight_panel(cx);
         let generation = div().flex().flex_col().gap_2()
             .child("生成模型").child(Select::new(&self.model).w_full())
+            .when(self.model.read(cx).selected_value() == Some(&NOVELAI_MODEL), |panel| {
+                panel.child(self.generation_settings.panel(cx))
+            })
             .child("正向提示词").child(self.prompt_input(&self.prompt, cx))
             .children(artist_weights)
             .child("负向提示词").child(self.prompt_input(&self.negative, cx))

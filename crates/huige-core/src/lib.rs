@@ -6,3 +6,4 @@ pub mod agent;
 pub mod yuntuan;
 pub mod tags;
 pub mod novelai_prompt;
+pub mod generation_settings;

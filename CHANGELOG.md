@@ -1,5 +1,6 @@
 # Changelog
 ## Unreleased
+- NovelAI 生成面板新增 CFG、采样器和画幅分辨率。
 - NovelAI 正向提示词的已选画师标签可展开独立的权重滑块。
 - NovelAI 正向提示词默认前置识别到的画师串。
 - NovelAI 提示词粘贴时整理标签分隔符，保留权重并提示不完整的权重语法。
