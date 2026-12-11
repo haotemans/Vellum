@@ -1,5 +1,6 @@
 # Changelog
 ## Unreleased
+- 同步项目首页、Windows 下载与实机验收、插画与生成面板说明，标注预览限制。
 - 插画画布增加可收起的最近图片缩略条，并保留本地打开记录。
 - 顶栏工作区改用图标导航，名称移至悬停提示。
 - 插画画布取消文件名标题栏，文件名收进属性面板。
@@ -22,11 +23,11 @@
 - 新增云团本地提示策略骨架与设计文档；暂停桌宠界面开发。
 - 新增强制文档维护规范。
 - GPUI 深色三栏工作空间、四个可切换入口，保留漫画原型；其他工作空间为空状态。
-- GPUI/Core 集成、真实推理及 Windows 实机验证仍待完成。
+- 真实推理、Agent 与 GUI 的项目编辑双向同步及 Windows 实机验证仍待完成。
 
 - GPUI 默认浅色主题、生成/属性/Agent 面板切换、模型选择与提示词输入、任务队列空状态；未连接生成后端。
 
-- Windows release EXE CI and local dist download script.
+- 新增 Windows 发布 EXE 工作流和 dist 下载脚本。
 
 - 修复 GPUI 工作空间切换时 Stateful<Div> 与 Div 类型不一致的 Windows 编译错误，统一为 AnyElement；等待 CI 验证。
 

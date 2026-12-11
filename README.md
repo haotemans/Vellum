@@ -1,36 +1,30 @@
-# 绘格 · GPUI 技术原型
+# 绘格
 
-独立的小样，不是 RouteDeck 插件，也不是绘格成品。没有 API 密钥、联网模型调用、ComfyUI 集成、自动安装或账户操作。
+绘格是面向插画和漫画的本地创作工作台，采用 Rust + GPUI，Windows 优先。项目、素材、出图和离线词库保存在本机，不做云同步。当前是开发预览，不包含可用的生图或 Agent 后端。
 
-- 四格《末班车》原型，内置原创纯矢量测试素材。预览用一张实际 3072 × 4096 位图；对白独立于底图。
-- 滚轮缩放，按住左键拖动，点击「复位」恢复。右侧选分镜并编辑对白，每格最多渲染 20 字。
-- 「导出 4K PNG」在后台写到当前工作目录，不覆盖已有文件。导出不受预览缩放和拖动位置影响。
-- 使用 GPUI 0.2.2、GPUI Component 0.5.1、resvg 0.45。手写字标为绘格本项目素材。
+## Windows 试用
 
-## Windows 本地试跑
+打开 [Windows EXE 工作流](https://github.com/haotemans/huige/actions/workflows/windows-build.yml)，选与你要试的提交对应的成功构建，下载 `huige-windows-x64`。把解压后的 `huige.exe` 放入仓库的 `dist` 文件夹，双击运行；试用预编译版不需要 Rust、Visual Studio 或 GitHub CLI。测试 PR 时要选该 PR 的构建，不要误用较旧的 main 版。详见 [下载、源码构建与验收](docs/windows-build.md)。
 
-需要 Rust stable（本原型用 1.100.1 构建）、Visual Studio Build Tools 的 C++ 桌面开发组件、Windows SDK（含 **fxc.exe**）、可用显卡驱动与简体中文字体，例如 Microsoft YaHei。建议解压到短目录，例如 `C:\src\huige-poc`，在该目录打开 VS Developer PowerShell：
+## 工作台怎么用
 
-```powershell
-cargo run --locked
-```
+1. **插画**：导入一张图，或在资产中心选「在插画中打开」。滚轮缩放、拖动画布；用「适应窗口」回到初始视图。文件名和尺寸在右侧「属性」。画布底部的「最近图片」可收起，可以点缩略图或用左右按钮翻看。
+2. **漫画**：打开内置四格《末班车》，选中分镜编辑独立对白，导出 3072 × 4096 PNG。它仍是原型：每格最多渲染 20 字，不适合长对白。
+3. **资产中心**：在「素材」「出图」之间切换，批量导入或预览本地图片。漫画导出的 PNG 会尝试归档到「出图」，归档失败不影响已导出的文件。
+4. **生成**：在右栏选择模型，编辑正负提示词。NovelAI 面板支持逐画师权重、CFG、采样器、步数和三种图形化画幅。当前只编辑参数，不会调用模型。
 
-如只想在命令行验证导出：
+首次使用标签词库，下载并解压 [Tag library 工作流](https://github.com/haotemans/huige/actions/workflows/tag-library.yml) 的 `huige-tag-library`，把 `tags.sqlite` 和新版 EXE 放在同一目录，从该目录执行：
 
 ```powershell
-cargo run --locked -- --export-demo sample-4k.png
+.\huige.exe tag install .\tags.sqlite
 ```
 
-如果 GPUI 找不到 fxc，请指定 SDK 已安装的 fxc.exe 完整路径到环境变量 `GPUI_FXC_PATH`；不要从非官方来源单独下载。可参考 [Zed 官方 Windows 构建说明](https://zed.dev/docs/development/windows)。没有 Windows 可执行文件随包提供。
+之后在「生成」里按画师、角色、通用标签离线查找，点选即可加入提示词。数据库安装目前是一次性命令，日常使用在 GUI。详见 [离线词库](docs/tag-engine.md) 和 [本地图库](docs/gallery.md)。
 
-## 离线标签词库
+## 预览边界
 
-下载 [Tag library 工作流](https://github.com/haotemans/huige/actions/workflows/tag-library.yml) 产物里的 `tags.sqlite`，执行 `.\huige.exe tag install .\tags.sqlite`。打开右侧「生成」，可搜索画师、角色或通用标签，点选后追加到提示词。命令和本地更新见 [离线标签词库](docs/tag-engine.md)。
+- 顶栏以图标切换工作区，悬停显示名称，当前项使用淡紫底。风格实验室仍是空状态。
+- 云团界面暂停；真实推理、Agent 与 GUI 的项目编辑双向同步未实现。CLI 是 Agent 和开发工具入口，不是日常创作界面。
+- 编译成功不等于实机验收。Windows 窗口、滚动与缩放、DPI 和微软拼音请按 [验收清单](docs/windows-build.md#实机验收) 核对。
 
-## 已核验与待核验
-
-已核验：Linux 编译、中文分行和 XML 转义、固定 3072 × 4096 尺寸、命令行 PNG 实际输出、拒绝覆盖已有文件。附带样张是原型导出的 PNG，不是应用窗口截图，也不是生成模型的输出。
-
-待核验：Windows 编译及 GPU 窗口；微软拼音 IME 候选与提交；连续缩放和拖动；渲染帧率、峰值内存；与 ComfyUI 并行的表现。预览与导出的中文排版也需要用 Windows 实机核对。现在没有性能结论，不能据此决定采用 GPUI。原型预览是单张 4K 底图，不代表大量独立图层的性能。
-
-Linux 构建需有 X11/Wayland、fontconfig 和 xkbcommon 等开发依赖。此包中 vendored xattr 只修复 Linux 旧版传递依赖引用已移除的 ENOATTR 别名，保留原许可。
+[文档索引](docs/README.md) · [界面设计](docs/design/workspace.md) · [更新记录](CHANGELOG.md)
