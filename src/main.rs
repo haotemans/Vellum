@@ -12,7 +12,7 @@ mod gallery_cli;
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Application, AssetSource, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
 use gpui_component::{
-    IndexPath, Root,
+    IconName, IndexPath, Root, Sizable,
     button::{Button, ButtonVariants},
     input::{Input, InputEvent, InputState},
     select::{Select, SelectEvent, SelectState},
@@ -33,11 +33,16 @@ struct WorkspaceAssets;
 impl AssetSource for WorkspaceAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         const CHEVRON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
-        Ok((path == "icons/chevron-down.svg").then_some(Cow::Borrowed(CHEVRON)))
+        const PROJECT_PANEL: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></g></svg>"#;
+        Ok(match path {
+            "icons/chevron-down.svg" => Some(Cow::Borrowed(CHEVRON)),
+            "icons/panel-left.svg" => Some(Cow::Borrowed(PROJECT_PANEL)),
+            _ => None,
+        })
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        Ok(if path == "icons" { vec!["icons/chevron-down.svg".into()] } else { Vec::new() })
+        Ok(if path == "icons" { vec!["icons/chevron-down.svg".into(), "icons/panel-left.svg".into()] } else { Vec::new() })
     }
 }
 
@@ -54,6 +59,7 @@ fn as_gpui_image(pixmap: resvg::tiny_skia::Pixmap) -> Result<Arc<RenderImage>> {
 struct Studio {
     workspace: workspace::Workspace,
     inspector: usize,
+    project_open: bool,
     model: Entity<SelectState<Vec<&'static str>>>,
     generation_settings: generation_settings::GenerationSettings,
     gallery: gallery_panel::GalleryPanel,
@@ -104,7 +110,7 @@ impl Studio {
             }
         }));
         let agent_input = cx.new(|cx| InputState::new(window, cx));
-        Self { inspector: 0, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        Self { inspector: 0, project_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, export_notice: None }
     }
 
@@ -146,7 +152,7 @@ impl Render for Studio {
         let viewport = window.viewport_size();
         let vw: f32 = viewport.width.into();
         let vh: f32 = viewport.height.into();
-        let left_width = (vw * 0.17).clamp(120., 210.);
+        let left_width = if self.project_open { (vw * 0.17).clamp(120., 210.) } else { 0. };
         let right_width = (vw * 0.26).clamp(210., 320.);
         let available_w = (vw - left_width - right_width - 48.).max(80.);
         let available_h = (vh - if self.queue_open { 300. } else { 220. }).max(80.);
@@ -234,12 +240,22 @@ impl Render for Studio {
             })
             .when(self.workspace != workspace::Workspace::Assets, |root| root
               .child(div().flex().flex_1().min_h(px(0.)).overflow_hidden().w_full()
-                .child(div().id("project-scroll").w(px(left_width)).flex_shrink_0().h_full().overflow_y_scroll().p_3().flex().flex_col().gap_3()
-                    .border_r_1().border_color(rgb(theme::BORDER))
-                    .child(div().border_t_1().border_color(rgb(theme::BORDER)).pt_3().text_sm().text_color(rgb(theme::MUTED)).child("当前项目"))
-                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child(if comic { "四格示例" } else { "尚未创建项目" })))
+                .when(self.project_open, |body| body.child(
+                    div().id("project-scroll").w(px(left_width)).flex_shrink_0().h_full().overflow_y_scroll().p_3().flex().flex_col().gap_2()
+                        .border_r_1().border_color(rgb(theme::BORDER))
+                        .child(div().text_xs().text_color(rgb(theme::MUTED)).child("当前项目"))
+                        .child(div().text_sm().child(if comic { "四格示例" } else { "尚未创建项目" }))
+                ))
                 .child(div().flex_1().min_w(px(0.)).h_full().flex().flex_col().overflow_hidden()
-                    .child(div().flex_shrink_0().px_4().py_2().bg(rgb(theme::TOOLBAR)).border_b_1().border_color(rgb(theme::BORDER)).text_size(px(16.)).child(if comic { "末班车" } else { "画布" }))
+                    .child(div().flex_shrink_0().h(px(37.)).px_2().flex().items_center().gap_2()
+                        .bg(rgb(theme::TOOLBAR)).border_b_1().border_color(rgb(theme::BORDER))
+                        .child(Button::new("toggle-project-rail").ghost().small().icon(IconName::PanelLeft)
+                            .tooltip(if self.project_open { "收起项目栏" } else { "打开项目栏" })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.project_open = !this.project_open;
+                                cx.notify();
+                            })))
+                        .child(div().text_size(px(16.)).child(if comic { "末班车" } else { "画布" })))
                     .child(div().flex_1().min_h(px(0.)).overflow_hidden().child(center))
                     .when(comic, |body| body.child(div().id("storyboard-strip").flex_shrink_0().overflow_x_scroll().flex().gap_2().p_2().bg(rgb(theme::TOOLBAR)).children((0usize..4).map(|i| div().id(("storyboard-card",i)).flex_shrink_0().w(px(66.)).h(px(56.)).rounded(px(8.)).border_1().border_color(rgb(if self.selected==i {theme::ACCENT} else {theme::BORDER})).bg(rgb(theme::SURFACE)).flex().items_center().justify_center().child(format!("分镜 {:02}",i+1)).on_click(cx.listener(move |this,_,_,cx| {this.selected=i;this.inspector=1;cx.notify();}))))))
                     .child(div().flex_shrink_0().border_t_1().border_color(rgb(theme::BORDER)).p_2()
