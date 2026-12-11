@@ -11,3 +11,4 @@ pub mod image_parameters;
 pub mod gallery;
 pub mod skills;
 pub mod prompt_writer;
+pub mod agent_tools;

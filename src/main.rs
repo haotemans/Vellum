@@ -11,6 +11,7 @@ mod gallery_cli;
 mod illustration;
 mod local_agent;
 mod agent_prompt_writer;
+mod agent_cli;
 
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Application, AssetSource, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
@@ -354,7 +355,8 @@ fn main() -> Result<()> {
     if let Some(flag) = args.next() {
         if flag == "tag" { return tag_cli::run(args); }
         if flag == "gallery" { return gallery_cli::run(args); }
-        if flag != "--export-demo" { bail!("用法: huige [--export-demo <path.png> | tag <command> | gallery <command>]"); }
+        if flag == "agent" { return agent_cli::run(args); }
+        if flag != "--export-demo" { bail!("用法: huige [--export-demo <path.png> | tag <command> | gallery <command> | agent <command>]"); }
         let path = PathBuf::from(args.next().context("请指定输出文件")?);
         let start = Instant::now();
         page::Renderer::new().export(page::SAMPLE, &path)?;

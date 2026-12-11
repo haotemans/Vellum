@@ -5,7 +5,10 @@ use gpui_component::{
     button::{Button, ButtonVariants},
     input::Input,
 };
-use huige_core::skills::{Skill, SkillResult};
+use huige_core::{
+    agent_tools::{EmptyArgs, ToolCall, ToolContext, ToolResult, dispatch},
+    skills::{Skill, SkillResult},
+};
 
 #[derive(Clone, Copy)]
 enum LocalSkill {
@@ -41,7 +44,7 @@ impl Studio {
                 return dialog.title("Agent")
                     .w(px((viewport_width - 32.).clamp(160., 580.)))
                     .overlay_closable(false)
-                    .child(crate::agent_prompt_writer::panel(&brief, &writer, cx));
+                    .child(crate::agent_prompt_writer::panel(&brief, &writer, &studio, cx));
             }
             let result = output.read(cx).clone();
             let open_writer = writer.clone();
@@ -84,10 +87,23 @@ impl Studio {
     fn run_local_skill(&mut self, action: LocalSkill, window: &mut Window, cx: &mut Context<Self>) {
         let panel = self.selected;
         let draft = self.agent_input.read(cx).value();
+        if matches!(action, LocalSkill::Read) {
+            let selected = (self.workspace == Workspace::Comic)
+                .then(|| self.dialogues.inspect(panel).ok().map(|snapshot| (panel, snapshot))).flatten();
+            let message: SharedString = match dispatch(ToolCall::ReadSelectedPanel(EmptyArgs {}),
+                ToolContext { catalog: None, selected }) {
+                Ok(ToolResult::Panel { panel, text, .. }) => format!("第 {panel} 格 · {text}").into(),
+                Err(error) => error.into(),
+                _ => unreachable!(),
+            };
+            self.agent_output.update(cx, |result, _| *result = message);
+            cx.notify();
+            return;
+        }
         let result = match action {
             LocalSkill::Format => self.dialogues.run(Skill::NormalizeNovelAi(draft.as_ref())),
             _ if self.workspace != Workspace::Comic => Err("请先切换到漫画并选择分镜。".into()),
-            LocalSkill::Read => self.dialogues.run(Skill::ReadDialogue { panel }),
+            LocalSkill::Read => unreachable!(),
             LocalSkill::Apply => match self.dialogues.inspect(panel).map(|d| d.revision) {
                 Ok(expected_revision) => self.dialogues.run(Skill::SetDialogue {
                     panel, expected_revision, text: draft.as_ref(),
@@ -104,14 +120,11 @@ impl Studio {
                 self.agent_input.update(cx, |input, cx| input.set_value(prompt, window, cx));
                 "已整理草稿。没有改动画布或发送请求。".into()
             }
-            Ok(SkillResult::Dialogue { panel, snapshot, edit }) => match action {
-                LocalSkill::Read => format!("第 {} 格 · {}", panel + 1, snapshot.text).into(),
-                _ => {
-                    self.inputs[panel].update(cx, |input, cx| input.set_value(snapshot.text, window, cx));
-                    self.last_agent_edit[panel] = edit;
-                    let label = if matches!(action, LocalSkill::Undo) { "已撤销改动" } else { "对白已更新" };
-                    format!("第 {} 格 · {label}", panel + 1).into()
-                }
+            Ok(SkillResult::Dialogue { panel, snapshot, edit }) => {
+                self.inputs[panel].update(cx, |input, cx| input.set_value(snapshot.text, window, cx));
+                self.last_agent_edit[panel] = edit;
+                let label = if matches!(action, LocalSkill::Undo) { "已撤销改动" } else { "对白已更新" };
+                format!("第 {} 格 · {label}", panel + 1).into()
             },
             Err(error) => error.into(),
         };

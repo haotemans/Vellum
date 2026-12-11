@@ -16,3 +16,5 @@
 核心测试覆盖读写回显、版本冲突、撤销和提示词预览；Windows 实际交互、IME 和窗口截图仍需验收。当前共享的是同一运行中的四格原型对白，尚无跨进程 GUI/CLI 同步、项目持久化、Skill 插件或远程 Agent。
 
 [写提示词](prompt-writer.md) 使用独立草稿，按 Anima 或 NovelAI V4+ 规则组装正向和负面预览。
+
+只读工具和提示词草稿的审批见 [Agent Tools](tools.md)。

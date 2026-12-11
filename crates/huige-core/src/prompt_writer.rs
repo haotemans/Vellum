@@ -1,8 +1,13 @@
 //! Offline prompt drafting. No generation, model calls, or automatic tag injection.
 use crate::novelai_prompt::normalize_novelai_prompt;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PromptModel { NovelAi, Anima }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub enum PromptModel {
+    #[serde(rename = "novelai")]
+    NovelAi,
+    #[serde(rename = "anima")]
+    Anima,
+}
 
 impl PromptModel {
     pub fn label(self) -> &'static str {
