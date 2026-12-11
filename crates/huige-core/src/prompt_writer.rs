@@ -63,22 +63,27 @@ pub fn draft_prompt(model: PromptModel, brief: &str) -> Result<PromptPair, Strin
             _ => return Err(format!("第 {} 行字段无法识别。使用质量、主体、角色、画师、标签、描述或负面。", n + 1)),
         }
     }
-    let sections = match model {
-        PromptModel::NovelAi => [quality, artists, characters, subjects, tags],
-        PromptModel::Anima => [quality, subjects, characters, artists, tags],
-    };
-    let mut positive = sections.into_iter().flatten()
-        .filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
-    let mut note = None;
-    if !prose.is_empty() {
-        match model {
-            PromptModel::Anima => {
-                if !positive.is_empty() { positive.push('\n'); }
-                positive.push_str(&prose.join(" "));
-            }
-            PromptModel::NovelAi => note = Some("描述仅用于 Anima 预览；如需在 NovelAI 使用，请改填标签。"),
+    let (positive, note) = match model {
+        PromptModel::Anima if !prose.is_empty() => {
+            let description = prose.join(" ");
+            let comparable_description = description.to_ascii_lowercase();
+            let prefix = joined(quality.into_iter().chain([artists.join(" and ")]));
+            let remaining = subjects.into_iter().chain(characters).chain(tags)
+                .flat_map(|group| group.split(',').map(str::trim).filter(|tag| !tag.is_empty())
+                    .map(str::to_owned).collect::<Vec<_>>())
+                .filter(|tag| !contains_literal_tag(&comparable_description, tag))
+                .collect::<Vec<_>>();
+            let note = (!remaining.is_empty()).then_some("描述原样保留；未原样出现在描述里的标签附在最后。");
+            let positive = [prefix, description, joined(remaining)].into_iter()
+                .filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\n");
+            (positive, note)
         }
-    }
+        PromptModel::NovelAi => (
+            joined([quality, artists, characters, subjects, tags].into_iter().flatten()),
+            (!prose.is_empty()).then_some("描述仅用于 Anima 预览；如需在 NovelAI 使用，请改填标签。"),
+        ),
+        PromptModel::Anima => (joined([quality, subjects, characters, artists, tags].into_iter().flatten()), None),
+    };
     if positive.is_empty() {
         return Err(match model {
             PromptModel::NovelAi => "请至少填写主体、角色、画师或标签；描述只用于 Anima。",
@@ -86,6 +91,19 @@ pub fn draft_prompt(model: PromptModel, brief: &str) -> Result<PromptPair, Strin
         }.into());
     }
     Ok(PromptPair { model, positive, negative: negative.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", "), note })
+}
+
+fn joined(parts: impl IntoIterator<Item = String>) -> String {
+    parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", ")
+}
+
+fn contains_literal_tag(description: &str, tag: &str) -> bool {
+    let tag = tag.to_ascii_lowercase();
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    description.match_indices(tag.as_str()).any(|(start, text)| {
+        !description[..start].chars().next_back().is_some_and(is_word) &&
+            !description[start + text.len()..].chars().next().is_some_and(is_word)
+    })
 }
 
 fn token_list(model: PromptModel, text: &str) -> Result<String, String> {
@@ -167,9 +185,18 @@ mod tests {
         assert_eq!(nai.negative, "blurry, low_quality");
         assert!(nai.note.is_some());
         let anima = draft_prompt(PromptModel::Anima, brief).unwrap();
-        assert_eq!(anima.positive, "masterpiece, 1girl, fern, (@ask \\(askzy\\):1.2), night, score_7\nPurple hair in the rain.");
+        assert_eq!(anima.positive, "masterpiece, (@ask \\(askzy\\):1.2)\nPurple hair in the rain.\n1girl, fern, night, score_7");
         assert_eq!(anima.negative, "blurry, low quality");
-        assert!(anima.note.is_none());
+        assert!(anima.note.is_some());
+    }
+
+    #[test]
+    fn anima_hybrid_joins_artists_and_keeps_missing_details_without_repeating_literal_tags() {
+        let prompt = draft_prompt(PromptModel::Anima,
+            "质量：masterpiece\n画师：mika_pikazo\n画师：.sin\n角色：hatsune_miku\n标签：rain, bus\n描述：Hatsune Miku waits outside in the rain near a business.").unwrap();
+        assert_eq!(prompt.positive, "masterpiece, @mika pikazo and @.sin\nHatsune Miku waits outside in the rain near a business.\nbus");
+        let tags = draft_prompt(PromptModel::Anima, "画师：mika_pikazo\n画师：.sin\n角色：hatsune_miku").unwrap();
+        assert_eq!(tags.positive, "hatsune miku, @mika pikazo, @.sin");
     }
 
     #[test]

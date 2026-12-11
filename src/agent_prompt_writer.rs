@@ -1,4 +1,4 @@
-use gpui::{App, ClipboardItem, Context, Div, Entity, WeakEntity, Window, div, prelude::*, px, rgb};
+use gpui::{App, ClipboardItem, Context, Div, Entity, SharedString, WeakEntity, Window, div, prelude::*, px, rgb};
 use crate::Studio;
 use huige_core::agent_tools::{PendingPrompt, PromptDraft, PromptTarget};
 use gpui_component::{Sizable, button::Button, input::{Input, InputState}};
@@ -9,6 +9,7 @@ pub struct PromptWriter {
     pub visible: bool,
     pair: Option<PromptPair>,
     pending: Option<PendingPrompt>,
+    preview_input: Option<SharedString>,
     error: Option<String>,
 }
 
@@ -24,6 +25,7 @@ pub fn panel(input: &Entity<InputState>, state: &Entity<PromptWriter>, studio: &
                     let target = studio.update(cx, |studio, cx| studio.prompt_target(cx)).ok();
                     state.update(cx, |state, cx| {
                         state.pending = None;
+                        state.preview_input = None;
                         match draft_prompt(model, brief.as_ref()) {
                             Ok(pair) => {
                                 state.error = None;
@@ -36,6 +38,7 @@ pub fn panel(input: &Entity<InputState>, state: &Entity<PromptWriter>, studio: &
                                     }
                                 }
                                 state.pair = Some(pair);
+                                state.preview_input = Some(brief);
                             }
                             Err(error) => { state.pair = None; state.error = Some(error); }
                         }
@@ -47,6 +50,8 @@ pub fn panel(input: &Entity<InputState>, state: &Entity<PromptWriter>, studio: &
     let back = state.clone();
     let template_state = state.clone();
     let detail = state.read(cx);
+    let fresh = detail.preview_input.as_ref().is_some_and(|source| source == &input.read(cx).value());
+    let apply_input = input.clone();
     let apply_state = state.clone();
     let apply_target = studio.clone();
     div().flex().flex_col().gap_3()
@@ -66,6 +71,7 @@ pub fn panel(input: &Entity<InputState>, state: &Entity<PromptWriter>, studio: &
                         template_state.update(cx, |state, cx| {
                             state.pair = None;
                             state.pending = None;
+                            state.preview_input = None;
                             state.error = None;
                             cx.notify();
                         });
@@ -78,16 +84,21 @@ pub fn panel(input: &Entity<InputState>, state: &Entity<PromptWriter>, studio: &
                 }))
             .children(actions))
         .children(detail.error.iter().map(|e| div().text_sm().text_color(rgb(crate::theme::MUTED)).child(e.clone())))
+        .when(detail.pair.is_some() && !fresh, |area| area.child(
+            div().text_sm().text_color(rgb(crate::theme::MUTED)).child("草稿已修改，请重新预览后再应用。")))
         .when_some(detail.pair.as_ref(), |area, pair| {
             area.child(div().id("prompt-preview").max_h(px(200.)).overflow_y_scroll().flex().flex_col().gap_2()
                 .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(format!("{} · 上次预览", pair.model.label())))
                 .child(prompt_block("copy-prompt-positive", "正向", &pair.positive))
-                .when(detail.pending.is_some(), |area| area.child(
+                .when(fresh && detail.pending.is_some(), |area| area.child(
                     Button::new("apply-agent-prompt")
                         .small().outline()
                         .label(if pair.negative.is_empty() { "应用正向（保留现有负面）" } else { "应用正向和负面" })
                         .on_click(move |_, window, cx| {
-                            let Some(pending) = apply_state.read(cx).pending.clone() else { return };
+                            let current = apply_input.read(cx).value();
+                            let snapshot = apply_state.read(cx);
+                            if snapshot.preview_input.as_ref() != Some(&current) { return; }
+                            let Some(pending) = snapshot.pending.clone() else { return };
                             let result = apply_target.update(cx, |studio, cx| studio.apply_pending_prompt(&pending, window, cx));
                             apply_state.update(cx, |state, cx| {
                                 state.error = Some(match result {
