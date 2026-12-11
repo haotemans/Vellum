@@ -102,13 +102,28 @@ impl Studio {
         Ok(())
     }
 
+    fn can_leave_canvas_box(&mut self,cx:&mut Context<Self>)->bool {
+        if self.storyboard.current.is_some() {
+            if let Some(i)=self.storyboard.box_selected {
+                if let Some(saved)=self.storyboard.canvas().boxes.get(i) {
+                    if self.storyboard.box_input.read(cx).value().as_ref()!=saved.text.as_str() {
+                        self.storyboard.notice=Some("先保存或还原当前文字框".into());
+                        cx.notify();
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
     pub(crate) fn can_leave_story_panel(&mut self, cx: &mut Context<Self>) -> bool {
         if self.storyboard.current.is_some() && self.storyboard.input.read(cx).value().as_ref() != self.storyboard.note() {
             self.storyboard.notice = Some("先保存或还原当前分镜备注".into());
             cx.notify();
             return false;
         }
-        true
+        self.can_leave_canvas_box(cx)
     }
 
     fn open_story_panel(&mut self, sid: usize, pid: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -210,6 +225,7 @@ impl Studio {
     }
 
     fn select_panel_box(&mut self,index:usize,window:&mut Window,cx:&mut Context<Self>) {
+        if !self.can_leave_canvas_box(cx) {return;}
         let canvas=self.storyboard.canvas();
         let Some(item)=canvas.boxes.get(index) else {return};
         self.storyboard.box_selected=Some(index);
@@ -252,6 +268,7 @@ impl Studio {
             .child(div().flex().items_center().justify_between().child("文字框")
                 .when(boxes.len()<8,|row|row.child(Button::new("add-canvas-box").small().ghost().label("＋ 文字框")
                     .on_click(cx.listener(|this,_,window,cx|{
+                        if !this.can_leave_canvas_box(cx) {return;}
                         let i=this.storyboard.canvas().boxes.len();
                         if this.edit_panel_canvas(|c|c.boxes.push(TextBox{text:"新文字".into(),x:140,
                             y:(100+i*95).min(850) as u16,w:460}),cx){
@@ -266,6 +283,13 @@ impl Studio {
                         .on_click(cx.listener(move |this,_,_,cx|{
                             let text=this.storyboard.box_input.read(cx).value().to_string();
                             this.edit_panel_canvas(|c|if let Some(b)=c.boxes.get_mut(i){b.text=text;},cx);
+                        }))
+                    .child(Button::new("revert-canvas-box").small().ghost().label("还原文字")
+                        .on_click(cx.listener(move |this,_,window,cx|{
+                            if let Some(saved)=this.storyboard.canvas().boxes.get(i) {
+                                this.storyboard.box_input.update(cx,|input,cx|input.set_value(saved.text.clone(),window,cx));
+                                this.storyboard.notice=None;cx.notify();
+                            }
                         })))))
     }
 

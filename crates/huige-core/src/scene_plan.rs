@@ -16,6 +16,9 @@ impl SceneSnapshot {
     pub fn scene_number(&self) -> usize { self.index + 1 }
     pub fn existing_count(&self) -> usize { self.notes.len() }
     pub fn notes(&self) -> &[String] { &self.notes }
+    pub fn dialogue_in(&self,panel:usize)->&[crate::panel_canvas::TextBox] {
+        self.canvases.get(&panel).map_or(&[],|canvas|canvas.boxes.as_slice())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -37,6 +37,22 @@ struct ComicDraft { panels: Vec<ComicPanel> }
 #[serde(deny_unknown_fields)]
 struct ComicPanel { note:String, canvas:PanelCanvas }
 
+/// Only infer a total from explicit common phrasing; "补四格" means additions.
+fn requested_total(task:&str)->Option<usize>{
+    for prefix in ["做成","一共","总共"] {
+        for (_,tail) in task.match_indices(prefix).map(|(i,_)|(i,&task[i+prefix.len()..])) {
+            let clean=tail.trim_start();
+            if let Some((n,_))=clean.split_once('格') {
+                let n=n.trim();
+                if let Ok(k)=n.parse::<usize>(){ if (1..=100).contains(&k){return Some(k);} }
+                if let Some(k)=["一","二","三","四","五","六","七","八","九","十","十一","十二"]
+                    .iter().position(|v|*v==n) {return Some(k+1);}
+            }
+        }
+    }
+    None
+}
+
 const MAX_TURNS: usize = 4;
 const MAX_CONTEXT_BYTES: usize = 48_000;
 const MAX_PROMPT_CHARS: usize = 6_000;
@@ -74,11 +90,15 @@ fn run_inner(target:TaskTarget,provider:&dyn ToolProvider,model:&str,task:&str,
     if task.is_empty() || task.chars().count() > 4_000 {
         return Err(invalid("请填写创作任务（最多 4000 字）"));
     }
+    let target_total=match &target {TaskTarget::Comic(_)=>requested_total(task),_=>None};
     let (read, submit, scope, context, rules, submit_tool, read_trace) = match &target {
         TaskTarget::Comic(s) => (
             "read_scene", "propose_panels", "漫画",
-            json!({"scene":s.scene_number(),"existing_notes":s.notes()}),
-            "只追加候选分镜和画布，不改变原内容。每格写景别、动作和构图，并准备至少一层底色或色块；坐标按千分比、颜色是 RGB 整数。用户明确要求原对白不动时，不更改已有对白、不虚构新台词；允许 boxes 为空。".to_owned(),
+            json!({"scene":s.scene_number(),"requested_total":target_total,
+                "panels":s.notes().iter().enumerate().map(|(i,n)|json!({"panel":i+1,"note":n,
+                    "dialogue":s.dialogue_in(i).iter().map(|b| b.text.as_str()).collect::<Vec<_>>()
+                })).collect::<Vec<_>>()}),
+            "只追加候选分镜和画布，不改变原内容。若有 requested_total，只追加到指定总格数，不把总格数当成新增数量。每格写景别、动作和构图，并准备至少一层底色或色块；坐标按千分比、颜色是 RGB 整数。用户明确要求原对白不动时，不更改已有对白、不虚构新台词；允许 boxes 为空。".to_owned(),
             tool("propose_panels","提交 1 至 12 格分镜画布，包括可编辑色块图层和文字框",
                 json!({"panels":{"type":"array","items":{"type":"object","properties":{
                     "note":{"type":"string"},
@@ -158,6 +178,9 @@ fn run_inner(target:TaskTarget,provider:&dyn ToolProvider,model:&str,task:&str,
             let draft = match target {
                 TaskTarget::Comic(snapshot) => {
                     let ComicDraft {panels}=serde_json::from_str(args).map_err(|_|invalid("分镜画布提案格式无效"))?;
+                    if target_total.is_some_and(|n|n!=snapshot.existing_count()+panels.len()) {
+                        return Err(invalid("提案没达到要求的总格数，未改项目。此版本不能删除或重排旧分镜。"));
+                    }
                     if panels.iter().any(|p|p.canvas.layers.is_empty()) {return Err(invalid("新分镜至少需要一层画布色块"));}
                     let (notes,drawings):(Vec<_>,Vec<_>)=panels.into_iter().map(|p|(p.note,p.canvas)).unzip();
                     TaskDraft::Comic(ScenePlan::new(snapshot,notes)?.with_drawings(drawings)?)
@@ -236,6 +259,18 @@ mod tests {
         let result=run_task(TaskTarget::Illustration(IllustrationSnapshot{model:"Anima".into(),
             positive:"仅在选中对象内".into(),negative:"原负向".into()}),&s,"model","优化光线",||false).unwrap();
         assert!(matches!(result.draft,TaskDraft::Illustration{negative:None,..}));
+    }
+    #[test]
+    fn an_explicit_total_is_not_treated_as_additions() {
+        assert_eq!(requested_total("把第二幕做成四格，保留对白"),Some(4));
+        assert_eq!(requested_total("加四格"),None);
+        let mut board=Storyboard::default();
+        board.add_scene().unwrap();
+        let mock=Service{turns:Cell::new(0),comic:true,illegal:false};
+        board.set_note(0,0,"仅在选中对象内".into()).unwrap();
+        let result=run_task(TaskTarget::Comic(board.scene_snapshot(0).unwrap()),&mock,"model","做成四格",||false);
+        assert!(result.is_err());
+        assert_eq!(board.scenes()[0].panels.len(),1);
     }
     #[test]
     fn blocks_unknown_tools_and_cancellation() {
