@@ -93,7 +93,6 @@ struct Studio {
     dialogues: huige_core::skills::DialogueBook,
     last_agent_edit: [Option<huige_core::skills::DialogueEdit>; 4],
     art: Arc<RenderImage>,
-    logo: Arc<RenderImage>,
     renderer: Arc<page::Renderer>,
     inputs: [Entity<InputState>;4],
     _subs: Vec<Subscription>,
@@ -107,7 +106,7 @@ struct Studio {
 }
 
 impl Studio {
-    fn new(window: &mut Window, cx: &mut Context<Self>, renderer: Arc<page::Renderer>, art: Arc<RenderImage>, logo: Arc<RenderImage>) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>, renderer: Arc<page::Renderer>, art: Arc<RenderImage>) -> Self {
         let inputs = page::SAMPLE.map(|sample| cx.new(|cx| InputState::new(window, cx).default_value(sample)));
         let mut subs: Vec<_> = inputs.iter().enumerate().map(|(panel, input)| {
             cx.subscribe_in(input, window, move |this, source, event, _, cx| {
@@ -146,7 +145,7 @@ impl Studio {
         let prompt_brief = cx.new(|cx| InputState::new(window, cx)
             .auto_grow(3, 7).placeholder("可插入模板，再填写标签或描述…"));
         let dialogues = huige_core::skills::DialogueBook::new(page::SAMPLE);
-        Self { inspector: 0, project_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, dialogues, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        Self { inspector: 0, project_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, dialogues, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, export_notice: None }
     }
 
@@ -301,8 +300,7 @@ impl Render for Studio {
                 .on_click(cx.listener(|this, _, window, cx| this.open_agent_dialog(window, cx))));
         div().size_full().flex().flex_col().bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT))
             .child(div().min_h(px(48.)).flex_shrink_0().px_2().flex_wrap().flex().items_center().justify_between().border_b_1().border_color(rgb(theme::BORDER))
-                .child(div().flex().items_center().gap_4().child(img(self.logo.clone()).w(px(32.)).h(px(32.)))
-                    .child(div().flex().flex_wrap().items_center().gap_1().children(tabs)))
+                .child(div().flex().flex_wrap().items_center().gap_1().children(tabs))
                 .child(toolbar))
             .when(self.workspace == workspace::Workspace::Assets, |root| {
                 root.child(div().flex_1().min_h_0().w_full().child(self.gallery_panel(vw, cx)))
@@ -365,7 +363,6 @@ fn main() -> Result<()> {
     }
     let renderer = Arc::new(page::Renderer::new());
     let art = as_gpui_image(renderer.render(page::RAW_PAGE)?)?;
-    let logo = as_gpui_image(renderer.render(include_str!("../assets/huige.svg"))?)?;
     Application::new().with_assets(WorkspaceAssets).run(move |cx: &mut App| {
         gpui_component::init(cx);
         let bounds = Bounds::centered(None, size(px(1100.), px(700.)), cx);
@@ -373,7 +370,7 @@ fn main() -> Result<()> {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             ..WindowOptions::default()
         }, |window, cx| {
-            let view = cx.new(|cx| Studio::new(window, cx, renderer, art, logo));
+            let view = cx.new(|cx| Studio::new(window, cx, renderer, art));
             cx.new(|cx| Root::new(view, window, cx))
         }).expect("无法打开绘格窗口");
         cx.activate(true);
