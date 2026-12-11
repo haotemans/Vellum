@@ -13,7 +13,7 @@ mod illustration;
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Application, AssetSource, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
 use gpui_component::{
-    Icon, IconName, IndexPath, Root, Sizable,
+    Icon, IconName, IndexPath, Root, Sizable, WindowExt,
     button::{Button, ButtonCustomVariant, ButtonVariants},
     input::{Input, InputEvent, InputState},
     select::{Select, SelectEvent, SelectState},
@@ -36,6 +36,7 @@ impl WorkspaceAssets {
         ("icons/chevron-left.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#),
         ("icons/chevron-right.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#),
         ("icons/chevron-down.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#),
+        ("icons/agent-chat.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11.5a7 7 0 0 1-7 7H7l-4 2 1.3-4.5A7 7 0 0 1 10 4.5h3a7 7 0 0 1 7 7Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 11.5h.01m3.5 0h.01m3.5 0h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>"#),
         ("icons/panel-left.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></g></svg>"#),
         ("icons/workspace-illustration.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.4"/><path d="m3 17 5-4 3 2 4-5 6 6"/></g></svg>"#),
         ("icons/workspace-comic.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18M12 4v16"/></g></svg>"#),
@@ -98,6 +99,24 @@ struct Studio {
 }
 
 impl Studio {
+    fn open_agent_dialog(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if window.has_active_dialog(cx) {
+            return;
+        }
+        let input = self.agent_input.clone();
+        window.open_dialog(cx, move |dialog, window, _| {
+            let viewport_width: f32 = window.viewport_size().width.into();
+            dialog.title("Agent")
+                .w(px((viewport_width - 32.).clamp(160., 480.)))
+                .overlay_closable(false)
+                .child(div().flex().flex_col().gap_3()
+                    .child(div().text_sm().text_color(rgb(theme::MUTED))
+                        .child("尚未连接 Agent 后端，草稿不会发送。"))
+                    .child(Input::new(&input).w_full()))
+        });
+        self.agent_input.update(cx, |input, cx| input.focus(window, cx));
+    }
+
     fn new(window: &mut Window, cx: &mut Context<Self>, renderer: Arc<page::Renderer>, art: Arc<RenderImage>, logo: Arc<RenderImage>) -> Self {
         let inputs = page::SAMPLE.map(|sample| cx.new(|cx| InputState::new(window, cx).default_value(sample)));
         let mut subs: Vec<_> = inputs.iter().map(|input| cx.subscribe_in(input, window, |_, _, event, _, cx| {
@@ -123,7 +142,9 @@ impl Studio {
                 _ => {}
             }
         }));
-        let agent_input = cx.new(|cx| InputState::new(window, cx));
+        let agent_input = cx.new(|cx| InputState::new(window, cx)
+            .auto_grow(2, 5)
+            .placeholder("写下想请 Agent 做的事…"));
         Self { inspector: 0, project_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, export_notice: None }
     }
@@ -239,7 +260,7 @@ impl Render for Studio {
             div().flex_1().h_full().bg(rgb(theme::CANVAS)).flex().flex_col().items_center().justify_center().gap_3()
                 .child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无创作内容")).into_any_element()
         };
-        let inspector_tabs = ["生成", "属性", "Agent"].into_iter().enumerate().map(|(i, label)| {
+        let inspector_tabs = ["生成", "属性"].into_iter().enumerate().map(|(i, label)| {
             div().id(("inspector", i)).px_3().py_2().rounded(px(4.))
                 .bg(rgb(if self.inspector == i { theme::SELECTED } else { theme::SURFACE }))
                 .child(label).on_click(cx.listener(move |this, _, _, cx| { this.inspector = i; cx.notify(); }))
@@ -258,23 +279,27 @@ impl Render for Studio {
             }))
             .child(self.tag_picker(cx))
             .child(div().px_3().py_2().rounded(px(4.)).bg(rgb(theme::TOOLBAR)).text_color(rgb(theme::MUTED)).child("生成图像 · 后端未连接"));
-        let agent = div().flex().flex_col().gap_3().child("创作 Agent")
-            .child(div().text_sm().text_color(rgb(theme::MUTED)).child("尚未连接创作助手"))
-            .child(Input::new(&self.agent_input));
+        let dialog_layer = Root::render_dialog_layer(window, cx);
+        let toolbar = div().flex().items_center().gap_2()
+            .when(comic, |bar| bar
+                .child(Button::new("zoom-out").label("−").on_click(cx.listener(|this,_,_,cx| { this.zoom=(this.zoom/1.15).max(0.42); cx.notify(); })))
+                .child(format!("{}%", (self.zoom*100.).round() as i32))
+                .child(Button::new("zoom-in").label("+").on_click(cx.listener(|this,_,_,cx| { this.zoom=(this.zoom*1.15).min(2.8); cx.notify(); })))
+                .child(Button::new("fit-canvas").label("适应窗口").tooltip("恢复画布的初始缩放和位置").on_click(cx.listener(|this,_,_,cx| {
+                    this.zoom=1.; this.offset=point(px(0.),px(0.)); cx.notify();
+                })))
+                .child(Button::new("export").primary().label("导出 4K PNG").on_click(cx.listener(|this, _, window, cx| this.export(window,cx)))))
+            .when(illustration && self.illustration.item.is_some(), |bar| bar.child(self.illustration_toolbar(cx)))
+            .child(Button::new("open-agent-chat")
+                .small().w(px(34.)).h(px(34.))
+                .icon(Icon::empty().path("icons/agent-chat.svg"))
+                .custom(tab_style).tooltip("Agent").tab_stop(true)
+                .on_click(cx.listener(|this, _, window, cx| this.open_agent_dialog(window, cx))));
         div().size_full().flex().flex_col().bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT))
             .child(div().min_h(px(48.)).flex_shrink_0().px_2().flex_wrap().flex().items_center().justify_between().border_b_1().border_color(rgb(theme::BORDER))
                 .child(div().flex().items_center().gap_4().child(img(self.logo.clone()).w(px(32.)).h(px(32.)))
                     .child(div().flex().flex_wrap().items_center().gap_1().children(tabs)))
-                .child(div().flex().items_center().gap_2().when(comic, |bar| bar
-                    .child(Button::new("zoom-out").label("−").on_click(cx.listener(|this,_,_,cx| { this.zoom=(this.zoom/1.15).max(0.42); cx.notify(); })))
-                    .child(format!("{}%", (self.zoom*100.).round() as i32))
-                    .child(Button::new("zoom-in").label("+").on_click(cx.listener(|this,_,_,cx| { this.zoom=(this.zoom*1.15).min(2.8); cx.notify(); })))
-                    .child(Button::new("fit-canvas").label("适应窗口").tooltip("恢复画布的初始缩放和位置").on_click(cx.listener(|this,_,_,cx| {
-                        this.zoom=1.; this.offset=point(px(0.),px(0.)); cx.notify();
-                    })))
-                    .child(Button::new("export").primary().label("导出 4K PNG").on_click(cx.listener(|this, _, window, cx| this.export(window,cx))))))
-                    .when(illustration && self.illustration.item.is_some(), |header| header.child(self.illustration_toolbar(cx))))
-            
+                .child(toolbar))
             .when(self.workspace == workspace::Workspace::Assets, |root| {
                 root.child(div().flex_1().min_h_0().w_full().child(self.gallery_panel(vw, cx)))
             })
@@ -311,13 +336,13 @@ impl Render for Studio {
                     .border_l_1().border_color(rgb(theme::BORDER))
                     .child(div().flex().gap_1().children(inspector_tabs))
                     .when(self.inspector == 0, |panel| panel.child(generation))
-                    .when(self.inspector == 2, |panel| panel.child(agent))
                     .when(self.inspector == 1 && illustration, |panel| panel.child(self.illustration_properties()))
                     .when(self.inspector == 1 && comic, |panel| panel
                     .child(div().pt_3().child(format!("第 {} 格 · 对白",self.selected+1)))
                     .child(Input::new(&self.inputs[self.selected]))
                     .child(div().text_sm().text_color(rgb(theme::MUTED)).child("滚轮缩放 · 按住左键拖动画布"))
                     .child(div().text_sm().text_color(rgb(theme::MUTED)).child("对白预览与导出最多 20 字"))).when(self.inspector == 1 && !comic && !illustration, |panel| panel.child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无可编辑对象"))))))
+            .children(dialog_layer)
     }
 }
 
