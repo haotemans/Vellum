@@ -10,6 +10,17 @@ impl PromptModel {
     }
 }
 
+/// Only the prompt-writing call should use this, after selecting its target.
+/// Keep a fresh request context on model switches; never append a second profile.
+pub fn model_system_prompt(model: Option<PromptModel>) -> Option<String> {
+    let common = include_str!("../prompts/image-prompt-writer.zh-CN.md");
+    let selected = match model? {
+        PromptModel::NovelAi => include_str!("../prompts/prompt-model-novelai.zh-CN.md"),
+        PromptModel::Anima => include_str!("../prompts/prompt-model-anima.zh-CN.md"),
+    };
+    Some(format!("{}\n\n{}", common.trim_end(), selected.trim_end()))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PromptPair {
     pub model: PromptModel,
@@ -122,6 +133,22 @@ fn artist(model: PromptModel, text: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loads_only_the_selected_profile_and_nothing_without_a_target() {
+        assert!(model_system_prompt(None).is_none());
+        let anima = model_system_prompt(Some(PromptModel::Anima)).unwrap();
+        let nai = model_system_prompt(Some(PromptModel::NovelAi)).unwrap();
+        for prompt in [&anima, &nai] {
+            assert!(prompt.contains("画师串是有序的风格选择"));
+            assert!(prompt.contains("角色词用来锁定身份"));
+        }
+        assert!(anima.contains("## Anima") && !anima.contains("## NovelAI V4"));
+        assert!(nai.contains("## NovelAI V4") && !nai.contains("## Anima"));
+        assert_eq!(anima, model_system_prompt(Some(PromptModel::Anima)).unwrap());
+        assert!(!anima.contains("1.2::") && !nai.contains("`score_*`") && !nai.contains("`@`"));
+        assert_ne!(anima, nai);
+    }
 
     #[test]
     fn model_specific_order_artist_weights_and_prose() {

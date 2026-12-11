@@ -17,7 +17,7 @@
 
 ## Agent 系统词（尚未连接对话模型）
 
-[系统词正文](../../crates/huige-core/prompts/image-prompt-writer.zh-CN.md) 定义从一句画面需求生成目标模型草稿的约束。本页现有离线模板不执行这份系统词；等接入对话模型后，再用下面的输入做验收，不把示例当成实测结果。
+[共用系统词](../../crates/huige-core/prompts/image-prompt-writer.zh-CN.md) 只定义画意、画师、角色和输出结构。进入写提示词 Skill 且已选模型后，Core 只拼接一份模型规则：[Anima](../../crates/huige-core/prompts/prompt-model-anima.zh-CN.md) 或 [NovelAI](../../crates/huige-core/prompts/prompt-model-novelai.zh-CN.md)。未选模型不组装。换模型时应建立新的请求上下文，从原始草稿重新写，不带上一模型的规则或历史成品。本页现有离线模板不执行这些系统词；等接入对话模型后，再用下面的输入做验收，不把示例当成实测结果。
 
 | 验收输入 | 合格结果 |
 | --- | --- |

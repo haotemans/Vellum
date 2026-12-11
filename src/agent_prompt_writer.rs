@@ -32,7 +32,7 @@ pub fn panel(input: &Entity<InputState>, state: &Entity<PromptWriter>, cx: &App)
     let detail = state.read(cx);
     div().flex().flex_col().gap_3()
         .child(div().flex().items_center().justify_between()
-            .child(div().font_semibold().child("写提示词"))
+            .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("写提示词"))
             .child(Button::new("back-agent-tools").small().outline().label("返回 Skills")
                 .on_click(move |_, _, cx| back.update(cx, |state, cx| {
                     state.visible = false;
@@ -60,9 +60,9 @@ pub fn panel(input: &Entity<InputState>, state: &Entity<PromptWriter>, cx: &App)
         .children(detail.error.iter().map(|e| div().text_sm().text_color(rgb(crate::theme::MUTED)).child(e.clone())))
         .when_some(detail.pair.as_ref(), |area, pair| {
             area.child(div().id("prompt-preview").max_h(px(200.)).overflow_y_scroll().flex().flex_col().gap_2()
-                .child(div().text_sm().font_semibold().child(format!("{} · 上次预览", pair.model.label())))
-                .child(prompt_block("positive", "正向", &pair.positive))
-                .when(!pair.negative.is_empty(), |area| area.child(prompt_block("negative", "负面", &pair.negative)))
+                .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(format!("{} · 上次预览", pair.model.label())))
+                .child(prompt_block("copy-prompt-positive", "正向", &pair.positive))
+                .when(!pair.negative.is_empty(), |area| area.child(prompt_block("copy-prompt-negative", "负面", &pair.negative)))
                 .children(pair.note.map(|note| div().text_xs().text_color(rgb(crate::theme::MUTED)).child(note))))
         })
 }
@@ -72,7 +72,7 @@ fn prompt_block(id: &'static str, label: &'static str, text: &str) -> Div {
     div().p_2().rounded_md().bg(rgb(crate::theme::TOOLBAR))
         .child(div().flex().items_center().justify_between()
             .child(div().text_xs().child(label))
-            .child(Button::new(("copy-prompt", id)).small().outline().label("复制")
+            .child(Button::new(id).small().outline().label("复制")
                 .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone())))))
         .child(div().text_sm().child(text.to_owned()))
 }
