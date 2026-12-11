@@ -230,7 +230,7 @@ impl Render for Studio {
                     .child(Button::new("zoom-out").label("−").on_click(cx.listener(|this,_,_,cx| { this.zoom=(this.zoom/1.15).max(0.42); cx.notify(); })))
                     .child(format!("{}%", (self.zoom*100.).round() as i32))
                     .child(Button::new("zoom-in").label("+").on_click(cx.listener(|this,_,_,cx| { this.zoom=(this.zoom*1.15).min(2.8); cx.notify(); })))
-                    .child(Button::new("reset").label("复位").on_click(cx.listener(|this,_,_,cx| {
+                    .child(Button::new("fit-canvas").label("适应窗口").tooltip("恢复画布的初始缩放和位置").on_click(cx.listener(|this,_,_,cx| {
                         this.zoom=1.; this.offset=point(px(0.),px(0.)); cx.notify();
                     })))
                     .child(Button::new("export").primary().label("导出 4K PNG").on_click(cx.listener(|this, _, window, cx| this.export(window,cx)))))))
