@@ -9,11 +9,12 @@ mod generation_settings;
 mod gallery_panel;
 mod gallery_cli;
 mod illustration;
+mod local_agent;
 
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Application, AssetSource, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
 use gpui_component::{
-    Icon, IconName, IndexPath, Root, Sizable, WindowExt,
+    Icon, IconName, IndexPath, Root, Sizable,
     button::{Button, ButtonCustomVariant, ButtonVariants},
     input::{Input, InputEvent, InputState},
     select::{Select, SelectEvent, SelectState},
@@ -84,6 +85,9 @@ struct Studio {
     artist_weights: artist_weights::ArtistWeights,
     tags: tag_panel::TagPicker,
     agent_input: Entity<InputState>,
+    agent_output: Entity<SharedString>,
+    dialogues: huige_core::skills::DialogueBook,
+    last_agent_edit: [Option<huige_core::skills::DialogueEdit>; 4],
     art: Arc<RenderImage>,
     logo: Arc<RenderImage>,
     renderer: Arc<page::Renderer>,
@@ -99,29 +103,17 @@ struct Studio {
 }
 
 impl Studio {
-    fn open_agent_dialog(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if window.has_active_dialog(cx) {
-            return;
-        }
-        let input = self.agent_input.clone();
-        window.open_dialog(cx, move |dialog, window, _| {
-            let viewport_width: f32 = window.viewport_size().width.into();
-            dialog.title("Agent")
-                .w(px((viewport_width - 32.).clamp(160., 480.)))
-                .overlay_closable(false)
-                .child(div().flex().flex_col().gap_3()
-                    .child(div().text_sm().text_color(rgb(theme::MUTED))
-                        .child("尚未连接 Agent 后端，草稿不会发送。"))
-                    .child(Input::new(&input).w_full()))
-        });
-        self.agent_input.update(cx, |input, cx| input.focus(window, cx));
-    }
-
     fn new(window: &mut Window, cx: &mut Context<Self>, renderer: Arc<page::Renderer>, art: Arc<RenderImage>, logo: Arc<RenderImage>) -> Self {
         let inputs = page::SAMPLE.map(|sample| cx.new(|cx| InputState::new(window, cx).default_value(sample)));
-        let mut subs: Vec<_> = inputs.iter().map(|input| cx.subscribe_in(input, window, |_, _, event, _, cx| {
-            if matches!(event, InputEvent::Change) { cx.notify(); }
-        })).collect();
+        let mut subs: Vec<_> = inputs.iter().enumerate().map(|(panel, input)| {
+            cx.subscribe_in(input, window, move |this, source, event, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let value = source.read(cx).value().to_string();
+                    let _ = this.dialogues.edit_from_gui(panel, value);
+                    cx.notify();
+                }
+            })
+        }).collect();
         let model = cx.new(|cx| SelectState::new(MODELS.to_vec(), Some(IndexPath::new(0)), window, cx));
         subs.push(cx.subscribe(&model, |this, _, _: &SelectEvent<Vec<&'static str>>, cx| {
             this.prompt_paste_message = None;
@@ -144,8 +136,10 @@ impl Studio {
         }));
         let agent_input = cx.new(|cx| InputState::new(window, cx)
             .auto_grow(2, 5)
-            .placeholder("写下想请 Agent 做的事…"));
-        Self { inspector: 0, project_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+            .placeholder("输入对白或提示词，再选择操作…"));
+        let agent_output = cx.new(|_| SharedString::from(""));
+        let dialogues = huige_core::skills::DialogueBook::new(page::SAMPLE);
+        Self { inspector: 0, project_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, dialogues, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, logo, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, export_notice: None }
     }
 
@@ -160,7 +154,9 @@ impl Studio {
 
     fn export(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         if self.exporting { return; }
-        let texts = self.inputs.each_ref().map(|i| i.read(cx).value().to_string());
+        let texts: [String; 4] = std::array::from_fn(|panel| {
+            self.dialogues.inspect(panel).map(|dialogue| dialogue.text.clone()).unwrap_or_default()
+        });
         let renderer = self.renderer.clone();
         self.exporting = true;
         self.export_notice = Some("正在导出 4K PNG…".into());
@@ -208,8 +204,9 @@ impl Render for Studio {
         let scale = self.zoom * fit;
         let mut sheet = div().relative().flex_shrink_0().w(px(768. * scale)).h(px(1024. * scale))
             .child(img(self.art.clone()).size_full());
-        for ((x,y), input) in page::BUBBLES.into_iter().zip(&self.inputs) {
-            let lines = page::lines(input.read(cx).value().as_ref());
+        for (panel, (x,y)) in page::BUBBLES.into_iter().enumerate() {
+            let Ok(dialogue) = self.dialogues.inspect(panel) else { continue };
+            let lines = page::lines(&dialogue.text);
             if lines.is_empty() { continue; }
             sheet = sheet.child(div().absolute()
                 .left(px(x * scale)).top(px(y * scale)).w(px(270. * scale)).h(px(80. * scale))
