@@ -99,7 +99,7 @@ pub fn request_from_snapshot(snapshot: SceneSnapshot, port: u16, model: &str, ta
         .build().map_err(|_| invalid("无法启动本地模型连接"))?;
     let text = runtime.block_on(async move {
         let client = zed_reqwest::Client::builder()
-            .no_proxy().redirect(zed_reqwest::redirect::Policy::none())
+            .no_proxy().redirect_policy(zed_reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(3)).timeout(Duration::from_secs(90))
             .build().map_err(|_| invalid("无法初始化本地模型连接"))?;
         let mut response = client.post(url).header("content-type","application/json").body(body)
