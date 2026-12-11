@@ -81,23 +81,31 @@ impl GenerationSettings {
             .enumerate()
             .map(|(index, resolution)| {
                 let (width, height) = resolution.dimensions();
-                let style = if self.resolution == resolution {
-                    selected_style
+                let (shape_width, shape_height, label) = match resolution {
+                    NovelAiResolution::Portrait => (14., 21., "竖图"),
+                    NovelAiResolution::Square => (18., 18., "方图"),
+                    NovelAiResolution::Landscape => (21., 14., "横图"),
+                };
+                let (style, outline) = if self.resolution == resolution {
+                    (selected_style, theme::ACCENT)
                 } else {
-                    preset_style
+                    (preset_style, theme::MUTED)
                 };
                 Button::new(("resolution-preset", index))
                     .small()
                     .custom(style)
                     .flex_1()
                     .min_w_0()
-                    .px(px(3.))
+                    .h(px(38.))
                     .child(
                         div()
-                            .whitespace_nowrap()
-                            .text_size(px(11.))
-                            .child(format!("{width}×{height}")),
+                            .w(px(shape_width))
+                            .h(px(shape_height))
+                            .rounded(px(2.))
+                            .border_1()
+                            .border_color(rgb(outline)),
                     )
+                    .tooltip(format!("{label} · {width} × {height}"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.generation_settings.resolution = resolution;
                         cx.notify();
@@ -106,7 +114,8 @@ impl GenerationSettings {
         div()
             .flex()
             .flex_col()
-            .gap_1()
+            .gap_2()
+            .my_1()
             .child(
                 div()
                     .flex()
@@ -148,6 +157,6 @@ impl GenerationSettings {
                             ),
                     ),
             )
-            .child(div().flex().gap_1().children(presets))
+            .child(div().flex().gap_2().children(presets))
     }
 }

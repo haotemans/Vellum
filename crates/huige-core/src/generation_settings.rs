@@ -50,7 +50,7 @@ pub enum NovelAiResolution {
 }
 
 impl NovelAiResolution {
-    pub const ALL: [Self; 3] = [Self::Portrait, Self::Landscape, Self::Square];
+    pub const ALL: [Self; 3] = [Self::Portrait, Self::Square, Self::Landscape];
 
     pub const fn dimensions(self) -> (u32, u32) {
         match self {
