@@ -2,7 +2,7 @@ use crate::{Studio, theme, workspace::Workspace};
 use gpui::{Context, SharedString, Window, div, prelude::*, px, rgb};
 use gpui_component::{
     Sizable, WindowExt,
-    button::{Button, ButtonVariants},
+    button::Button,
     input::Input,
 };
 use huige_core::{
@@ -89,7 +89,7 @@ impl Studio {
         let draft = self.agent_input.read(cx).value();
         if matches!(action, LocalSkill::Read) {
             let selected = (self.workspace == Workspace::Comic && self.storyboard.current.is_none())
-                .then(|| self.dialogues.inspect(panel).ok().map(|snapshot| (panel, snapshot))).flatten();
+                .then(|| self.storyboard.text.dialogues.inspect(panel).ok().map(|snapshot| (panel, snapshot))).flatten();
             let message: SharedString = match dispatch(ToolCall::ReadSelectedPanel(EmptyArgs {}),
                 ToolContext { catalog: None, selected }) {
                 Ok(ToolResult::Panel { panel, text, .. }) => format!("第 {panel} 格 · {text}").into(),
@@ -100,18 +100,19 @@ impl Studio {
             cx.notify();
             return;
         }
+        let mut book = self.storyboard.text.dialogues.clone();
         let result = match action {
-            LocalSkill::Format => self.dialogues.run(Skill::NormalizeNovelAi(draft.as_ref())),
+            LocalSkill::Format => book.run(Skill::NormalizeNovelAi(draft.as_ref())),
             _ if self.workspace != Workspace::Comic || self.storyboard.current.is_some() => Err("离线对白工具仅适用于四格示例。".into()),
             LocalSkill::Read => unreachable!(),
-            LocalSkill::Apply => match self.dialogues.inspect(panel).map(|d| d.revision) {
-                Ok(expected_revision) => self.dialogues.run(Skill::SetDialogue {
+            LocalSkill::Apply => match self.storyboard.text.dialogues.inspect(panel).map(|d| d.revision) {
+                Ok(expected_revision) => book.run(Skill::SetDialogue {
                     panel, expected_revision, text: draft.as_ref(),
                 }),
                 Err(error) => Err(error.into()),
             },
             LocalSkill::Undo => match self.last_agent_edit.get(panel).and_then(Option::as_ref) {
-                Some(edit) if edit.panel == panel => self.dialogues.run(Skill::UndoDialogue(edit)),
+                Some(edit) if edit.panel == panel => book.run(Skill::UndoDialogue(edit)),
                 _ => Err("当前分镜没有可撤销的助手改动。".into()),
             },
         };
@@ -121,6 +122,12 @@ impl Studio {
                 "已整理草稿。没有改动画布或发送请求。".into()
             }
             Ok(SkillResult::Dialogue { panel, snapshot, edit }) => {
+                let command = crate::Command::Dialogue {panel:panel+1,text:snapshot.text.clone()};
+                if let Err(error) = self.storyboard.apply(command,crate::Origin::Agent) {
+                    self.agent_output.update(cx, |result, _| *result = error.to_string().into());
+                    cx.notify();
+                    return;
+                }
                 self.inputs[panel].update(cx, |input, cx| input.set_value(snapshot.text, window, cx));
                 self.last_agent_edit[panel] = edit;
                 let label = if matches!(action, LocalSkill::Undo) { "已撤销改动" } else { "对白已更新" };

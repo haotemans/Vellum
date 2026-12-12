@@ -16,3 +16,4 @@ pub mod storyboard;
 pub mod scene_plan;
 pub mod panel_canvas;
 pub mod creation_journal;
+pub mod sync;

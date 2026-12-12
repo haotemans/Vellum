@@ -1,0 +1,354 @@
+//! One local studio per data root. Version is both the optimistic lock and event cursor.
+//! The storyboard table remains readable by the original project loader.
+pub const SAMPLE: [&str; 4] = [
+    "末班车快到了。",
+    "你确定是这里？",
+    "我记得这一站。",
+    "走吧，灯还亮着。",
+];
+use crate::{
+    skills::{Dialogue, DialogueBook},
+    storage::LocalStore,
+    storyboard::Storyboard,
+};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
+use std::{
+    io::{Error, Result},
+    path::Path,
+};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TextState {
+    pub positive: String,
+    pub negative: String,
+    pub dialogues: DialogueBook,
+    pub selected: Option<Selection>,
+}
+impl Default for TextState {
+    fn default() -> Self {
+        Self {
+            positive: "1girl, masterpiece, best quality".into(),
+            negative: String::new(),
+            dialogues: DialogueBook::new(SAMPLE),
+            selected: None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Selection {
+    pub scene: Option<usize>,
+    pub panel: usize,
+}
+#[derive(Debug, Serialize)]
+pub struct Snapshot {
+    pub version: i64,
+    pub text: TextState,
+    pub board: Storyboard,
+}
+impl Snapshot {
+    pub fn selected(&self) -> Option<(usize, Dialogue)> {
+        let s = self.text.selected?;
+        let p = s.panel.checked_sub(1)?;
+        let dialogue = match s.scene {
+            None => self.text.dialogues.inspect(p).ok()?.clone(),
+            Some(n) => Dialogue {
+                text: self
+                    .board
+                    .scenes()
+                    .get(n.checked_sub(1)?)?
+                    .panels
+                    .get(p)?
+                    .clone(),
+                revision: self.version as u64,
+            },
+        };
+        Some((p, dialogue))
+    }
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    Gui,
+    Cli,
+    Agent,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Command {
+    Prompt {
+        positive: String,
+        negative: String,
+    },
+    Dialogue {
+        panel: usize,
+        text: String,
+    },
+    Note {
+        scene: usize,
+        panel: usize,
+        text: String,
+    },
+    AddScene,
+    AddPanel {
+        scene: usize,
+    },
+    Select {
+        selected: Option<Selection>,
+    },
+    Undo,
+}
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Event {
+    pub version: i64,
+    pub origin: Origin,
+    pub change: Change,
+    pub undo_of: Option<i64>,
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Change {
+    Edit(Command),
+    Board(Storyboard),
+}
+pub struct Store(Connection);
+fn invalid() -> Error {
+    Error::other("无效的分镜编号")
+}
+fn index(n: usize) -> Result<usize> {
+    n.checked_sub(1).ok_or_else(invalid)
+}
+fn conflict() -> Error {
+    Error::other("版本冲突，请刷新快照后重试")
+}
+impl Store {
+    pub fn local() -> Result<Self> {
+        let root = LocalStore::default_root().ok_or_else(|| Error::other("找不到本地数据目录"))?;
+        Self::open(&root.join("projects/storyboard.sqlite"))
+    }
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let db = Connection::open(path).map_err(Error::other)?;
+        db.busy_timeout(std::time::Duration::from_millis(250))
+            .map_err(Error::other)?;
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS storyboard(id INTEGER PRIMARY KEY,payload TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS studio(id INTEGER PRIMARY KEY,payload TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS events(version INTEGER PRIMARY KEY,event TEXT NOT NULL,inverse TEXT);",
+        )
+        .map_err(Error::other)?;
+        Ok(Self(db))
+    }
+    fn version(db: &Connection) -> Result<i64> {
+        db.query_row("SELECT coalesce(max(version),0) FROM events", [], |r| {
+            r.get(0)
+        })
+        .map_err(Error::other)
+    }
+    pub fn changed(&self, version: i64) -> Result<bool> {
+        Ok(Self::version(&self.0)? != version)
+    }
+    fn read(db: &Connection) -> Result<Snapshot> {
+        let raw: Option<String> = db
+            .query_row("SELECT payload FROM studio WHERE id=1", [], |r| r.get(0))
+            .optional()
+            .map_err(Error::other)?;
+        let text = raw
+            .map(|s| serde_json::from_str(&s))
+            .transpose()?
+            .unwrap_or_default();
+        Ok(Snapshot {
+            version: Self::version(db)?,
+            text,
+            board: Storyboard::read(db)?,
+        })
+    }
+    pub fn snapshot(&self) -> Result<Snapshot> {
+        let tx = self.0.unchecked_transaction().map_err(Error::other)?;
+        Self::read(&tx)
+    }
+    /// Read up to 128 committed events, strictly after the supplied cursor.
+    pub fn events(&self, after: i64) -> Result<Vec<Event>> {
+        let mut stmt = self
+            .0
+            .prepare("SELECT event FROM events WHERE version>? ORDER BY version LIMIT 128")
+            .map_err(Error::other)?;
+        let rows = stmt
+            .query_map([after], |r| r.get::<_, String>(0))
+            .map_err(Error::other)?;
+        rows.map(|row| Ok(serde_json::from_str(&row.map_err(Error::other)?)?))
+            .collect()
+    }
+    pub fn replace_board(
+        &mut self,
+        version: i64,
+        next: Storyboard,
+        origin: Origin,
+    ) -> Result<Snapshot> {
+        self.commit(Some(version), None, Change::Board(next), origin)
+    }
+    pub(crate) fn save_board(
+        &mut self,
+        expected: &Storyboard,
+        next: &Storyboard,
+        origin: Origin,
+    ) -> Result<()> {
+        self.commit(None, Some(expected), Change::Board(next.clone()), origin)
+            .map(|_| ())
+    }
+    pub fn apply(&mut self, version: i64, cmd: Command, origin: Origin) -> Result<Snapshot> {
+        self.commit(Some(version), None, Change::Edit(cmd), origin)
+    }
+    fn commit(
+        &mut self,
+        version: Option<i64>,
+        expected: Option<&Storyboard>,
+        mut change: Change,
+        origin: Origin,
+    ) -> Result<Snapshot> {
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(Error::other)?;
+        let mut state = Self::read(&tx)?;
+        if version.is_some_and(|v| v != state.version)
+            || expected.is_some_and(|b| b != &state.board)
+        {
+            return Err(conflict());
+        }
+        let mut undo_of = None;
+        if matches!(change, Change::Edit(Command::Undo)) {
+            let (id,raw):(i64,String)=tx.query_row(
+                "SELECT version,inverse FROM events WHERE inverse IS NOT NULL ORDER BY version DESC LIMIT 1",
+                [], |r|Ok((r.get(0)?,r.get(1)?))
+            ).optional().map_err(Error::other)?.ok_or_else(||Error::other("没有可撤销的修改"))?;
+            change = serde_json::from_str(&raw)?;
+            undo_of = Some(id);
+        }
+        let old = state.text.clone();
+        let board = &mut state.board;
+        let text = &mut state.text;
+        let inverse = match &change {
+            Change::Board(next) => {
+                if board == next {
+                    return Ok(state);
+                }
+                Some(Change::Board(std::mem::replace(board, next.clone())))
+            }
+            Change::Edit(cmd) => match cmd {
+                Command::Prompt { positive, negative } => {
+                    if [positive, negative].iter().any(|v| {
+                        v.len() > 16384
+                            || v.chars()
+                                .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+                    }) {
+                        return Err(Error::other("提示词过长或包含无效字符"));
+                    }
+                    text.positive = positive.clone();
+                    text.negative = negative.clone();
+                    Some(Change::Edit(Command::Prompt {
+                        positive: old.positive.clone(),
+                        negative: old.negative.clone(),
+                    }))
+                }
+                Command::Dialogue { panel, text: value } => {
+                    let i = index(*panel)?;
+                    let previous = old.dialogues.inspect(i).map_err(Error::other)?;
+                    if value.len() > 16384 {
+                        return Err(Error::other("对白过长"));
+                    }
+                    text.dialogues
+                        .edit_from_gui(i, value.clone())
+                        .map_err(Error::other)?;
+                    Some(Change::Edit(Command::Dialogue {
+                        panel: *panel,
+                        text: previous.text.clone(),
+                    }))
+                }
+                Command::Select { selected } => {
+                    text.selected = *selected;
+                    if selected.is_some() && state.selected().is_none() {
+                        return Err(invalid());
+                    }
+                    None
+                }
+                Command::Note {
+                    scene,
+                    panel,
+                    text: value,
+                } => {
+                    let (s, p) = (index(*scene)?, index(*panel)?);
+                    let previous = board
+                        .scenes()
+                        .get(s)
+                        .and_then(|s| s.panels.get(p))
+                        .ok_or_else(invalid)?
+                        .clone();
+                    if &previous == value {
+                        return Ok(state);
+                    }
+                    board.set_note(s, p, value.clone())?;
+                    Some(Change::Edit(Command::Note {
+                        scene: *scene,
+                        panel: *panel,
+                        text: previous,
+                    }))
+                }
+                Command::AddScene | Command::AddPanel { .. } => {
+                    let before = board.clone();
+                    if let Command::AddPanel { scene } = cmd {
+                        board.add_panel(index(*scene)?)?;
+                    } else {
+                        board.add_scene()?;
+                    }
+                    Some(Change::Board(before))
+                }
+                Command::Undo => return Err(Error::other("无效撤销记录")),
+            },
+        };
+        if matches!(
+            change,
+            Change::Board(_)
+                | Change::Edit(Command::Note { .. } | Command::AddScene | Command::AddPanel { .. })
+        ) {
+            state.board.write(&tx)?;
+            if state.selected().is_none() {
+                state.text.selected = None;
+            }
+        } else if state.text == old {
+            return Ok(state);
+        }
+        if state.text != old {
+            tx.execute(
+                "INSERT OR REPLACE INTO studio VALUES(1,?)",
+                [serde_json::to_string(&state.text)?],
+            )
+            .map_err(Error::other)?;
+        }
+        if let Some(id) = undo_of {
+            tx.execute("UPDATE events SET inverse=NULL WHERE version=?", [id])
+                .map_err(Error::other)?;
+        }
+        state.version += 1;
+        let event = Event {
+            version: state.version,
+            origin,
+            change,
+            undo_of,
+        };
+        let inverse = if undo_of.is_none() {
+            inverse.map(|v| serde_json::to_string(&v)).transpose()?
+        } else {
+            None
+        };
+        tx.execute(
+            "INSERT INTO events VALUES(?,?,?)",
+            params![state.version, serde_json::to_string(&event)?, inverse],
+        )
+        .map_err(Error::other)?;
+        tx.commit().map_err(Error::other)?;
+        Ok(state)
+    }
+}

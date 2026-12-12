@@ -1,8 +1,8 @@
 //! Local storyboard outline. Sample-page artwork/dialogue are separate from user drafts.
 use serde::{Deserialize, Serialize};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use crate::panel_canvas::PanelCanvas;
-use std::{collections::BTreeMap,fs, io, path::Path};
+use std::{collections::BTreeMap, io, path::Path};
 
 const MAX_SCENES: usize = 100;
 pub(crate) const MAX_PANELS: usize = 100;
@@ -98,7 +98,7 @@ impl Storyboard {
         Self::read(&db)
     }
 
-    fn read(db: &Connection) -> io::Result<Self> {
+    pub(crate) fn read(db: &Connection) -> io::Result<Self> {
         let value: Option<String> = db.query_row("SELECT payload FROM storyboard WHERE id = 1", [], |r| r.get(0))
             .optional().map_err(db_error)?;
         let Some(value) = value else { return Ok(Self::default()); };
@@ -114,19 +114,13 @@ impl Storyboard {
     }
 
     pub fn save(&self, path: &Path, expected: &Self) -> io::Result<()> {
-        let parent = path.parent().filter(|p| !p.as_os_str().is_empty())
-            .ok_or_else(|| invalid("缺少分镜文件目录"))?;
-        fs::create_dir_all(parent)?;
-        let mut db = Connection::open(path).map_err(db_error)?;
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_error)?;
-        tx.execute_batch("CREATE TABLE IF NOT EXISTS storyboard (id INTEGER PRIMARY KEY, payload TEXT NOT NULL);")
-            .map_err(db_error)?;
-        if &Self::read(&tx)? != expected {
-            return Err(io::Error::other("创作过程已被另一个窗口修改，请重新打开绘格"));
-        }
+        crate::sync::Store::open(path)?.save_board(expected,self,crate::sync::Origin::Gui)
+    }
+
+    pub(crate) fn write(&self,tx:&Connection)->io::Result<()> {
         tx.execute("INSERT INTO storyboard (id, payload) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
             params![serde_json::to_string(self).map_err(io::Error::other)?]).map_err(db_error)?;
-        tx.commit().map_err(db_error)
+        Ok(())
     }
 
 }
@@ -161,8 +155,8 @@ mod tests {
     fn malformed_file_is_not_treated_as_empty() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("storyboard.sqlite");
-        fs::write(&path, b"{bad").unwrap();
+        std::fs::write(&path, b"{bad").unwrap();
         assert!(Storyboard::load(&path).is_err());
-        assert_eq!(fs::read(&path).unwrap(), b"{bad");
+        assert_eq!(std::fs::read(&path).unwrap(), b"{bad");
     }
 }

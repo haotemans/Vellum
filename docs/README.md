@@ -1,5 +1,6 @@
 # 文档索引
 - [基础架构与 Cargo Workspace 边界](architecture.md)
+- [ADR 0003 · 本地工作室状态与事件订阅](adr/0003-studio-sync.md)
 - [离线标签词库](tag-engine.md)
 - [本地图库](gallery.md)
 - [ADR 0002 · 本地 SQLite 标签词库](adr/0002-tag-catalog.md)

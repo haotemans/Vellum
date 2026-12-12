@@ -94,11 +94,13 @@ impl Studio {
             negative:self.negative.read(cx).value().to_string()})
     }
 
-    fn put_illustration_prompt(&mut self, next: &IllustrationSnapshot, window: &mut Window, cx: &mut Context<Self>) {
+    fn put_illustration_prompt(&mut self, next: &IllustrationSnapshot, window: &mut Window, cx: &mut Context<Self>) -> std::io::Result<()> {
+        self.storyboard.apply(crate::Command::Prompt { positive: next.positive.clone(), negative: next.negative.clone() },crate::Origin::Agent)?;
         self.prompt.update(cx,|input,cx| input.set_value(next.positive.clone(),window,cx));
         self.negative.update(cx,|input,cx| input.set_value(next.negative.clone(),window,cx));
         self.inspector = 0;
         cx.notify();
+        Ok(())
     }
 
     fn ask_scene_agent(&mut self, cx: &mut Context<Self>) {
@@ -220,7 +222,7 @@ impl Studio {
                     if current != before { return Err(std::io::Error::other("生图模型或提示词已修改，请重新生成提案")); }
                     let next = IllustrationSnapshot {model:before.model.clone(),positive,
                         negative:negative.unwrap_or_else(|| before.negative.clone())};
-                    self.put_illustration_prompt(&next,window,cx);
+                    self.put_illustration_prompt(&next,window,cx)?;
                     Ok(next)
                 });
                 state.update(cx, |view,cx| {
@@ -243,7 +245,7 @@ impl Studio {
         let state = self.scene_agent.clone();
         let Some((before,after)) = state.read(cx).prompt_receipt.clone() else { return; };
         let ok = self.illustration_prompt_snapshot(cx).is_ok_and(|now| now == after);
-        if ok { self.put_illustration_prompt(&before,window,cx); }
+        let ok = ok && self.put_illustration_prompt(&before,window,cx).is_ok();
         state.update(cx,|view,cx| {
             view.notice = Some(if ok {
                 view.prompt_receipt = None;

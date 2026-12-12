@@ -5,12 +5,14 @@ use gpui_component::{
     button::{Button, ButtonVariants},
     input::{Input, InputState},
 };
-use huige_core::{panel_canvas::{ColorLayer,PanelCanvas,TextBox},storage::LocalStore, storyboard::Storyboard};
-use std::{collections::BTreeSet, path::PathBuf};
+use huige_core::{panel_canvas::{ColorLayer,PanelCanvas,TextBox},sync::{Snapshot,Store,Origin,Command,TextState}, storyboard::Storyboard};
+use std::collections::BTreeSet;
 
 pub(crate) struct StoryboardUi {
     board: Storyboard,
-    path: Option<PathBuf>,
+    pub(crate) store: Store,
+    pub(crate) version: i64,
+    pub(crate) text: TextState,
     pub(crate) current: Option<(usize, usize)>,
     expanded: BTreeSet<usize>,
     sample_open: bool,
@@ -21,24 +23,18 @@ pub(crate) struct StoryboardUi {
 }
 
 impl StoryboardUi {
-    pub(crate) fn new(window: &mut Window, cx: &mut Context<Studio>) -> Self {
-        let path = LocalStore::default_root().map(|root| root.join("projects/storyboard.sqlite"));
-        let (board, path, notice) = match path {
-            Some(path) => match Storyboard::load(&path) {
-                Ok(board) => (board, Some(path), None),
-                Err(err) => (Storyboard::default(), None, Some(format!("分镜草稿无法打开：{err}").into())),
-            },
-            None => (Storyboard::default(), None, Some("未找到本地保存目录".into())),
-        };
-        Self {
-            board, path, notice,
-            current: None,
+    pub(crate) fn new(store: Store, state: Snapshot, window: &mut Window, cx: &mut Context<Studio>) -> Self {
+        let Snapshot {board, version, text} = state;
+        let mut ui = Self {
+            store, version, text, board, notice: None, current: None,
             expanded: BTreeSet::new(),
             sample_open: true,
             input: cx.new(|cx| InputState::new(window, cx).auto_grow(3, 6).placeholder("画面、镜头或对白草稿")),
             box_input:cx.new(|cx| InputState::new(window,cx).auto_grow(2,4).placeholder("文字框内容")),
             box_selected:None,
-        }
+        };
+        ui.restore_selection(window,cx);
+        ui
     }
 
     fn canvas(&self) -> PanelCanvas {
@@ -49,10 +45,40 @@ impl StoryboardUi {
         self.current.map_or("", |(s,p)| self.board.scenes()[s].panels[p].as_str())
     }
 
-    fn save(&mut self, next: Storyboard) -> std::io::Result<()> {
-        let path = self.path.as_deref().ok_or_else(|| std::io::Error::other("本地草稿不可写"))?;
-        next.save(path, &self.board)?;
-        self.board = next;
+    fn restore_selection(&mut self, window: &mut Window, cx: &mut Context<Studio>) {
+        self.current = self.text.selected.and_then(|s| Some((s.scene?.checked_sub(1)?,s.panel.checked_sub(1)?)))
+            .filter(|&(s,p)|self.board.scenes().get(s).is_some_and(|scene| p<scene.panels.len()));
+        if let Some((s,_)) = self.current { self.expanded.insert(s); }
+        self.box_selected = None;
+        let note = self.note().to_owned();
+        self.input.update(cx, |input,cx| input.set_value(note,window,cx));
+    }
+
+    pub(crate) fn needs_reload(&self, state: &Snapshot) -> bool {
+        self.board != state.board || self.text.selected != state.text.selected
+    }
+
+    pub(crate) fn refresh(&mut self, state: Snapshot, window: &mut Window, cx: &mut Context<Studio>) {
+        let reload = self.needs_reload(&state);
+        self.version = state.version;
+        self.text = state.text;
+        self.board = state.board;
+        if reload { self.restore_selection(window,cx); }
+    }
+
+    pub(crate) fn apply(&mut self, command: Command, origin: Origin) -> std::io::Result<()> {
+        let state = self.store.apply(self.version, command, origin)?;
+        self.version = state.version;
+        self.text = state.text;
+        self.board = state.board;
+        Ok(())
+    }
+
+    fn save(&mut self, next: Storyboard, origin: Origin) -> std::io::Result<()> {
+        let state = self.store.replace_board(self.version, next, origin)?;
+        self.version = state.version;
+        self.board = state.board;
+        self.text = state.text;
         Ok(())
     }
 }
@@ -78,7 +104,7 @@ impl Studio {
         }
         let mut next = self.storyboard.board.clone();
         let receipt = next.apply_scene_plan(plan)?;
-        self.storyboard.save(next)?;
+        self.storyboard.save(next, Origin::Agent)?;
         self.open_story_panel(plan.source().scene_number()-1,plan.source().existing_count(),window,cx);
         Ok(receipt)
     }
@@ -96,7 +122,7 @@ impl Studio {
         }
         let mut next = self.storyboard.board.clone();
         next.undo_scene_plan(receipt)?;
-        self.storyboard.save(next)?;
+        self.storyboard.save(next, Origin::Agent)?;
         if self.storyboard.current.is_some_and(|(_,p)| p >= snapshot.existing_count()) {
             self.storyboard.current = None;
             self.open_story_panel(snapshot.scene_number()-1,snapshot.existing_count()-1,window,cx);
@@ -144,10 +170,16 @@ impl Studio {
 
     fn add_story_item(&mut self, scene: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_leave_story_panel(cx) { return; }
-        let mut next = self.storyboard.board.clone();
-        let added = match scene { Some(sid) => next.add_panel(sid), None => next.add_scene() };
-        match added.and_then(|(s,p)| self.storyboard.save(next).map(|()| (s,p))) {
-            Ok((s,p)) => self.open_story_panel(s,p,window,cx),
+        let command = match scene {
+            Some(s) => Command::AddPanel { scene: s+1 },
+            None => Command::AddScene,
+        };
+        match self.storyboard.apply(command, Origin::Gui) {
+            Ok(()) => {
+                let scenes = self.storyboard.board.scenes();
+                let s = scene.unwrap_or(scenes.len()-1);
+                self.open_story_panel(s,scenes[s].panels.len()-1,window,cx);
+            }
             Err(error) => { self.storyboard.notice = Some(error.to_string().into()); cx.notify(); }
         }
     }
@@ -155,8 +187,8 @@ impl Studio {
     fn save_story_note(&mut self, cx: &mut Context<Self>) {
         let Some((s,p)) = self.storyboard.current else { return; };
         let note = self.storyboard.input.read(cx).value().to_string();
-        let mut next = self.storyboard.board.clone();
-        self.storyboard.notice = Some(match next.set_note(s,p,note).and_then(|()| self.storyboard.save(next)) {
+        let command = Command::Note { scene:s+1, panel:p+1, text:note };
+        self.storyboard.notice = Some(match self.storyboard.apply(command, Origin::Gui) {
             Ok(()) => "已保存".into(),
             Err(error) => error.to_string().into(),
         });
@@ -165,7 +197,6 @@ impl Studio {
 
     pub(crate) fn storyboard_rail(&self, cx: &mut Context<Self>) -> Div {
         let current = self.storyboard.current;
-        let writable = self.storyboard.path.is_some();
         let scenes = self.storyboard.board.scenes().iter().enumerate().map(|(s,scene)| {
             let opened = self.storyboard.expanded.contains(&s);
             let panels = (0..scene.panels.len()).map(|p| {
@@ -181,8 +212,8 @@ impl Studio {
                         cx.notify();
                     })))
                 .when(opened, |group| group.child(div().pl_3().flex().flex_col().gap_1().children(panels)
-                    .when(writable, |group| group.child(Button::new(("new-story-panel",s)).ghost().small()
-                        .label("＋ 分镜").on_click(cx.listener(move |this,_,window,cx| this.add_story_item(Some(s),window,cx)))))))
+                    .child(Button::new(("new-story-panel",s)).ghost().small()
+                        .label("＋ 分镜").on_click(cx.listener(move |this,_,window,cx| this.add_story_item(Some(s),window,cx))))))
         }).collect::<Vec<_>>();
         let sample = (0usize..4).map(|p| {
             let button = Button::new(("sample-panel",p)).small().w_full().label(format!("分镜 {:02}",p+1));
@@ -199,8 +230,8 @@ impl Studio {
         div().flex().flex_col().gap_2()
             .child(div().flex().items_center().justify_between().gap_1()
                 .child(div().text_sm().child("创作过程"))
-                .when(writable, |header| header.child(Button::new("new-story-scene").small().outline().label("＋ 幕")
-                    .on_click(cx.listener(|this,_,window,cx| this.add_story_item(None,window,cx))))))
+                .child(Button::new("new-story-scene").small().outline().label("＋ 幕")
+                    .on_click(cx.listener(|this,_,window,cx| this.add_story_item(None,window,cx)))))
             .children(scenes)
             .child(div().border_t_1().border_color(rgb(theme::BORDER)).pt_1()
                 .child(Button::new("toggle-sample-scene").small().ghost().w_full()
@@ -221,7 +252,7 @@ impl Studio {
         let mut canvas=self.storyboard.canvas();
         f(&mut canvas);
         let mut next=self.storyboard.board.clone();
-        let result=next.set_panel_canvas(s,p,canvas).and_then(|()|self.storyboard.save(next));
+        let result=next.set_panel_canvas(s,p,canvas).and_then(|()|self.storyboard.save(next, Origin::Gui));
         let ok=result.is_ok();
         self.storyboard.notice=result.err().map(|e|e.to_string().into());
         cx.notify();

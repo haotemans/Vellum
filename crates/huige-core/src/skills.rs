@@ -3,12 +3,13 @@ use crate::novelai_prompt::normalize_novelai_prompt;
 
 pub const MAX_RENDERED_DIALOGUE: usize = 20;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Dialogue {
     pub text: String,
     pub revision: u64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DialogueBook {
     panels: [Dialogue; 4],
 }

@@ -5,7 +5,7 @@ use std::{fs::OpenOptions, io::Write, path::Path};
 pub const WIDTH: u32 = 3072;
 pub const HEIGHT: u32 = 4096;
 pub const BUBBLES: [(f32, f32); 4] = [(63., 66.), (426., 64.), (63., 549.), (429., 689.)];
-pub const SAMPLE: [&str; 4] = ["末班车快到了。", "你确定是这里？", "我记得这一站。", "走吧，灯还亮着。"];
+pub use huige_core::sync::SAMPLE;
 pub const RAW_PAGE: &str = include_str!("../assets/page.svg");
 
 pub fn lines(text: &str) -> Vec<String> {
