@@ -1,8 +1,22 @@
 # 绘格离线标签词库
 
-右侧「生成」面板可按画师、角色或通用分类搜索原名和别名。选择正向或负向后，点击结果标签即可追加。结果标签显示当前模型采用的写法。在搜索框按 Enter 可追加首条结果。提示词可在原输入框继续编辑。
+右侧「生成」面板可按画师、角色或通用分类搜索原名和别名。选择正向或负向后，点击结果标签即可追加。结果默认显示模型用词，悬停可查看中文释义。点分类栏的「中文」可切换显示语言，重启后恢复默认。点击时仅写入目标模型的标签。在搜索框按 Enter 可追加首条结果。提示词可在原输入框继续编辑。
 
-## 安装和更新
+## 内置中文词库
+
+未安装数据库也可离线搜索、解析、翻译和格式化。输入「镜头」可找到「鱼眼镜头」。精确解析区分「仰拍」对应的相机位置 `from_below` 和「向上看」对应的视线 `looking_up`。
+
+| 分类 | 标签数 | 有中文显示名 |
+| --- | ---: | ---: |
+| 通用 | 30,949 | 30,651 |
+| 角色 | 35,712 | 34,633 |
+| 画师 | 24,919 | 3 |
+
+画师仅对少量确认过的名字显示中文，其他笔名保留原文，上游别名仍可搜索。以上为内置快照统计，非逐条人工审校。通用词、角色名和别名仍可能有歧义，使用前可悬停核对。
+
+数据源为 [amenorira/danbooru-tags-data-zh](https://github.com/amenorira/danbooru-tags-data-zh/tree/0f871f5dfb03ee1585cb733f011041fb3bfea77d)。[MIT 许可](../crates/huige-core/data/LICENSE-danbooru-tags-data-zh)也可通过 `huige tag license` 查看。维护者运行 `python3 scripts/build_zh_tags.py` 可从固定版本重新生成 TSV。仅保留计数大于零的条目，按绘画语境校对常用术语和检索别名。编译时嵌入数据，运行时无需联网。
+
+## 安装和更新扩展词库（可选）
 
 从 [Tag library 工作流](https://github.com/haotemans/huige/actions/workflows/tag-library.yml) 的成功运行下载 `huige-tag-library`，解压得到 `tags.sqlite`。应用、CLI 与 Agent Tools 可以离线查询同一个数据库。
 
@@ -18,7 +32,7 @@
 
 默认位置为 Windows 的 `%LOCALAPPDATA%\Huige\databases\tags.sqlite`、macOS 的 `~/Library/Application Support/Huige/databases/tags.sqlite` 或 Linux 的 `$XDG_DATA_HOME/Huige/databases/tags.sqlite`（默认 `~/.local/share`）。`HUIGE_TAG_DB` 可指定其他路径。更新使用同一个安装命令，校验完成后才替换原库。旧版无索引版本号的数据库可通过重新生成更新。
 
-命令输出 JSON。搜索优先返回原名、继而精确匹配别名和全文联想。解析、译名或校验采用精确匹配。关联查询使用原名，返回源表中的父标签、基础角色和衍生标签。别名可能指向多个标签。译名和分类信息取自源表，缺失值为空。
+命令输出 JSON。搜索优先返回原名、继而精确匹配别名和全文联想。解析、译名或校验采用精确匹配。关联查询需要安装扩展词库，使用原名，返回源表中的父标签、基础角色和衍生标签。别名可能指向多个标签。同分类同原名的匹配结果合并，优先采用内置中文显示名，保留扩展库命中的别名和统计字段。
 
 ## 标签格式与数量
 
@@ -42,3 +56,18 @@ CLI 可运行 `huige tag normalize-novelai "1.2::ask (askzy)::，{{mika pikazo}}
 ## 快速调节已选画师的权重
 
 在正向提示词下方点画师标签，拖动滑块并松手即可更新该画师。滑块默认范围 0–2，步长 0.05，已有权重超出时会扩展范围。可点「重置」恢复 1.00。此操作只适用于独立的画师标签。多标签共用的权重组可在提示词框中编辑。
+
+## NovelAI 内置画师串
+
+在「生成」中选 NovelAI，点击「标签词库」旁的「画师串 5」或「画师串 4.5」。版本只筛选画师串，不切换生成后端。按画师名搜索，悬停看完整组合，点击加入正向提示词开头，再点当前版本返回标签搜索。无须安装 tags.sqlite。
+
+```powershell
+.\huige.exe tag artist-presets 5
+.\huige.exe tag artist-presets 4.5 "ciloranko"
+```
+
+GPUI 和 CLI 通过 AgentTools::artist_presets 查询 Core 编译内置的 artist_presets.json，返回版本、提示词和来源 ID。不会自动改动项目。
+
+来源为 [QuickTagCloud 法典图鉴](https://novelai.quicktagcloud.com/) 的 [2026-12-11 数据清单](https://assets.quicktagcloud.com/data/releases/r-5ec77ac4c086c4a7b78f/manifest.json)。采用两版画师词典和社区精选图包（artist_nai5_personal、artist_nai45_personal、nai5_community_pack、nai45_community_pack）。保留原条目 ID，未打包图片或角色、场景、负向提示词。未确认上游再分发许可。
+
+221 个出处中提取能逐项核对的连续 artist 标签，统一大小写、空格和下划线。同版本按画师名及数值权重的集合去重，未标权重按 1 比较，保留首组顺序，合并出处。NAI 5 共 129 组，4.5 共 35 组。顺序可能影响生成结果。这些组合未经出图验证，多数仅截取了原配方的画师部分。

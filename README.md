@@ -17,15 +17,17 @@
 
 > **翻图和套用参数是两件事。** 翻图只换预览；点「套用参数」才读取 NovelAI PNG 内的生成记录，包括原尺寸。比如套用一张 896 × 1152 的图后，三档预设不会高亮。点击画幅图形可切回竖图 **832 × 1216**、方图 **1024 × 1024** 或横图 **1216 × 832**。
 
-## 安装离线词库
+## 离线标签词库
 
-从 [Tag library 工作流](https://github.com/haotemans/huige/actions/workflows/tag-library.yml) 的成功运行下载 `huige-tag-library`。解压后把 `tags.sqlite` 放在 `huige.exe` 旁边，在该目录打开 PowerShell，执行一次：
+打开右侧「生成」即可搜索中文、原名和别名。例如在 NovelAI 下搜「荷兰角」会显示 `dutch angle`，悬停可看「倾斜构图」。内置 91,580 个标签，无需额外下载。
+
+如需更多标签和关联查询，可从 [Tag library 工作流](https://github.com/haotemans/huige/actions/workflows/tag-library.yml) 的成功运行下载 `huige-tag-library`。解压后把 `tags.sqlite` 放在 `huige.exe` 旁边，在该目录打开 PowerShell，执行一次：
 
 ```powershell
 .\huige.exe tag install .\tags.sqlite
 ```
 
-之后打开右侧「生成」，就能离线搜画师、角色和通用标签，点击加入正向或负向提示词。词库只是标签数据，不附带图片，也不把投稿总量当成静态图数量。
+点击搜索结果即可加入正向或负向提示词。词库只是标签数据，不附带图片，也不把投稿总量当成静态图数量。
 
 ## 当前范围
 

@@ -6,12 +6,33 @@ use huige_core::{
 };
 use std::{ffi::OsString, path::Path};
 
-const USAGE: &str = "用法: huige tag install <tags.sqlite> | <search|resolve|translate|validate|related> <tag> [artist|character|general] | normalize-novelai <prompt> | format <tag> <artist|character|general> <novelai|danbooru> [weight]";
+const USAGE: &str = "用法: huige tag license | artist-presets <5|4.5> [artist] | install <tags.sqlite> | <search|resolve|translate|validate|related> <tag> [artist|character|general] | normalize-novelai <prompt> | format <tag> <artist|character|general> <novelai|danbooru> [weight]";
 
 pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
     let action = args.next().context(USAGE)?;
     let action = action.to_str().context(USAGE)?;
+    if action == "license" {
+        ensure!(args.next().is_none(), "{USAGE}");
+        println!("{}", serde_json::json!({
+            "source": "https://github.com/amenorira/danbooru-tags-data-zh",
+            "license": include_str!("../crates/huige-core/data/LICENSE-danbooru-tags-data-zh")
+        }));
+        return Ok(());
+    }
     let input = args.next().context(USAGE)?;
+    if action == "artist-presets" {
+        use huige_core::artist_presets::Version;
+        let version = match input.to_str() {
+            Some("5") => Version::V5,
+            Some("4.5") => Version::V45,
+            _ => bail!("{USAGE}"),
+        };
+        let query = args.next().unwrap_or_default();
+        ensure!(args.next().is_none(), "{USAGE}");
+        let presets = AgentTools::artist_presets(version, query.to_str().context(USAGE)?);
+        println!("{}", serde_json::to_string(&presets)?);
+        return Ok(());
+    }
     if action == "normalize-novelai" {
         ensure!(args.next().is_none(), "{USAGE}");
         let prompt = input.to_str().context("提示词必须为 UTF-8")?;
@@ -59,7 +80,7 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
             })
             .transpose()?;
         ensure!(args.next().is_none(), "{USAGE}");
-        let db = TagCatalog::open(&path)?;
+        let db = TagCatalog::with_bundled(&path)?;
         let TagResponse::Tags(tags) = AgentTools::query_tags(
             &db,
             TagQuery {
@@ -93,7 +114,7 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
         "related" => TagOperation::Related,
         _ => bail!("{USAGE}"),
     };
-    let db = TagCatalog::open(&path)?;
+    let db = TagCatalog::with_bundled(&path)?;
     let result = AgentTools::query_tags(
         &db,
         TagQuery {

@@ -134,6 +134,7 @@ impl Studio {
         subs.push(cx.subscribe(&model, |this, _, _: &SelectEvent<Vec<&'static str>>, cx| {
             this.prompt_paste_message = None;
             this.artist_weights.close();
+            if this.tags.presets.take().is_some() { this.search_tags(cx); }
             cx.notify();
         }));
         let generation_settings = generation_settings::GenerationSettings::new(window, cx);

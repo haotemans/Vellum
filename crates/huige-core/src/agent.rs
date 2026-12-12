@@ -9,6 +9,13 @@ impl<'a> AgentTools<'a> {
 }
 
 impl AgentTools<'_> {
+    pub fn artist_presets(
+        version: crate::artist_presets::Version,
+        query: &str,
+    ) -> Vec<&'static crate::artist_presets::ArtistPreset> {
+        crate::artist_presets::search(version, query)
+    }
+
     pub fn query_tags(catalog: &TagCatalog, query: TagQuery<'_>) -> Result<TagResponse, TagError> {
         catalog.query(query)
     }

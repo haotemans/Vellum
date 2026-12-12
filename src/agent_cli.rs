@@ -19,7 +19,7 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
                 serde_json::from_str(json.to_str().context("工具调用必须为 UTF-8")?)?;
             ensure!(args.next().is_none(), "{USAGE}");
             let catalog = if matches!(&call, ToolCall::LookupTag(_)) {
-                Some(TagCatalog::open(&TagCatalog::default_path()?)?)
+                Some(TagCatalog::with_bundled(&TagCatalog::default_path()?)?)
             } else {
                 None
             };
