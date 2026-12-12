@@ -18,7 +18,7 @@ CLI 是给开发者与本地 Agent 使用的工具入口，你日常仍使用 GU
 .\huige.exe agent tool-call '{"name":"submit_prompt_draft","arguments":{"model":"anima","positive":"masterpiece, a rainy street"}}'
 ```
 
-第二条依赖已安装的离线词库。第三条只输出 `needs_user_approval`，不会在另一个窗口中创建草稿或改变状态。这批工具尚未注册到聊天模型；等接入模型后，由宿主把当前工作区、词库、输出预览和审批路径接给它。
+第二条依赖已安装的离线词库。第三条只输出 `needs_user_approval`，不会在另一个窗口中创建草稿或改变状态。对话栏根据当前工作区单独提供受限工具，见[创作助手](scene-planner.md)。模型不能调用 CLI 的批准写入接口。
 
 ## 跨进程读写
 

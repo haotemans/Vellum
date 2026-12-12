@@ -41,6 +41,11 @@ impl StoryboardUi {
         self.current.and_then(|(s,p)|self.board.panel_canvas(s,p).ok()).unwrap_or_default()
     }
 
+    pub(crate) fn reload_note(&self,window:&mut Window,cx:&mut Context<Studio>) {
+        let note=self.note().to_owned();
+        self.input.update(cx,|input,cx|input.set_value(note,window,cx));
+    }
+
     fn note(&self) -> &str {
         self.current.map_or("", |(s,p)| self.board.scenes()[s].panels[p].as_str())
     }

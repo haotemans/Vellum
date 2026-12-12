@@ -1,20 +1,44 @@
 use crate::{Studio, theme, workspace::Workspace};
 use gpui::{App, Context, Div, Entity, SharedString, Subscription, WeakEntity, Window, div, prelude::*, px, rgb};
 use gpui_component::{
-    Sizable,
+    Disableable, Sizable,
     button::{Button, ButtonVariants},
     input::{Input, InputEvent, InputState},
 };
-use huige_agent::creation_task::{IllustrationSnapshot, TaskDraft, TaskResult, TaskTarget, run_with_progress};
-use huige_core::{creation_journal,scene_plan::ScenePlanReceipt,storage::LocalStore};
-use std::{sync::{Arc, atomic::{AtomicBool, Ordering},mpsc},time::Duration,path::PathBuf};
+use huige_agent::creation_task::{Conversation, IllustrationSnapshot, TaskDraft, TaskResult, TaskTarget, chat};
+use huige_core::{creation_journal, scene_plan::ScenePlanReceipt, storage::LocalStore};
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    time::Duration,
+};
+
+#[derive(Clone, Copy)]
+enum Speaker {
+    User,
+    Assistant,
+    Activity,
+}
 
 pub(crate) struct SceneAgent {
     endpoint: Entity<InputState>,
     key: Entity<InputState>,
     _endpoint_change: Subscription,
     model: Entity<InputState>,
-    task: Entity<InputState>,
+    pub(crate) task: Entity<InputState>,
+    settings: bool,
+    history: bool,
+    wide: bool,
+    scroll: gpui::ScrollHandle,
+    messages: Vec<(Speaker, String)>,
+    conversation: Conversation,
+    scope: Option<(String, String, String)>,
+    dialogue_receipt: Option<(usize, huige_core::skills::Dialogue, String)>,
+    note_receipt: Option<(huige_core::scene_plan::SceneSnapshot, usize, String)>,
     working: bool,
     running_target: Option<String>,
     pending: Option<TaskResult>,
@@ -22,218 +46,771 @@ pub(crate) struct SceneAgent {
     prompt_receipt: Option<(IllustrationSnapshot, IllustrationSnapshot)>,
     receipt: Option<ScenePlanReceipt>,
     notice: Option<SharedString>,
-    timeline: Vec<String>,
-    journal_path:Option<PathBuf>,
-    journal_error:bool,
+    session_id: Option<i64>,
+    transcript: creation_journal::Transcript,
+    archive: Vec<creation_journal::Transcript>,
+    expanded: Option<usize>,
+    legacy: Vec<String>,
+    journal_path: Option<PathBuf>,
+    journal_error: bool,
 }
 impl SceneAgent {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let endpoint = cx.new(|cx| InputState::new(window,cx).placeholder("https://你的 API 地址/v1"));
-        let key = cx.new(|cx| InputState::new(window,cx).masked(true).placeholder("API Key · 不保存到磁盘"));
+        let endpoint = cx.new(|cx| InputState::new(window, cx).placeholder("https://你的 API 地址/v1"));
+        let key = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("API Key · 不保存到磁盘"));
         let clear_key = key.clone();
-        let endpoint_change = cx.subscribe_in(&endpoint,window,move |state,_,event,window,cx| {
-            if matches!(event,InputEvent::Change) {
-                clear_key.update(cx,|input,cx| input.set_value("",window,cx));
-                state.pending = None;
+        let endpoint_change = cx.subscribe_in(&endpoint, window, move |state, _, event, window, cx| {
+            if matches!(event, InputEvent::Change) {
+                clear_key.update(cx, |input, cx| input.set_value("", window, cx));
+                state.conversation = Conversation::default();
+                state.scope = None;
                 cx.notify();
             }
         });
-        let journal_path=LocalStore::default_root().map(|p|p.join("agent/creation-session.sqlite"));
-        let history=journal_path.as_deref().map(creation_journal::load).transpose();
-        let journal_error=history.is_err();
+        let journal_path = LocalStore::default_root().map(|p| p.join("agent/creation-session.sqlite"));
+        let history = journal_path.as_deref().map(creation_journal::load).transpose();
+        let journal_error = history.is_err();
         Self {
-            endpoint, key, _endpoint_change: endpoint_change,
-            model: cx.new(|cx| InputState::new(window,cx).placeholder("API 的对话模型 ID")),
-            task: cx.new(|cx| InputState::new(window,cx).auto_grow(2,4)
-                .placeholder("例如：补三个分镜，保留角色服装和对白")),
-            working: false, running_target: None, pending: None, cancel: None, prompt_receipt: None, receipt: None, notice: None, timeline:history.ok().flatten().unwrap_or_default(),journal_path,journal_error,
+            endpoint,
+            key,
+            _endpoint_change: endpoint_change,
+            model: cx.new(|cx| InputState::new(window, cx).placeholder("API 的对话模型 ID")),
+            task: cx
+                .new(|cx| InputState::new(window, cx).auto_grow(2, 4).placeholder("说说你的想法，或继续追问…")),
+            settings: false,
+            history: false,
+            wide: false,
+            scroll: gpui::ScrollHandle::new(),
+            messages: Vec::new(),
+            conversation: Conversation::default(),
+            scope: None,
+            note_receipt: None,
+            dialogue_receipt: None,
+            working: false,
+            running_target: None,
+            pending: None,
+            cancel: None,
+            prompt_receipt: None,
+            receipt: None,
+            notice: None,
+            session_id: None,
+            transcript: Default::default(),
+            archive: Vec::new(),
+            expanded: None,
+            legacy: history.ok().flatten().unwrap_or_default(),
+            journal_path,
+            journal_error,
         }
     }
 
-    pub(crate) fn has_activity(&self) -> bool { self.working || self.pending.is_some() }
+    pub(crate) fn has_activity(&self) -> bool {
+        self.working || self.pending.is_some()
+    }
 
     pub(crate) fn toolbar_hint(&self) -> &'static str {
-        if self.working { "Agent · 任务运行中" }
-        else if self.pending.is_some() { "Agent · 提案待确认" }
-        else { "Agent" }
+        if self.working {
+            "Agent · 任务运行中"
+        } else if self.pending.is_some() {
+            "Agent · 提案待确认"
+        } else {
+            "Agent"
+        }
     }
 
-    fn remember(&mut self,line:String) {
-        if let Some(p)=self.journal_path.as_deref() {
-            if creation_journal::append(p,&line).is_err() { self.journal_error=true; }
+    pub(crate) fn width(&self) -> f32 {
+        if self.wide { 440. } else { 348. }
+    }
+
+    fn outcome(&mut self, status: &str) {
+        self.conversation.record_outcome(status);
+        self.remember(status.into());
+    }
+    fn remember(&mut self, line: String) {
+        self.message(Speaker::Activity, line);
+    }
+    fn message(&mut self, speaker: Speaker, content: String) {
+        let label = match speaker {
+            Speaker::User => "你",
+            Speaker::Assistant => "绘格",
+            Speaker::Activity => "进度",
+        };
+        let line = format!("{label} · {content}");
+        self.messages.push((speaker, content));
+        if self.messages.len() > 80 {
+            self.messages.remove(0);
         }
-        self.timeline.push(line);
-        let excess=self.timeline.len().saturating_sub(32);
-        if excess>0 { self.timeline.drain(..excess); }
+        self.scroll.scroll_to_bottom();
+        self.transcript.lines.push(line);
+        if self.transcript.lines.len() > 80 {
+            self.transcript.lines.remove(0);
+        }
+        if let Some(p) = self.journal_path.as_deref() {
+            match creation_journal::save_chat(p, self.session_id, &self.transcript) {
+                Ok(id) => self.session_id = Some(id),
+                Err(_) => self.journal_error = true,
+            }
+        }
     }
 }
 
 impl Studio {
-    pub(crate) fn render_agent_dock(&self, scene: Option<usize>, illustration: bool, height: f32, cx: &mut Context<Self>) -> Div {
-        div().flex().flex_col().flex_shrink_0().h(px(height)).w_full().overflow_hidden()
-            .bg(rgb(theme::SURFACE)).border_t_1().border_color(rgb(theme::BORDER))
-            .child(div().flex().flex_shrink_0().items_center().justify_between().px_3().py_1()
-                .child(div().text_sm().child(self.scene_agent.read(cx).toolbar_hint()))
-                .child(div().flex().gap_1()
-                    .child(Button::new("agent-local-tools").ghost().small().label("内置工具")
-                        .on_click(cx.listener(|this, _, window, cx| this.open_local_agent_tools(window, cx))))
-                    .child(Button::new("agent-collapse").ghost().small().label("收起")
-                        .on_click(cx.listener(|this, _, _, cx| { this.agent_dock_open = false; cx.notify(); })))))
-            .child(div().id("agent-dock-scroll").flex_1().min_h_0().w_full().overflow_y_scroll().px_3().pb_2()
-                .child(panel(&self.scene_agent, &cx.weak_entity(), scene, illustration, cx)))
+    pub(crate) fn render_agent_dock(
+        &self,
+        scene: Option<usize>,
+        illustration: bool,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let state = self.scene_agent.clone();
+        let studio = cx.weak_entity();
+        let view = state.read(cx);
+        let label = if illustration {
+            "插画 · 正负提示词".to_owned()
+        } else if let Some(s) = scene {
+            format!("第 {:02} 幕 · 分镜 {:02}", s + 1, self.storyboard.current.unwrap().1 + 1)
+        } else if self.workspace == Workspace::Comic {
+            format!("示例 · 第 {:02} 格对白", self.selected + 1)
+        } else {
+            format!("{} · 自由对话", self.workspace.label())
+        };
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_1()
+            .child(div().text_size(px(16.)).font_weight(gpui::FontWeight::SEMIBOLD).child("创作助手"))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        Button::new("new-chat")
+                            .small()
+                            .ghost()
+                            .label("新对话")
+                            .disabled(view.has_activity())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.scene_agent.update(cx, |v, cx| {
+                                    v.conversation = Conversation::default();
+                                    v.scope = None;
+                                    v.messages.clear();
+                                    v.notice = None;
+                                    v.session_id = None;
+                                    v.transcript = Default::default();
+                                    v.settings = false;
+                                    v.history = false;
+                                    v.task.update(cx, |i, cx| i.set_value("", window, cx));
+                                    cx.notify();
+                                })
+                            })),
+                    )
+                    .child(
+                        Button::new("history")
+                            .small()
+                            .ghost()
+                            .label(if view.history { "返回" } else { "历史" })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.scene_agent.update(cx, |v, cx| {
+                                    v.settings = false;
+                                    v.history = !v.history;
+                                    v.expanded = None;
+                                    if v.history {
+                                        if let Some(path) = &v.journal_path {
+                                            match creation_journal::chats(path) {
+                                                Ok(chats) => v.archive = chats,
+                                                Err(_) => v.journal_error = true,
+                                            }
+                                        }
+                                    }
+                                    cx.notify();
+                                })
+                            })),
+                    )
+                    .child(
+                        Button::new("connection")
+                            .small()
+                            .ghost()
+                            .label(if view.settings { "返回" } else { "设置" })
+                            .disabled(view.working)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.scene_agent.update(cx, |v, cx| {
+                                    v.history = false;
+                                    v.settings = !v.settings;
+                                    cx.notify();
+                                })
+                            })),
+                    ),
+            );
+        let root = div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .w(px(width))
+            .h_full()
+            .overflow_hidden()
+            .bg(rgb(theme::SURFACE))
+            .border_l_1()
+            .border_color(rgb(theme::BORDER))
+            .text_sm()
+            .child(div().px_3().py_2().border_b_1().border_color(rgb(theme::BORDER)).child(header))
+            .when(view.journal_error, |body| body.child(div().p_2().text_xs().child("本地历史记录不可用")));
+        if view.settings {
+            return root.child(div().id("agent-settings").flex_1().min_h_0().overflow_y_scroll().p_3()
+                .child(div().flex().flex_col().gap_3()
+                    .child("对话模型设置")
+                    .child(div().text_xs().text_color(rgb(theme::MUTED)).child("使用兼容 Chat Completions 的 HTTPS 服务。密钥仅留在内存中，更改地址会清空密钥。"))
+                    .child("服务地址").child(Input::new(&view.endpoint).w_full())
+                    .child("API Key").child(Input::new(&view.key).w_full())
+                    .child("对话模型").child(Input::new(&view.model).w_full())
+                    .child(div().text_xs().text_color(rgb(theme::MUTED)).child("每次发送最多请求四轮，可能计费。携带同一上下文最近八轮对话。工具可读取当前幕文字、选中示例对白或插画提示词，不上传图片。"))
+                    .child(Button::new("done").primary().label("返回对话")
+                        .on_click(cx.listener(|this,_,_,cx|this.scene_agent.update(cx,|v,cx|{v.settings=false;v.notice=None;cx.notify();}))))));
+        }
+        if view.history {
+            return root.child(
+                div().id("chat-history").flex_1().min_h_0().overflow_y_scroll().p_3().child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child("历史对话 · 仅本机查看")
+                        .when(view.archive.is_empty() && view.legacy.is_empty(), |d| d.child("还没有历史消息"))
+                        .children(view.archive.iter().enumerate().map(|(index, chat)| {
+                            let title = chat
+                                .lines
+                                .first()
+                                .map(|s| s.chars().take(28).collect::<String>())
+                                .unwrap_or_default();
+                            let handle = state.clone();
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .id(("transcript", index))
+                                        .cursor_pointer()
+                                        .p_2()
+                                        .rounded_md()
+                                        .bg(rgb(theme::TOOLBAR))
+                                        .child(title)
+                                        .on_click(move |_, _, cx| {
+                                            handle.update(cx, |v, cx| {
+                                                v.expanded =
+                                                    if v.expanded == Some(index) { None } else { Some(index) };
+                                                cx.notify();
+                                            })
+                                        }),
+                                )
+                                .when(view.expanded == Some(index), |d| {
+                                    d.children(chat.lines.iter().map(|s| div().p_1().child(s.clone())))
+                                })
+                        }))
+                        .children(
+                            view.legacy
+                                .iter()
+                                .rev()
+                                .map(|line| div().p_2().rounded_md().bg(rgb(theme::TOOLBAR)).child(line.clone())),
+                        ),
+                ),
+            );
+        }
+        let prompts = if illustration {
+            ["帮我构思一幅雨后的城市插画", "保留构图，把光线改成黄昏", "检查正负提示词有没有冲突"]
+        } else if scene.is_some() {
+            ["帮我分析这一幕的叙事节奏", "把当前格的备注改成背影特写", "接着这一幕，再补两个分镜"]
+        } else if self.workspace == Workspace::Comic {
+            ["一起构思一个雨夜车站的故事", "这格对白能再含蓄一点吗？", "把这句对白改得更有悬念"]
+        } else {
+            ["一起构思一个雨夜车站的故事", "怎么用镜头表现紧张感？", "帮我设计一个有反差的角色"]
+        };
+        let transcript = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_3()
+            .when(view.messages.is_empty(), |body| {
+                body.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .pt_4()
+                        .child(
+                            div()
+                                .text_size(px(19.))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .child("想一起创作什么？"),
+                        )
+                        .child(div().text_color(rgb(theme::MUTED)).child(
+                            if self.workspace != Workspace::Comic && !illustration {
+                                "可以先聊想法。切到漫画或插画，就能预览修改。"
+                            } else {
+                                "告诉我你的想法。涉及修改时，我会先给你预览。"
+                            },
+                        ))
+                        .children(prompts.into_iter().enumerate().map(|(i, prompt)| {
+                            let input = view.task.clone();
+                            div()
+                                .id(("starter", i))
+                                .p_3()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(rgb(theme::BORDER))
+                                .cursor_pointer()
+                                .hover(|d| d.bg(rgb(theme::TOOLBAR)))
+                                .child(prompt)
+                                .on_click(move |_, window, cx| {
+                                    input.update(cx, |input, cx| input.set_value(prompt, window, cx))
+                                })
+                        })),
+                )
+            })
+            .children(view.messages.iter().map(|(role, content)| {
+                match role {
+                    Speaker::User => {
+                        div().ml_6().p_3().rounded_lg().bg(rgb(theme::SELECTED)).child(content.clone())
+                    }
+                    Speaker::Assistant => div()
+                        .mr_3()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(div().text_xs().text_color(rgb(theme::ACCENT)).child("绘格"))
+                        .child(content.clone()),
+                    Speaker::Activity => {
+                        div().px_2().text_xs().text_color(rgb(theme::MUTED)).child(content.clone())
+                    }
+                }
+            }))
+            .when(view.working, |body| {
+                body.child(
+                    div()
+                        .text_color(rgb(theme::ACCENT))
+                        .child(format!("正在思考 · {}", view.running_target.as_deref().unwrap_or_default())),
+                )
+            })
+            .when(!view.working, |body| {
+                body.child(panel(
+                    &state,
+                    &studio,
+                    scene,
+                    illustration,
+                    (self.workspace == Workspace::Comic && scene.is_none()).then_some(self.selected + 1),
+                    cx,
+                ))
+            });
+        let ready = !view.endpoint.read(cx).value().is_empty()
+            && !view.key.read(cx).value().is_empty()
+            && !view.model.read(cx).value().is_empty();
+        root.child(
+            div()
+                .flex()
+                .px_3()
+                .py_1()
+                .items_center()
+                .justify_between()
+                .bg(rgb(theme::TOOLBAR))
+                .child(div().text_xs().text_color(rgb(theme::MUTED)).child(label))
+                .child(
+                    Button::new("agent-width")
+                        .small()
+                        .ghost()
+                        .label(if view.wide { "缩窄" } else { "加宽" })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.scene_agent.update(cx, |v, cx| {
+                                v.wide = !v.wide;
+                                cx.notify();
+                            })
+                        })),
+                ),
+        )
+        .child(
+            div()
+                .id("messages")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&view.scroll)
+                .child(transcript),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p_3()
+                .border_t_1()
+                .border_color(rgb(theme::BORDER))
+                .children(
+                    view.notice.iter().map(|msg| div().text_xs().text_color(rgb(theme::MUTED)).child(msg.clone())),
+                )
+                .child(Input::new(&view.task).w_full())
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            Button::new("agent-local-tools").ghost().small().label("内置工具").on_click(
+                                cx.listener(|this, _, window, cx| this.open_local_agent_tools(window, cx)),
+                            ),
+                        )
+                        .when(view.working, |row| {
+                            row.child(Button::new("stop").small().outline().label("停止").on_click(cx.listener(
+                                |this, _, _, cx| {
+                                    this.scene_agent.update(cx, |v, cx| {
+                                        if let Some(c) = &v.cancel {
+                                            c.store(true, Ordering::Relaxed);
+                                        }
+                                        v.notice = Some("已停止后续调用，等待当前请求结束".into());
+                                        cx.notify();
+                                    })
+                                },
+                            )))
+                        })
+                        .when(!view.working, |row| {
+                            row.child(
+                                Button::new("send")
+                                    .small()
+                                    .primary()
+                                    .label(if ready { "发送" } else { "设置模型" })
+                                    .on_click(cx.listener(|this, _, window, cx| this.ask_scene_agent(window, cx))),
+                            )
+                        }),
+                ),
+        )
     }
 
     fn illustration_prompt_snapshot(&self, cx: &App) -> std::io::Result<IllustrationSnapshot> {
         if self.workspace != Workspace::Illustration {
             return Err(std::io::Error::other("请回到插画工作区"));
         }
-        let model = self.model.read(cx).selected_value().copied()
+        let model = self
+            .model
+            .read(cx)
+            .selected_value()
+            .copied()
             .ok_or_else(|| std::io::Error::other("请选择生图模型"))?;
-        Ok(IllustrationSnapshot {model:model.into(),
-            positive:self.prompt.read(cx).value().to_string(),
-            negative:self.negative.read(cx).value().to_string()})
+        Ok(IllustrationSnapshot {
+            model: model.into(),
+            positive: self.prompt.read(cx).value().to_string(),
+            negative: self.negative.read(cx).value().to_string(),
+        })
     }
 
-    fn put_illustration_prompt(&mut self, next: &IllustrationSnapshot, window: &mut Window, cx: &mut Context<Self>) -> std::io::Result<()> {
-        self.storyboard.apply(crate::Command::Prompt { positive: next.positive.clone(), negative: next.negative.clone() },crate::Origin::Agent)?;
-        self.prompt.update(cx,|input,cx| input.set_value(next.positive.clone(),window,cx));
-        self.negative.update(cx,|input,cx| input.set_value(next.negative.clone(),window,cx));
+    fn put_illustration_prompt(
+        &mut self,
+        next: &IllustrationSnapshot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> std::io::Result<()> {
+        self.storyboard.apply(
+            crate::Command::Prompt { positive: next.positive.clone(), negative: next.negative.clone() },
+            crate::Origin::Agent,
+        )?;
+        self.prompt.update(cx, |input, cx| input.set_value(next.positive.clone(), window, cx));
+        self.negative.update(cx, |input, cx| input.set_value(next.negative.clone(), window, cx));
         self.inspector = 0;
         cx.notify();
         Ok(())
     }
 
-    fn ask_scene_agent(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn ask_scene_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.scene_agent.clone();
-        if state.read(cx).has_activity() { return; }
+        if !self.agent_dock_open || state.read(cx).working || state.read(cx).settings || state.read(cx).history {
+            return;
+        }
+        let agent = state.read(cx);
+        if agent.endpoint.read(cx).value().trim().is_empty()
+            || agent.key.read(cx).value().trim().is_empty()
+            || agent.model.read(cx).value().trim().is_empty()
+        {
+            state.update(cx, |view, cx| {
+                view.settings = true;
+                view.history = false;
+                view.notice = None;
+                cx.notify();
+            });
+            return;
+        }
         let input = (|| -> std::io::Result<_> {
             let snapshot = if self.workspace == Workspace::Illustration {
                 TaskTarget::Illustration(self.illustration_prompt_snapshot(cx)?)
-            } else if self.workspace == Workspace::Comic && self.can_leave_story_panel(cx) {
+            } else if self.workspace == Workspace::Comic && self.storyboard.current.is_some() {
+                if !self.can_leave_story_panel(cx) {
+                    return Err(std::io::Error::other("请先保存或还原分镜草稿"));
+                }
                 TaskTarget::Comic(self.active_story_scene()?)
             } else {
-                return Err(std::io::Error::other("请选中自建分镜并先保存备注，或切到插画"));
+                if self.workspace == Workspace::Comic {
+                    TaskTarget::Sample {
+                        panel: self.selected + 1,
+                        dialogue: self
+                            .storyboard
+                            .text
+                            .dialogues
+                            .inspect(self.selected)
+                            .map_err(std::io::Error::other)?
+                            .clone(),
+                    }
+                } else {
+                    TaskTarget::Chat(self.workspace.label().into())
+                }
             };
             let agent = state.read(cx);
-            Ok((snapshot, agent.endpoint.read(cx).value().to_string(),
+            Ok((
+                snapshot,
+                agent.endpoint.read(cx).value().to_string(),
                 agent.key.read(cx).value().to_string(),
-                agent.model.read(cx).value().to_string(), agent.task.read(cx).value().to_string()))
+                agent.model.read(cx).value().to_string(),
+                agent.task.read(cx).value().to_string(),
+            ))
         })();
         let (snapshot, endpoint, key, model, task) = match input {
             Ok(input) => input,
             Err(error) => {
-                state.update(cx, |view,cx| { view.notice = Some(error.to_string().into()); cx.notify(); });
+                state.update(cx, |view, cx| {
+                    view.notice = Some(error.to_string().into());
+                    cx.notify();
+                });
                 return;
-            },
+            }
         };
+        if task.trim().is_empty() || task.chars().count() > 4000 {
+            state.update(cx, |view, cx| {
+                view.notice = Some("请输入 1–4000 字的消息".into());
+                cx.notify();
+            });
+            return;
+        }
         let target_label = match &snapshot {
+            TaskTarget::Sample { panel, .. } => format!("示例第 {panel} 格"),
+            TaskTarget::Chat(label) => format!("{label} · 自由对话"),
             TaskTarget::Comic(scene) => {
                 if let Err(error) = huige_agent::creation_task::check_scene_target(&task, scene.scene_number()) {
-                    state.update(cx, |view,cx| { view.notice = Some(error.to_string().into()); cx.notify(); });
+                    state.update(cx, |view, cx| {
+                        view.notice = Some(error.to_string().into());
+                        cx.notify();
+                    });
                     return;
                 }
                 format!("第 {:02} 幕", scene.scene_number())
             }
             TaskTarget::Illustration(_) => "插画提示词".to_owned(),
         };
+        if state.read(cx).pending.is_some()
+            && state.read(cx).scope.as_ref().is_none_or(|s| s.2 != target_label || s.0 != endpoint || s.1 != model)
+        {
+            state.update(cx, |v, cx| {
+                v.notice = Some("请先处理原目标的提案，或返回原目标继续讨论".into());
+                cx.notify();
+            });
+            return;
+        }
         let cancel = Arc::new(AtomicBool::new(false));
         let token = cancel.clone();
         let delivery_token = cancel.clone();
-        let task_summary=task.chars().take(160).collect::<String>();
-        state.update(cx, |view,cx| {
-            view.remember(format!("你：{task_summary}"));
+        let scope = (endpoint.clone(), model.clone(), target_label.clone());
+        let task = task.trim().to_owned();
+        let question = task.clone();
+        let history = state.update(cx, |view, cx| {
+            if view.scope.as_ref() != Some(&scope) {
+                view.conversation = Conversation::default();
+                if !view.messages.is_empty() {
+                    view.remember(format!("已切换到{target_label}，从这里开始新对话"));
+                }
+                view.scope = Some(scope);
+            }
+            view.conversation.selected_panel = self.storyboard.current.map(|(_, p)| p + 1);
+            view.message(Speaker::User, task.clone());
+            view.task.update(cx, |input, cx| input.set_value("", window, cx));
             view.cancel = Some(cancel);
             view.working = true;
             view.running_target = Some(target_label);
-            view.pending = None;
-            view.notice = Some("正在执行任务，等待模型调用工具…".into());
+            view.notice = None;
             cx.notify();
+            view.conversation.clone()
         });
         let sent_endpoint = endpoint.clone();
         let sent_model = model.clone();
-        let (send_step,receive_step)=mpsc::channel();
-        let executor=cx.background_executor().clone();
+        let (send_step, receive_step) = mpsc::channel();
+        let executor = cx.background_executor().clone();
         let job = cx.background_spawn(async move {
-            run_with_progress(snapshot,&endpoint,&key,&model,&task,
-                || token.load(Ordering::Relaxed), move |step| {let _=send_step.send(step);})
+            chat(
+                snapshot,
+                &endpoint,
+                &key,
+                &model,
+                &task,
+                &history,
+                || token.load(Ordering::Relaxed),
+                move |step| {
+                    let _ = send_step.send(step);
+                },
+            )
         });
         cx.spawn(async move |studio, cx| {
             loop {
                 match receive_step.try_recv() {
-                    Ok(step) => {let _=studio.update(cx,|_,cx|state.update(cx,|view,cx|{
-                        view.remember(step);
-                        cx.notify();
-                    }));}
+                    Ok(step) => {
+                        let _ = studio.update(cx, |_, cx| {
+                            state.update(cx, |view, cx| {
+                                view.remember(step);
+                                cx.notify();
+                            })
+                        });
+                    }
                     Err(mpsc::TryRecvError::Empty) => executor.timer(Duration::from_millis(130)).await,
-                    Err(mpsc::TryRecvError::Disconnected)=>break,
+                    Err(mpsc::TryRecvError::Disconnected) => break,
                 }
             }
             let result = job.await;
-            let _ = studio.update(cx, |_,cx| state.update(cx, |view,cx| {
-                view.working = false;
-                view.running_target = None;
-                view.cancel = None;
-                if delivery_token.load(Ordering::Relaxed) {
-                    view.pending = None;
-                    view.notice = Some("任务已停止，未应用改动".into());
+            let _ = studio.update(cx, |_, cx| {
+                state.update(cx, |view, cx| {
+                    view.working = false;
+                    view.running_target = None;
+                    view.cancel = None;
+                    if delivery_token.load(Ordering::Relaxed) {
+                        view.notice = Some("任务已停止，未应用改动".into());
+                        cx.notify();
+                        return;
+                    }
+                    if view.endpoint.read(cx).value().as_ref() != sent_endpoint.as_str()
+                        || view.model.read(cx).value().as_ref() != sent_model.as_str()
+                    {
+                        view.notice = Some("API 地址或模型已更改，未保留旧回复".into());
+                        cx.notify();
+                        return;
+                    }
+                    match result {
+                        Ok(plan) => {
+                            let answer = match &plan.draft {
+                                TaskDraft::Dialogue { panel, text, .. } => {
+                                    format!("第 {panel} 格对白提案，等你确认。{text}")
+                                }
+                                TaskDraft::Reply(text) => text.clone(),
+                                TaskDraft::Comic(plan) => format!(
+                                    "拟新增 {} 格，等你确认。{}",
+                                    plan.additions().len(),
+                                    plan.additions().join(" / ")
+                                ),
+                                TaskDraft::Note { panel, text, .. } => {
+                                    format!("拟修改第 {panel} 格备注，等你确认。{text}")
+                                }
+                                TaskDraft::Illustration { positive, negative, .. } => format!(
+                                    "提示词提案，等你确认。正向 {positive}，负向 {}",
+                                    negative.as_deref().unwrap_or("保持原样")
+                                ),
+                            };
+                            view.conversation.push(question, answer.clone());
+                            if matches!(plan.draft, TaskDraft::Reply(_)) {
+                                view.message(Speaker::Assistant, answer);
+                            } else {
+                                view.message(
+                                    Speaker::Assistant,
+                                    "提案准备好了。你可以确认应用，也可以继续告诉我怎么调整。".into(),
+                                );
+                                view.pending = Some(plan);
+                            }
+                            view.notice = None;
+                        }
+                        Err(error) => {
+                            view.remember("发送失败，上一条消息可在历史中查看。".into());
+                            view.notice = Some(error.to_string().into());
+                        }
+                    }
                     cx.notify();
-                    return;
-                }
-                if view.endpoint.read(cx).value().as_ref() != sent_endpoint.as_str() ||
-                    view.model.read(cx).value().as_ref() != sent_model.as_str() {
-                    view.notice = Some("API 地址或模型已更改，未保留旧回复".into());
-                    cx.notify();
-                    return;
-                }
-                match result {
-                    Ok(plan) => { view.pending = Some(plan); view.notice = None; },
-                    Err(error) => {
-                        view.remember(error.to_string());
-                        view.notice = Some(error.to_string().into());
-                    },
-                }
-                cx.notify();
-            }));
-        }).detach();
+                })
+            });
+        })
+        .detach();
     }
 
     fn apply_pending_scene_plan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.scene_agent.clone();
-        let Some(result) = state.read(cx).pending.clone() else { return; };
+        let Some(result) = state.read(cx).pending.clone() else {
+            return;
+        };
+        if state.read(cx).working {
+            return;
+        }
         match result.draft {
-            TaskDraft::Comic(plan) => {
-                let result = self.commit_story_scene_plan(&plan,window,cx);
-                state.update(cx, |view,cx| {
+            TaskDraft::Reply(_) => return,
+            TaskDraft::Dialogue { panel, before, text } => {
+                let result = self.change_dialogue(panel, &before, text, window, cx);
+                state.update(cx, |v, cx| {
                     match result {
-                        Ok(receipt) => {
-                            view.pending = None;
-                            view.receipt = Some(receipt);
-                            let status=format!("已写回 {} 个分镜画布",plan.additions().len());
-                            view.remember(status.clone());
-                            view.notice = Some(status.into());
-                        },
-                        Err(error) => { view.notice = Some(error.to_string().into()); },
+                        Ok(after) => {
+                            v.dialogue_receipt = Some((panel, after, before.text));
+                            v.pending = None;
+                            v.outcome("已修改示例对白");
+                            v.notice = None;
+                        }
+                        Err(e) => v.notice = Some(e.to_string().into()),
                     }
                     cx.notify();
                 });
             }
-            TaskDraft::Illustration {before,positive,negative} => {
+            TaskDraft::Note { before, panel, text } => {
+                let previous = before.notes()[panel - 1].clone();
+                let result = self.change_note(&before, panel, text, window, cx);
+                state.update(cx, |view, cx| {
+                    match result {
+                        Ok(after) => {
+                            view.note_receipt = Some((after, panel, previous));
+                            view.pending = None;
+                            view.outcome(&format!("已修改第 {panel} 格备注"));
+                            view.notice = None;
+                        }
+                        Err(e) => view.notice = Some(e.to_string().into()),
+                    }
+                    cx.notify();
+                });
+            }
+            TaskDraft::Comic(plan) => {
+                let result = self.commit_story_scene_plan(&plan, window, cx);
+                state.update(cx, |view, cx| {
+                    match result {
+                        Ok(receipt) => {
+                            view.pending = None;
+                            view.receipt = Some(receipt);
+                            let status = format!("已写回 {} 个分镜画布", plan.additions().len());
+                            view.outcome(&status);
+                            view.notice = Some(status.into());
+                        }
+                        Err(error) => {
+                            view.notice = Some(error.to_string().into());
+                        }
+                    }
+                    cx.notify();
+                });
+            }
+            TaskDraft::Illustration { before, positive, negative } => {
                 let result = self.illustration_prompt_snapshot(cx).and_then(|current| {
-                    if current != before { return Err(std::io::Error::other("生图模型或提示词已修改，请重新生成提案")); }
-                    let next = IllustrationSnapshot {model:before.model.clone(),positive,
-                        negative:negative.unwrap_or_else(|| before.negative.clone())};
-                    self.put_illustration_prompt(&next,window,cx)?;
+                    if current != before {
+                        return Err(std::io::Error::other("生图模型或提示词已修改，请重新生成提案"));
+                    }
+                    let next = IllustrationSnapshot {
+                        model: before.model.clone(),
+                        positive,
+                        negative: negative.unwrap_or_else(|| before.negative.clone()),
+                    };
+                    self.put_illustration_prompt(&next, window, cx)?;
                     Ok(next)
                 });
-                state.update(cx, |view,cx| {
+                state.update(cx, |view, cx| {
                     match result {
                         Ok(next) => {
                             view.pending = None;
-                            view.prompt_receipt = Some((before,next));
-                            view.remember("提示词已应用，未出图".into());
+                            view.prompt_receipt = Some((before, next));
+                            view.outcome("提示词已应用，未出图");
                             view.notice = Some("提示词已应用，未出图".into());
-                        },
-                        Err(error) => { view.notice = Some(error.to_string().into()); },
+                        }
+                        Err(error) => {
+                            view.notice = Some(error.to_string().into());
+                        }
                     }
                     cx.notify();
                 });
@@ -241,105 +818,274 @@ impl Studio {
         }
     }
 
+    fn change_dialogue(
+        &mut self,
+        panel: usize,
+        before: &huige_core::skills::Dialogue,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> std::io::Result<huige_core::skills::Dialogue> {
+        if self.workspace != Workspace::Comic
+            || self.storyboard.current.is_some()
+            || self.selected + 1 != panel
+            || self.storyboard.text.dialogues.inspect(self.selected).ok() != Some(before)
+            || self.inputs[self.selected].read(cx).value().as_ref() != before.text
+        {
+            return Err(std::io::Error::other("当前分镜或对白已改变，未覆盖"));
+        }
+        self.storyboard.apply(crate::Command::Dialogue { panel, text: text.clone() }, crate::Origin::Agent)?;
+        self.inputs[self.selected].update(cx, |input, cx| input.set_value(text, window, cx));
+        self.last_agent_edit[self.selected] = None;
+        Ok(self.storyboard.text.dialogues.inspect(self.selected).unwrap().clone())
+    }
+
+    fn undo_dialogue(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let state = self.scene_agent.clone();
+        let Some((panel, after, previous)) = state.read(cx).dialogue_receipt.clone() else { return };
+        let result = self.change_dialogue(panel, &after, previous, window, cx);
+        state.update(cx, |v, cx| {
+            match result {
+                Ok(_) => {
+                    v.dialogue_receipt = None;
+                    v.outcome("已撤销示例对白修改");
+                    v.notice = None;
+                }
+                Err(e) => v.notice = Some(e.to_string().into()),
+            }
+            cx.notify();
+        });
+    }
+
+    fn change_note(
+        &mut self,
+        before: &huige_core::scene_plan::SceneSnapshot,
+        panel: usize,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> std::io::Result<huige_core::scene_plan::SceneSnapshot> {
+        if self.workspace != Workspace::Comic
+            || !self.can_leave_story_panel(cx)
+            || self.active_story_scene()? != *before
+        {
+            return Err(std::io::Error::other("请检查当前幕与草稿，分镜有变化时需重新生成提案"));
+        }
+        self.storyboard
+            .apply(crate::Command::Note { scene: before.scene_number(), panel, text }, crate::Origin::Agent)?;
+        self.storyboard.reload_note(window, cx);
+        self.active_story_scene()
+    }
+
+    fn undo_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let state = self.scene_agent.clone();
+        let Some((after, panel, previous)) = state.read(cx).note_receipt.clone() else { return };
+        let result = self.change_note(&after, panel, previous, window, cx);
+        state.update(cx, |view, cx| {
+            match result {
+                Ok(_) => {
+                    view.note_receipt = None;
+                    view.outcome("已撤销备注修改");
+                    view.notice = None;
+                }
+                Err(e) => view.notice = Some(e.to_string().into()),
+            }
+            cx.notify();
+        });
+    }
+
     fn undo_prompt_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.scene_agent.clone();
-        let Some((before,after)) = state.read(cx).prompt_receipt.clone() else { return; };
+        let Some((before, after)) = state.read(cx).prompt_receipt.clone() else {
+            return;
+        };
         let ok = self.illustration_prompt_snapshot(cx).is_ok_and(|now| now == after);
-        let ok = ok && self.put_illustration_prompt(&before,window,cx).is_ok();
-        state.update(cx,|view,cx| {
-            view.notice = Some(if ok {
-                view.prompt_receipt = None;
-                "已复原提示词"
-            } else { "提示词或模型已改变，未覆盖新内容" }.into());
+        let ok = ok && self.put_illustration_prompt(&before, window, cx).is_ok();
+        state.update(cx, |view, cx| {
+            view.notice = Some(
+                if ok {
+                    view.prompt_receipt = None;
+                    view.outcome("已复原提示词");
+                    "已复原提示词"
+                } else {
+                    "提示词或模型已改变，未覆盖新内容"
+                }
+                .into(),
+            );
             cx.notify();
         });
     }
 
     fn undo_applied_scene_plan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.scene_agent.clone();
-        let Some(receipt) = state.read(cx).receipt.clone() else { return; };
-        let result = self.revert_story_scene_plan(&receipt,window,cx);
-        state.update(cx, |view,cx| {
+        let Some(receipt) = state.read(cx).receipt.clone() else {
+            return;
+        };
+        let result = self.revert_story_scene_plan(&receipt, window, cx);
+        state.update(cx, |view, cx| {
             match result {
-                Ok(()) => { view.receipt = None; view.notice = Some("已撤销最近一次 Agent 新增".into()); },
-                Err(error) => { view.notice = Some(error.to_string().into()); },
+                Ok(()) => {
+                    view.receipt = None;
+                    view.outcome("已撤销分镜新增");
+                    view.notice = Some("已撤销最近一次 Agent 新增".into());
+                }
+                Err(error) => {
+                    view.notice = Some(error.to_string().into());
+                }
             }
             cx.notify();
         });
     }
 }
 
-fn panel(state: &Entity<SceneAgent>, studio: &WeakEntity<Studio>, scene: Option<usize>, illustration: bool, cx: &App) -> Div {
+fn panel(
+    state: &Entity<SceneAgent>,
+    studio: &WeakEntity<Studio>,
+    scene: Option<usize>,
+    illustration: bool,
+    selected: Option<usize>,
+    cx: &App,
+) -> Div {
     let view = state.read(cx);
-    let ask = studio.clone();
     let apply = studio.clone();
     let undo = studio.clone();
     let discard = state.clone();
-    let stop = state.clone();
     let undo_prompt = studio.clone();
-    let settings = div().flex().flex_col().gap_2()
-        .child(Input::new(&view.endpoint).w_full())
-        .child(div().flex().gap_2()
-            .child(div().flex_1().min_w_0().child(Input::new(&view.key).w_full()))
-            .child(div().flex_1().min_w_0().child(Input::new(&view.model).w_full())));
-    div().flex().flex_col().gap_3()
-        .child(div().text_sm().child(view.running_target.clone().map(|target| format!("执行中 · {target}")).unwrap_or_else(|| {
-            if illustration { "目标 · 插画提示词".into() }
-            else { scene.map_or_else(|| "选择自建分镜或打开插画，即可发起任务".to_owned(),|s| format!("目标 · 第 {:02} 幕",s+1)) }
-        })))
-        .child(settings)
-        .child(div().text_xs().text_color(rgb(theme::MUTED)).child("启动后最多四轮请求；只在工具读取时发送当前幕或当前插画提示词，不上传图片。可能消耗 API 额度。"))
-        .when(view.journal_error,|body|body.child(div().text_xs().child("本地任务记录暂不可写；当前任务仍可继续。")))
-        .when(!view.timeline.is_empty(),|body|body.child(div().id("creation-task-timeline").max_h(px(160.)).overflow_y_scroll()
-            .child(div().flex().flex_col().gap_1().children(view.timeline.iter().rev().map(|line|
-                div().p_1().text_sm().child(line.clone()))))))
-        .child(Input::new(&view.task).w_full())
-        .when(!view.has_activity() && (scene.is_some() || illustration), |box_| box_.child(
-            Button::new("scene-agent-ask").small().primary().label("用 API 执行任务")
-                .on_click(move |_,_,cx| { let _ = ask.update(cx, |this,cx| this.ask_scene_agent(cx)); })))
-        .children(view.notice.iter().map(|notice| div().text_sm().text_color(rgb(theme::MUTED)).child(notice.clone())))
-        .when(view.working, |box_| box_.child(Button::new("creation-agent-stop").small().outline().label("停止后续调用")
-            .on_click(move |_,_,cx| stop.update(cx,|view,cx| {
-                if let Some(c) = &view.cancel { c.store(true,Ordering::Relaxed); }
-                view.notice = Some("已停止后续调用，等待正在发送的请求返回".into());
-                cx.notify();
-            }))))
-        .when_some(view.pending.as_ref(), |box_,result| {
+    let undo_note = studio.clone();
+    let undo_dialogue = studio.clone();
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .text_sm()
+        .when(selected.is_some() && view.dialogue_receipt.is_some(), |body| {
+            body.child(Button::new("undo-dialogue").small().outline().label("撤销对白修改").on_click(
+                move |_, window, cx| {
+                    let _ = undo_dialogue.update(cx, |this, cx| this.undo_dialogue(window, cx));
+                },
+            ))
+        })
+        .when(!illustration && view.note_receipt.is_some(), |body| {
+            body.child(Button::new("undo-note").small().outline().label("撤销备注修改").on_click(
+                move |_, window, cx| {
+                    let _ = undo_note.update(cx, |this, cx| this.undo_note(window, cx));
+                },
+            ))
+        })
+        .when_some(view.pending.as_ref(), |box_, result| {
             let target_message = match &result.draft {
-                TaskDraft::Comic(plan) if scene.map(|s| s + 1) != Some(plan.source().scene_number()) =>
-                    Some(format!("返回第 {:02} 幕即可继续确认，无需重新请求", plan.source().scene_number())),
-                TaskDraft::Illustration{..} if !illustration => Some("返回插画即可继续确认".into()),
+                TaskDraft::Dialogue { panel, .. } if Some(*panel) != selected => {
+                    Some(format!("请返回示例第 {panel} 格确认"))
+                }
+                TaskDraft::Note { before, .. } if scene.map(|s| s + 1) != Some(before.scene_number()) => {
+                    Some(format!("请返回第 {} 幕确认", before.scene_number()))
+                }
+                TaskDraft::Comic(plan) if scene.map(|s| s + 1) != Some(plan.source().scene_number()) => {
+                    Some(format!("返回第 {:02} 幕即可继续确认，无需重新请求", plan.source().scene_number()))
+                }
+                TaskDraft::Illustration { .. } if !illustration => Some("返回插画即可继续确认".into()),
                 _ => None,
             };
             let can_apply = target_message.is_none();
             let preview = match &result.draft {
+                TaskDraft::Reply(_) => div(),
+                TaskDraft::Dialogue { panel, before, text } => div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(format!("第 {panel} 格 · 对白"))
+                    .child(div().text_color(rgb(theme::MUTED)).child(format!("原句 · {}", before.text)))
+                    .child(div().bg(rgb(theme::TOOLBAR)).p_2().rounded_md().child(text.clone())),
+                TaskDraft::Note { before, panel, text } => div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(format!("第 {} 幕 · 分镜 {panel}", before.scene_number()))
+                    .child(
+                        div()
+                            .text_color(rgb(theme::MUTED))
+                            .child(format!("原备注 · {}", before.notes()[panel - 1])),
+                    )
+                    .child(format!("新备注 · {text}")),
                 TaskDraft::Comic(plan) => {
                     let from = plan.source().existing_count();
-                    div().flex().flex_col().gap_2()
-                        .child(format!("第 {:02} 幕 · 保留 {} 格，新增 {} 格",plan.source().scene_number(),from,plan.additions().len()))
-                        .children(plan.additions().iter().enumerate().map(|(i,note)| div().p_2().rounded_md().bg(rgb(theme::TOOLBAR))
-                            .child(format!("＋ 分镜 {:02} · {note}",from+i+1))
-                            .when_some(plan.drawings().get(i),|card,canvas|
-                                card.child(crate::storyboard_ui::render_panel_canvas(canvas,144.,111.,None)))))
-                },
-                TaskDraft::Illustration{before,positive,negative} => div().flex().flex_col().gap_2()
-                    .child(format!("{} · 正向提示词",before.model)).child(positive.clone())
-                    .child(format!("负向：{}",negative.as_deref().unwrap_or("保持原样"))),
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(format!(
+                            "第 {:02} 幕 · 保留 {} 格，新增 {} 格",
+                            plan.source().scene_number(),
+                            from,
+                            plan.additions().len()
+                        ))
+                        .children(plan.additions().iter().enumerate().map(|(i, note)| {
+                            div()
+                                .p_2()
+                                .rounded_md()
+                                .bg(rgb(theme::TOOLBAR))
+                                .child(format!("＋ 分镜 {:02} · {note}", from + i + 1))
+                                .when_some(plan.drawings().get(i), |card, canvas| {
+                                    card.child(crate::storyboard_ui::render_panel_canvas(canvas, 144., 111., None))
+                                })
+                        }))
+                }
+                TaskDraft::Illustration { before, positive, negative } => div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(format!("{} · 正向提示词", before.model))
+                    .child(positive.clone())
+                    .child(format!("负向：{}", negative.as_deref().unwrap_or("保持原样"))),
             };
-            box_.child(div().flex().flex_col().gap_2()
-                .child(div().text_xs().text_color(rgb(theme::MUTED)).child(result.steps.join(" → ")))
-                .child(div().id("scene-agent-preview").max_h(px(180.)).overflow_y_scroll().child(preview))
-                .children(target_message.into_iter().map(|label| div().text_sm().child(label)))
-                .child(div().flex().gap_2()
-                    .when(can_apply, |row| row.child(Button::new("scene-agent-apply").small().primary().label("确认应用")
-                        .on_click(move |_,window,cx| { let _ = apply.update(cx, |this,cx| this.apply_pending_scene_plan(window,cx)); })))
-                    .child(Button::new("scene-agent-discard").small().ghost().label("丢弃提案")
-                        .on_click(move |_,_,cx| discard.update(cx,|view,cx| { view.pending = None; cx.notify(); })))))
+            box_.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().text_xs().text_color(rgb(theme::MUTED)).child(result.steps.join(" → ")))
+                    .child(div().id("scene-agent-preview").max_h(px(180.)).overflow_y_scroll().child(preview))
+                    .children(target_message.into_iter().map(|label| div().text_sm().child(label)))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .when(can_apply, |row| {
+                                row.child(
+                                    Button::new("scene-agent-apply").small().primary().label("确认应用").on_click(
+                                        move |_, window, cx| {
+                                            let _ = apply
+                                                .update(cx, |this, cx| this.apply_pending_scene_plan(window, cx));
+                                        },
+                                    ),
+                                )
+                            })
+                            .child(Button::new("scene-agent-discard").small().ghost().label("丢弃提案").on_click(
+                                move |_, _, cx| {
+                                    discard.update(cx, |view, cx| {
+                                        view.pending = None;
+                                        view.outcome("已丢弃提案");
+                                        cx.notify();
+                                    })
+                                },
+                            )),
+                    ),
+            )
         })
-        .when(illustration && view.prompt_receipt.is_some(), |box_| box_.child(
-            Button::new("prompt-agent-undo").small().outline().label("撤销提示词应用")
-                .on_click(move |_,window,cx| { let _ = undo_prompt.update(cx,|this,cx| this.undo_prompt_agent(window,cx)); })))
-        .when(!illustration && view.receipt.is_some(), |box_| box_.child(
-            Button::new("scene-agent-undo").small().outline().label("撤销最近一次 Agent 新增")
-                .on_click(move |_,window,cx| { let _ = undo.update(cx,|this,cx| this.undo_applied_scene_plan(window,cx)); })))
+        .when(illustration && view.prompt_receipt.is_some(), |box_| {
+            box_.child(Button::new("prompt-agent-undo").small().outline().label("撤销提示词应用").on_click(
+                move |_, window, cx| {
+                    let _ = undo_prompt.update(cx, |this, cx| this.undo_prompt_agent(window, cx));
+                },
+            ))
+        })
+        .when(!illustration && view.receipt.is_some(), |box_| {
+            box_.child(
+                Button::new("scene-agent-undo").small().outline().label("撤销最近一次 Agent 新增").on_click(
+                    move |_, window, cx| {
+                        let _ = undo.update(cx, |this, cx| this.undo_applied_scene_plan(window, cx));
+                    },
+                ),
+            )
+        })
 }

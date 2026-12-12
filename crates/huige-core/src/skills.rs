@@ -3,6 +3,12 @@ use crate::novelai_prompt::normalize_novelai_prompt;
 
 pub const MAX_RENDERED_DIALOGUE: usize = 20;
 
+pub fn validate_dialogue(text:&str) -> Result<(), &'static str> {
+    if text.trim().is_empty() || text.chars().count()>MAX_RENDERED_DIALOGUE || text.chars().any(char::is_control) {
+        Err("只接受 1 到 20 字的单行对白。")
+    } else { Ok(()) }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Dialogue {
     pub text: String,
@@ -66,10 +72,7 @@ impl DialogueBook {
                     return Err("对白有新修改，请重新读取后再应用。".into());
                 }
                 let text = text.trim();
-                if text.is_empty() || text.chars().count() > MAX_RENDERED_DIALOGUE ||
-                    text.chars().any(char::is_control) {
-                    return Err("只接受 1 到 20 字的单行对白。".into());
-                }
+                validate_dialogue(text)?;
                 if previous.text == text {
                     return Err("对白没有变化。".into());
                 }

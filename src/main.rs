@@ -162,8 +162,14 @@ impl Studio {
             .auto_grow(3, 7).placeholder("可插入模板，再填写标签或描述…"));
         Self::subscribe_studio(window, cx);
         let scene_agent = cx.new(|cx| scene_agent_ui::SceneAgent::new(window,cx));
+        let composer = scene_agent.read(cx).task.clone();
+        subs.push(cx.subscribe_in(&composer, window, |this, _, event, window, cx| {
+            if matches!(event, InputEvent::PressEnter {secondary:true}) {
+                this.ask_scene_agent(window,cx);
+            }
+        }));
         subs.push(cx.observe(&scene_agent, |_, _, cx| cx.notify()));
-        Self { inspector: 0, project_open: true, storyboard, scene_agent, agent_dock_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, sync_notice: None, last_selection: None, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, renderer, inputs, _subs: subs, selected, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        Self { inspector: 0, project_open: true, storyboard, scene_agent, agent_dock_open: true, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, sync_notice: None, last_selection: None, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, renderer, inputs, _subs: subs, selected, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, export_notice: None }
     }
 
@@ -227,12 +233,15 @@ impl Render for Studio {
         let viewport = window.viewport_size();
         let vw: f32 = viewport.width.into();
         let vh: f32 = viewport.height.into();
+        let agent_width = if self.agent_dock_open {
+            self.scene_agent.read(cx).width().min((vw - 300.).max(270.)).min(vw)
+        } else { 0. };
+        let vw = (vw - agent_width).max(0.);
         let project_visible = self.project_open && self.workspace == workspace::Workspace::Comic;
         let left_width = if project_visible { (vw * 0.19).clamp(140., 230.) } else { 0. };
-        let right_width = (vw * 0.26).clamp(210., 320.);
+        let right_width = if self.agent_dock_open && vw < 870. { 0. } else { (vw * 0.26).clamp(210., 320.) };
         let available_w = (vw - left_width - right_width - 48.).max(80.);
-        let agent_height = if self.agent_dock_open { (vh * 0.38).min(310.) } else { 0. };
-        let available_h = (vh - agent_height - if self.queue_open { 300. } else { 220. }).max(80.);
+        let available_h = (vh - if self.queue_open { 300. } else { 220. }).max(80.);
         let fit = (available_w / 768.).min(available_h / 1024.);
         let scale = self.zoom * fit;
         let mut sheet = div().relative().flex_shrink_0().w(px(768. * scale)).h(px(1024. * scale))
@@ -339,6 +348,8 @@ impl Render for Studio {
                 .child(div().flex().flex_wrap().items_center().gap_1().children(tabs))
                 .child(toolbar))
             .children(self.sync_notice.iter().map(|msg| div().px_2().text_sm().child(msg.clone())))
+            .child(div().flex().flex_1().min_h_0().w_full().overflow_hidden()
+            .child(div().flex().flex_col().flex_1().min_w_0().h_full()
             .when(self.workspace == workspace::Workspace::Assets, |root| {
                 root.child(div().flex_1().min_h_0().w_full().child(self.gallery_panel(vw, cx)))
             })
@@ -369,7 +380,7 @@ impl Render for Studio {
                                     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
                             }))))
                         .when(self.queue_open, |panel| panel.child(div().id("queue-scroll").h(px(80.)).overflow_y_scroll().text_sm().text_color(rgb(theme::MUTED)).child("暂无生成任务"))))))
-                .child(div().id("inspector-scroll").flex_shrink_0().w(px(right_width)).h_full().overflow_y_scroll().p_3().flex().flex_col().gap_4().bg(rgb(theme::SURFACE))
+                .when(right_width > 0., |body| body.child(div().id("inspector-scroll").flex_shrink_0().w(px(right_width)).h_full().overflow_y_scroll().p_3().flex().flex_col().gap_4().bg(rgb(theme::SURFACE))
                     .border_l_1().border_color(rgb(theme::BORDER))
                     .child(div().flex().gap_1().children(inspector_tabs))
                     .when(self.inspector == 0, |panel| panel.child(generation))
@@ -379,8 +390,8 @@ impl Render for Studio {
                     .child(div().pt_3().child(format!("第 {} 格 · 对白",self.selected+1)))
                     .child(Input::new(&self.inputs[self.selected]))
                     .child(div().text_sm().text_color(rgb(theme::MUTED)).child("滚轮缩放 · 按住左键拖动画布"))
-                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("对白预览与导出最多 20 字"))).when(self.inspector == 1 && !comic && !illustration, |panel| panel.child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无可编辑对象"))))))
-            .when(self.agent_dock_open, |root| root.child(self.render_agent_dock(agent_scene, illustration, agent_height, cx)))
+                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("对白预览与导出最多 20 字"))).when(self.inspector == 1 && !comic && !illustration, |panel| panel.child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无可编辑对象"))))))))
+            .when(self.agent_dock_open, |root| root.child(self.render_agent_dock(agent_scene, illustration, agent_width, cx))))
             .children(dialog_layer)
     }
 }

@@ -36,9 +36,9 @@ impl TextProvider for ChatCompletions<'_> {
 
 impl ToolProvider for ChatCompletions<'_> {
     fn turn(&self, model: &str, messages: &[Value], tools: &[Value]) -> io::Result<Value> {
-        request_message(self.url.clone(),self.key,json!({
-            "model":model,"stream":false,"messages":messages,"tools":tools
-        }))
+        let mut body = json!({"model":model,"stream":false,"messages":messages});
+        if !tools.is_empty() { body["tools"] = json!(tools); }
+        request_message(self.url.clone(),self.key,body)
     }
 }
 
