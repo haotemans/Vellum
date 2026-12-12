@@ -81,6 +81,7 @@ struct Studio {
     project_open: bool,
     storyboard: storyboard_ui::StoryboardUi,
     scene_agent: Entity<scene_agent_ui::SceneAgent>,
+    agent_dock_open: bool,
     model: Entity<SelectState<Vec<&'static str>>>,
     generation_settings: generation_settings::GenerationSettings,
     gallery: gallery_panel::GalleryPanel,
@@ -151,7 +152,8 @@ impl Studio {
         let dialogues = huige_core::skills::DialogueBook::new(page::SAMPLE);
         let storyboard = storyboard_ui::StoryboardUi::new(window, cx);
         let scene_agent = cx.new(|cx| scene_agent_ui::SceneAgent::new(window,cx));
-        Self { inspector: 0, project_open: true, storyboard, scene_agent, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, dialogues, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        subs.push(cx.observe(&scene_agent, |_, _, cx| cx.notify()));
+        Self { inspector: 0, project_open: true, storyboard, scene_agent, agent_dock_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, dialogues, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, export_notice: None }
     }
 
@@ -219,7 +221,8 @@ impl Render for Studio {
         let left_width = if project_visible { (vw * 0.19).clamp(140., 230.) } else { 0. };
         let right_width = (vw * 0.26).clamp(210., 320.);
         let available_w = (vw - left_width - right_width - 48.).max(80.);
-        let available_h = (vh - if self.queue_open { 300. } else { 220. }).max(80.);
+        let agent_height = if self.agent_dock_open { (vh * 0.38).min(310.) } else { 0. };
+        let available_h = (vh - agent_height - if self.queue_open { 300. } else { 220. }).max(80.);
         let fit = (available_w / 768.).min(available_h / 1024.);
         let scale = self.zoom * fit;
         let mut sheet = div().relative().flex_shrink_0().w(px(768. * scale)).h(px(1024. * scale))
@@ -317,8 +320,10 @@ impl Render for Studio {
             .child(Button::new("open-agent-chat")
                 .small().w(px(34.)).h(px(34.))
                 .icon(Icon::empty().path("icons/agent-chat.svg"))
-                .custom(tab_style).tooltip("Agent").tab_stop(true)
-                .on_click(cx.listener(|this, _, window, cx| this.open_agent_dialog(window, cx))));
+                .custom(if self.agent_dock_open || self.scene_agent.read(cx).has_activity() { active_tab_style } else { tab_style })
+                .tooltip(self.scene_agent.read(cx).toolbar_hint()).tab_stop(true)
+                .on_click(cx.listener(|this, _, _, cx| { this.agent_dock_open = !this.agent_dock_open; cx.notify(); })));
+        let agent_scene = if comic { story_panel.map(|(scene, _)| scene) } else { None };
         div().size_full().flex().flex_col().bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT))
             .child(div().min_h(px(48.)).flex_shrink_0().px_2().flex_wrap().flex().items_center().justify_between().border_b_1().border_color(rgb(theme::BORDER))
                 .child(div().flex().flex_wrap().items_center().gap_1().children(tabs))
@@ -364,6 +369,7 @@ impl Render for Studio {
                     .child(Input::new(&self.inputs[self.selected]))
                     .child(div().text_sm().text_color(rgb(theme::MUTED)).child("滚轮缩放 · 按住左键拖动画布"))
                     .child(div().text_sm().text_color(rgb(theme::MUTED)).child("对白预览与导出最多 20 字"))).when(self.inspector == 1 && !comic && !illustration, |panel| panel.child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无可编辑对象"))))))
+            .when(self.agent_dock_open, |root| root.child(self.render_agent_dock(agent_scene, illustration, agent_height, cx)))
             .children(dialog_layer)
     }
 }

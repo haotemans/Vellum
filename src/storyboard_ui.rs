@@ -69,8 +69,12 @@ impl Studio {
         if self.workspace != crate::workspace::Workspace::Comic || !self.can_leave_story_panel(cx) {
             return Err(std::io::Error::other("请回到目标幕并保存或还原备注"));
         }
-        if self.active_story_scene()? != *plan.source() {
-            return Err(std::io::Error::other("选中的幕已切换或内容已改，请重新生成提案"));
+        let current = self.active_story_scene()?;
+        if current.scene_number() != plan.source().scene_number() {
+            return Err(std::io::Error::other(format!("请返回第 {:02} 幕继续确认，无需重新请求", plan.source().scene_number())));
+        }
+        if current != *plan.source() {
+            return Err(std::io::Error::other("目标幕内容已改，请重新生成提案"));
         }
         let mut next = self.storyboard.board.clone();
         let receipt = next.apply_scene_plan(plan)?;

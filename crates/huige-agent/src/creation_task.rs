@@ -44,6 +44,7 @@ fn requested_total(task:&str)->Option<usize>{
             let clean=tail.trim_start();
             if let Some((n,_))=clean.split_once('格') {
                 let n=n.trim();
+                if n == "两" { return Some(2); }
                 if let Ok(k)=n.parse::<usize>(){ if (1..=100).contains(&k){return Some(k);} }
                 if let Some(k)=["一","二","三","四","五","六","七","八","九","十","十一","十二"]
                     .iter().position(|v|*v==n) {return Some(k+1);}
@@ -51,6 +52,31 @@ fn requested_total(task:&str)->Option<usize>{
         }
     }
     None
+}
+
+/// Only interpret a leading scene directive; later mentions can be references.
+pub fn check_scene_target(task: &str, selected_scene: usize) -> io::Result<()> {
+    let task = task.trim_start();
+    let directive = ["请把", "请将", "把", "将"].into_iter()
+        .find_map(|prefix| task.strip_prefix(prefix)).unwrap_or(task).trim_start();
+    let Some((ordinal, _)) = directive.strip_prefix('第').and_then(|s| s.split_once('幕')) else { return Ok(()); };
+    let ordinal = ordinal.trim();
+    let named = ordinal.parse::<usize>().ok().or_else(|| {
+        fn digit(s: &str) -> Option<usize> {
+            ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"].iter().position(|d| *d == s)
+        }
+        if let Some((tens, ones)) = ordinal.split_once('十') {
+            let tens = if tens.is_empty() { 1 } else { digit(tens)? };
+            let ones = if ones.is_empty() { 0 } else { digit(ones)? };
+            Some(tens * 10 + ones)
+        } else { digit(ordinal) }
+    });
+    if let Some(named) = named {
+        if named != selected_scene {
+            return Err(io::Error::other(format!("任务指定第 {named:02} 幕，当前是第 {selected_scene:02} 幕。请先切到目标幕再发送。")));
+        }
+    }
+    Ok(())
 }
 
 const MAX_TURNS: usize = 4;
@@ -90,6 +116,7 @@ fn run_inner(target:TaskTarget,provider:&dyn ToolProvider,model:&str,task:&str,
     if task.is_empty() || task.chars().count() > 4_000 {
         return Err(invalid("请填写创作任务（最多 4000 字）"));
     }
+    if let TaskTarget::Comic(scene) = &target { check_scene_target(task, scene.scene_number())?; }
     let target_total=match &target {TaskTarget::Comic(_)=>requested_total(task),_=>None};
     let (read, submit, scope, context, rules, submit_tool, read_trace) = match &target {
         TaskTarget::Comic(s) => (
@@ -271,6 +298,27 @@ mod tests {
         let result=run_task(TaskTarget::Comic(board.scene_snapshot(0).unwrap()),&mock,"model","做成四格",||false);
         assert!(result.is_err());
         assert_eq!(board.scenes()[0].panels.len(),1);
+    }
+    #[test]
+    fn explicit_scene_mismatch_never_calls_the_provider() {
+        let mut board = Storyboard::default();
+        board.add_scene().unwrap();
+        board.add_scene().unwrap();
+        board.set_note(0, 0, "别的幕私有备注".into()).unwrap();
+        board.set_note(1, 0, "仅在选中对象内".into()).unwrap();
+        let mock = Service { turns: Cell::new(0), comic: true, illegal: false };
+        let task = "请把第二幕做成两格";
+        let error = run_task(TaskTarget::Comic(board.scene_snapshot(0).unwrap()), &mock, "model", task, || false)
+            .err().expect("must reject target mismatch");
+        assert!(error.to_string().contains("第 02 幕"));
+        assert_eq!(mock.turns.get(), 0);
+        let result = run_task(TaskTarget::Comic(board.scene_snapshot(1).unwrap()), &mock, "model", task, || false).unwrap();
+        let TaskDraft::Comic(plan) = result.draft else { panic!("missing plan") };
+        assert_eq!(plan.source().scene_number(), 2);
+        assert_eq!(mock.turns.get(), 3);
+        assert!(check_scene_target("把第 03 幕做成四格", 2).is_err());
+        assert!(check_scene_target("将第十二幕补一格", 12).is_ok());
+        assert!(check_scene_target("补这一幕，参考第三幕的气氛", 2).is_ok());
     }
     #[test]
     fn blocks_unknown_tools_and_cancellation() {
