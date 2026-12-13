@@ -32,7 +32,6 @@ pub(crate) struct SceneAgent {
     credential_revision: u64,
     model: Entity<InputState>,
     pub(crate) task: Entity<InputState>,
-    settings: bool,
     history: bool,
     scroll: gpui::ScrollHandle,
     messages: Vec<(Speaker, String)>,
@@ -88,7 +87,6 @@ impl SceneAgent {
             model: cx.new(|cx| InputState::new(window, cx).placeholder("API 的对话模型 ID")),
             task: cx
                 .new(|cx| InputState::new(window, cx).auto_grow(2, 4).placeholder("说说你的想法，或继续追问…")),
-            settings: false,
             history: false,
             scroll: gpui::ScrollHandle::new(),
             messages: Vec::new(),
@@ -111,6 +109,14 @@ impl SceneAgent {
             journal_path,
             journal_error,
         }
+    }
+
+    pub(crate) fn connection_inputs(&self) -> [&Entity<InputState>; 3] {
+        [&self.endpoint, &self.key, &self.model]
+    }
+
+    pub(crate) fn connection_editable(&self) -> bool {
+        !self.working
     }
 
     pub(crate) fn has_activity(&self) -> bool {
@@ -181,7 +187,7 @@ impl Studio {
         };
         // Match the inspector width. Keep the target visible even when the message list scrolls.
         let inset = px(if width < 320. { 10. } else { 14. });
-        let title = if view.settings { "对话模型" } else if view.history { "历史对话" } else { "创作助手" };
+        let title = if view.history { "历史对话" } else { "创作助手" };
         let header = div()
             .flex()
             .flex_wrap()
@@ -209,7 +215,6 @@ impl Studio {
                                     v.notice = None;
                                     v.session_id = None;
                                     v.transcript = Default::default();
-                                    v.settings = false;
                                     v.history = false;
                                     v.task.update(cx, |i, cx| i.set_value("", window, cx));
                                     cx.notify();
@@ -223,7 +228,6 @@ impl Studio {
                             .label(if view.history { "返回" } else { "历史" })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.scene_agent.update(cx, |v, cx| {
-                                    v.settings = false;
                                     v.history = !v.history;
                                     v.expanded = None;
                                     if v.history {
@@ -234,20 +238,6 @@ impl Studio {
                                             }
                                         }
                                     }
-                                    cx.notify();
-                                })
-                            })),
-                    )
-                    .child(
-                        Button::new("connection")
-                            .small()
-                            .ghost()
-                            .label(if view.settings { "返回" } else { "设置" })
-                            .disabled(view.working)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.scene_agent.update(cx, |v, cx| {
-                                    v.history = false;
-                                    v.settings = !v.settings;
                                     cx.notify();
                                 })
                             })),
@@ -276,57 +266,13 @@ impl Studio {
                     .border_b_1()
                     .border_color(rgb(theme::BORDER))
                     .child(header)
-                    .when(!view.settings && !view.history, |d| {
+                    .when(!view.history, |d| {
                         d.child(div().text_xs().text_color(rgb(theme::MUTED)).child(label))
                     }),
             )
             .when(view.journal_error, |body| {
                 body.child(div().px(inset).py_1().text_xs().child("本地历史记录不可用"))
             });
-        if view.settings {
-            let field = |label: &'static str, input: &Entity<InputState>| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(div().text_xs().text_color(rgb(theme::MUTED)).child(label))
-                    .child(Input::new(input).w_full())
-            };
-            return root.child(
-                div().id("agent-settings").flex_1().min_h_0().overflow_y_scroll().p(inset).child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_3()
-                        .child(field("服务地址 · HTTPS / Chat Completions", &view.endpoint))
-                        .child(
-                            field("API Key", &view.key).child(
-                                div().text_xs().text_color(rgb(theme::MUTED))
-                                    .child("密钥仅存于内存，更换地址时清空。"),
-                            ),
-                        )
-                        .child(field("模型 ID", &view.model))
-                        .child(
-                            div()
-                                .rounded(px(6.))
-                                .bg(rgb(theme::TOOLBAR))
-                                .p_2()
-                                .text_xs()
-                                .text_color(rgb(theme::MUTED))
-                                .child("每次发送最多请求 4 次，可能计费。附带同一上下文最近 8 轮对话。工具可读取当前幕文字、选中示例对白或插画提示词，不上传图片。"),
-                        )
-                        .child(Button::new("done").small().primary().label("返回对话").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.scene_agent.update(cx, |v, cx| {
-                                    v.settings = false;
-                                    v.notice = None;
-                                    cx.notify();
-                                })
-                            }),
-                        )),
-                ),
-            );
-        }
         if view.history {
             return root.child(
                 div().id("chat-history").flex_1().min_h_0().overflow_y_scroll().p(inset).child(
@@ -566,7 +512,7 @@ impl Studio {
 
     pub(crate) fn ask_scene_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.scene_agent.clone();
-        if !self.agent_dock_open || state.read(cx).working || state.read(cx).settings || state.read(cx).history {
+        if !self.agent_dock_open || self.settings_open || state.read(cx).working || state.read(cx).history {
             return;
         }
         let agent = state.read(cx);
@@ -574,12 +520,8 @@ impl Studio {
             || agent.key.read(cx).value().trim().is_empty()
             || agent.model.read(cx).value().trim().is_empty()
         {
-            state.update(cx, |view, cx| {
-                view.settings = true;
-                view.history = false;
-                view.notice = None;
-                cx.notify();
-            });
+            self.settings_open = true;
+            cx.notify();
             return;
         }
         let input = (|| -> std::io::Result<_> {

@@ -16,6 +16,7 @@ mod studio_sync;
 use huige_core::sync::{Command,Origin,Store,Snapshot};
 mod storyboard_ui;
 mod scene_agent_ui;
+mod settings_ui;
 
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Application, AssetSource, Bounds, Context, Entity, MouseButton, Point, Pixels, RenderImage, SharedString, Subscription, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb, size};
@@ -43,6 +44,7 @@ impl WorkspaceAssets {
         ("icons/chevron-left.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#),
         ("icons/chevron-right.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#),
         ("icons/chevron-down.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#),
+        ("icons/app-settings.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h5m4 0h7M4 12h10m4 0h2M4 18h2m4 0h10"/><circle cx="11" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></g></svg>"#),
         ("icons/agent-chat.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11.5a7 7 0 0 1-7 7H7l-4 2 1.3-4.5A7 7 0 0 1 10 4.5h3a7 7 0 0 1 7 7Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 11.5h.01m3.5 0h.01m3.5 0h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>"#),
         ("icons/panel-left.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></g></svg>"#),
         ("icons/workspace-illustration.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.4"/><path d="m3 17 5-4 3 2 4-5 6 6"/></g></svg>"#),
@@ -84,6 +86,7 @@ struct Studio {
     storyboard: storyboard_ui::StoryboardUi,
     scene_agent: Entity<scene_agent_ui::SceneAgent>,
     agent_dock_open: bool,
+    settings_open: bool,
     model: Entity<SelectState<Vec<&'static str>>>,
     generation_settings: generation_settings::GenerationSettings,
     gallery: gallery_panel::GalleryPanel,
@@ -170,7 +173,7 @@ impl Studio {
             }
         }));
         subs.push(cx.observe(&scene_agent, |_, _, cx| cx.notify()));
-        Self { inspector: 0, project_open: true, storyboard, scene_agent, agent_dock_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, sync_notice: None, last_selection: None, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, sample_thumbnails, renderer, inputs, _subs: subs, selected, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        Self { inspector: 0, project_open: true, storyboard, scene_agent, agent_dock_open: false, settings_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, sync_notice: None, last_selection: None, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, sample_thumbnails, renderer, inputs, _subs: subs, selected, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, export_notice: None }
     }
 
@@ -233,6 +236,9 @@ impl Render for Studio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let viewport = window.viewport_size();
         let vw: f32 = viewport.width.into();
+        if self.settings_open {
+            return self.render_settings(vw, cx).into_any_element();
+        }
         let vh: f32 = viewport.height.into();
         let layout = self.workspace.layout(vw, self.project_open, self.agent_dock_open);
         let available_w = (layout.center_width - 48.).max(80.);
@@ -336,7 +342,8 @@ impl Render for Studio {
                 .icon(Icon::empty().path("icons/agent-chat.svg"))
                 .custom(if self.agent_dock_open || self.scene_agent.read(cx).has_activity() { active_tab_style } else { tab_style })
                 .tooltip(self.scene_agent.read(cx).toolbar_hint()).tab_stop(true)
-                .on_click(cx.listener(|this, _, _, cx| { this.agent_dock_open = !this.agent_dock_open; cx.notify(); })));
+                .on_click(cx.listener(|this, _, _, cx| { this.agent_dock_open = !this.agent_dock_open; cx.notify(); })))
+            .child(self.settings_button(cx));
         let agent_scene = if comic { story_panel.map(|(scene, _)| scene) } else { None };
         let right_panel = match layout.panel {
             workspace::RightPanel::Inspector => Some(
@@ -399,6 +406,7 @@ impl Render for Studio {
             )))
             .children(right_panel))
             .children(dialog_layer)
+            .into_any_element()
     }
 }
 
