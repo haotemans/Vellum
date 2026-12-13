@@ -101,6 +101,7 @@ struct Studio {
     sync_notice: Option<SharedString>,
     last_agent_edit: [Option<huige_core::skills::DialogueEdit>; 4],
     art: Arc<RenderImage>,
+    sample_thumbnails: Vec<Arc<RenderImage>>,
     renderer: Arc<page::Renderer>,
     inputs: [Entity<InputState>;4],
     _subs: Vec<Subscription>,
@@ -114,7 +115,7 @@ struct Studio {
 }
 
 impl Studio {
-    fn new(window: &mut Window, cx: &mut Context<Self>, renderer: Arc<page::Renderer>, art: Arc<RenderImage>, store: Store, state: Snapshot) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>, renderer: Arc<page::Renderer>, art: Arc<RenderImage>, sample_thumbnails: Vec<Arc<RenderImage>>, store: Store, state: Snapshot) -> Self {
         let storyboard = storyboard_ui::StoryboardUi::new(store, state, window, cx);
         let selected = storyboard.text.selected.filter(|s|s.scene.is_none() && (1..=4).contains(&s.panel)).map_or(0, |s|s.panel-1);
         let inputs = std::array::from_fn(|i| {
@@ -169,7 +170,7 @@ impl Studio {
             }
         }));
         subs.push(cx.observe(&scene_agent, |_, _, cx| cx.notify()));
-        Self { inspector: 0, project_open: true, storyboard, scene_agent, agent_dock_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, sync_notice: None, last_selection: None, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, renderer, inputs, _subs: subs, selected, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        Self { inspector: 0, project_open: true, storyboard, scene_agent, agent_dock_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, sync_notice: None, last_selection: None, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, sample_thumbnails, renderer, inputs, _subs: subs, selected, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, export_notice: None }
     }
 
@@ -235,7 +236,7 @@ impl Render for Studio {
         let vh: f32 = viewport.height.into();
         let layout = self.workspace.layout(vw, self.project_open, self.agent_dock_open);
         let available_w = (layout.center_width - 48.).max(80.);
-        let available_h = (vh - if self.queue_open { 300. } else { 220. }).max(80.);
+        let available_h = page::comic_height(vh, vw, self.queue_open);
         let fit = (available_w / 768.).min(available_h / 1024.);
         let scale = self.zoom * fit;
         let mut sheet = div().relative().flex_shrink_0().w(px(768. * scale)).h(px(1024. * scale))
@@ -423,7 +424,11 @@ fn main() -> Result<()> {
     let store = Store::local()?;
     let state = store.snapshot()?;
     let renderer = Arc::new(page::Renderer::new());
-    let art = as_gpui_image(renderer.render(page::RAW_PAGE)?)?;
+    let page_art = renderer.render(page::RAW_PAGE)?;
+    let sample_thumbnails = (0..4)
+        .map(|panel| page::sample_thumbnail(&page_art, panel).context("分镜预览生成失败").and_then(as_gpui_image))
+        .collect::<Result<Vec<_>>>()?;
+    let art = as_gpui_image(page_art)?;
     Application::new().with_assets(WorkspaceAssets).run(move |cx: &mut App| {
         gpui_component::init(cx);
         let bounds = Bounds::centered(None, size(px(1100.), px(700.)), cx);
@@ -431,7 +436,7 @@ fn main() -> Result<()> {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             ..WindowOptions::default()
         }, |window, cx| {
-            let view = cx.new(|cx| Studio::new(window, cx, renderer, art, store, state));
+            let view = cx.new(|cx| Studio::new(window, cx, renderer, art, sample_thumbnails, store, state));
             cx.new(|cx| Root::new(view, window, cx))
         }).expect("无法打开绘格窗口");
         cx.activate(true);
