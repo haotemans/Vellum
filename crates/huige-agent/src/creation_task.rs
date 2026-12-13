@@ -207,6 +207,50 @@ impl Conversation {
     }
 }
 
+/// Only completed turns from the same connection and creative target may be sent.
+#[derive(PartialEq, Eq)]
+pub struct ConversationScope {
+    endpoint: String,
+    model: String,
+    credential_revision: u64,
+    target: HistoryTarget,
+}
+
+#[derive(PartialEq, Eq)]
+enum HistoryTarget {
+    Sample(usize),
+    Chat(String),
+    Comic(usize),
+    Illustration(String),
+}
+
+impl ConversationScope {
+    // The credential revision is an in-memory counter, never a key or key hash.
+    pub fn new(endpoint: &str, model: &str, credential_revision: u64, target: &TaskTarget) -> Self {
+        let target = match target {
+            TaskTarget::Sample { panel, .. } => HistoryTarget::Sample(*panel),
+            TaskTarget::Chat(label) => HistoryTarget::Chat(label.clone()),
+            TaskTarget::Comic(scene) => HistoryTarget::Comic(scene.scene_number()),
+            TaskTarget::Illustration(snapshot) => HistoryTarget::Illustration(snapshot.model.clone()),
+        };
+        Self {
+            endpoint: endpoint.to_owned(),
+            model: model.to_owned(),
+            credential_revision,
+            target,
+        }
+    }
+
+    pub fn bind(self, scope: &mut Option<Self>, history: &mut Conversation) -> bool {
+        if scope.as_ref() == Some(&self) {
+            return false;
+        }
+        *history = Conversation::default();
+        *scope = Some(self);
+        true
+    }
+}
+
 pub fn chat(
     target: TaskTarget,
     base: &str,
@@ -638,6 +682,56 @@ mod tests {
         assert_eq!(history.turns.len(), 8);
         history.push("超长".into(), "x".repeat(49000));
         assert!(history.turns.is_empty());
+    }
+
+    #[test]
+    fn different_illustration_model_does_not_forward_old_weighted_proposal() {
+        let initial = TaskTarget::Illustration(IllustrationSnapshot {
+            model: "NovelAI".into(),
+            positive: "hatsune miku".into(),
+            negative: String::new(),
+        });
+        let mut scope = None;
+        let mut history = Conversation::default();
+        let bind = |target| ConversationScope::new("https://example.invalid/v1", "text", 1, target);
+        assert!(bind(&initial).bind(&mut scope, &mut history));
+        let weighted = "0.83::old draft, never approved::";
+        history.push("以前的要求".into(), weighted.into());
+        assert!(!bind(&initial).bind(&mut scope, &mut history));
+        assert_eq!(history.turns.len(), 1);
+
+        let facts = "masterpiece, @mika pikazo and @.sin, Hatsune Miku with an umbrella waiting for the last bus";
+        let target = TaskTarget::Illustration(IllustrationSnapshot {
+            model: "Anima".into(),
+            positive: facts.into(),
+            negative: String::new(),
+        });
+        assert!(bind(&target).bind(&mut scope, &mut history));
+        let provider = DialogueMock::new(vec![
+            call("read", "read_illustration_prompt", json!({})),
+            json!({"content":"可以保留原构图。"}),
+        ]);
+        run_dialogue(target, &provider, "text", "看看当前提示词", &history, || false, |_| {}).unwrap();
+        let requests = provider.requests.borrow();
+        assert_eq!(requests.len(), 2);
+        assert!(!json!(requests.as_slice()).to_string().contains(weighted));
+        assert!(json!(requests[1]).to_string().contains(facts));
+    }
+
+    #[test]
+    fn changed_credential_does_not_forward_old_turns_at_same_address_and_model() {
+        let target = TaskTarget::Chat("资产中心".into());
+        let mut scope = None;
+        let mut history = Conversation::default();
+        let bind = |revision| ConversationScope::new("https://example.invalid/v1", "text", revision, &target);
+        bind(1).bind(&mut scope, &mut history);
+        history.push("只发给上一账户的素材".into(), "旧答复".into());
+        assert!(bind(2).bind(&mut scope, &mut history));
+        let provider = DialogueMock::new(vec![json!({"content":"新会话。"})]);
+        run_dialogue(target, &provider, "text", "从头开始", &history, || false, |_| {}).unwrap();
+        let requests = provider.requests.borrow();
+        assert_eq!(requests[0].len(), 2);
+        assert_eq!(requests[0][1]["content"], "从头开始");
     }
 
     #[test]

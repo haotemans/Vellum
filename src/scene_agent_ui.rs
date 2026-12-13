@@ -5,7 +5,7 @@ use gpui_component::{
     button::{Button, ButtonVariants},
     input::{Input, InputEvent, InputState},
 };
-use huige_agent::creation_task::{Conversation, IllustrationSnapshot, TaskDraft, TaskResult, TaskTarget, chat};
+use huige_agent::creation_task::{Conversation, ConversationScope, IllustrationSnapshot, TaskDraft, TaskResult, TaskTarget, chat};
 use huige_core::{creation_journal, scene_plan::ScenePlanReceipt, storage::LocalStore};
 use std::{
     path::PathBuf,
@@ -28,6 +28,8 @@ pub(crate) struct SceneAgent {
     endpoint: Entity<InputState>,
     key: Entity<InputState>,
     _endpoint_change: Subscription,
+    _key_change: Subscription,
+    credential_revision: u64,
     model: Entity<InputState>,
     pub(crate) task: Entity<InputState>,
     settings: bool,
@@ -36,7 +38,7 @@ pub(crate) struct SceneAgent {
     scroll: gpui::ScrollHandle,
     messages: Vec<(Speaker, String)>,
     conversation: Conversation,
-    scope: Option<(String, String, String)>,
+    scope: Option<ConversationScope>,
     dialogue_receipt: Option<(usize, huige_core::skills::Dialogue, String)>,
     note_receipt: Option<(huige_core::scene_plan::SceneSnapshot, usize, String)>,
     working: bool,
@@ -67,6 +69,14 @@ impl SceneAgent {
                 cx.notify();
             }
         });
+        let key_change = cx.subscribe_in(&key, window, |state, _, event, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                state.credential_revision = state.credential_revision.wrapping_add(1);
+                state.conversation = Conversation::default();
+                state.scope = None;
+                cx.notify();
+            }
+        });
         let journal_path = LocalStore::default_root().map(|p| p.join("agent/creation-session.sqlite"));
         let history = journal_path.as_deref().map(creation_journal::load).transpose();
         let journal_error = history.is_err();
@@ -74,6 +84,8 @@ impl SceneAgent {
             endpoint,
             key,
             _endpoint_change: endpoint_change,
+            _key_change: key_change,
+            credential_revision: 0,
             model: cx.new(|cx| InputState::new(window, cx).placeholder("API 的对话模型 ID")),
             task: cx
                 .new(|cx| InputState::new(window, cx).auto_grow(2, 4).placeholder("说说你的想法，或继续追问…")),
@@ -598,11 +610,11 @@ impl Studio {
                 }
                 format!("第 {:02} 幕", scene.scene_number())
             }
-            TaskTarget::Illustration(_) => "插画提示词".to_owned(),
+            TaskTarget::Illustration(image) => format!("插画提示词 · {}", image.model),
         };
-        if state.read(cx).pending.is_some()
-            && state.read(cx).scope.as_ref().is_none_or(|s| s.2 != target_label || s.0 != endpoint || s.1 != model)
-        {
+        let credential_revision = state.read(cx).credential_revision;
+        let scope = ConversationScope::new(&endpoint, &model, credential_revision, &snapshot);
+        if state.read(cx).pending.is_some() && state.read(cx).scope.as_ref() != Some(&scope) {
             state.update(cx, |v, cx| {
                 v.notice = Some("请先处理原目标的提案，或返回原目标继续讨论".into());
                 cx.notify();
@@ -612,16 +624,12 @@ impl Studio {
         let cancel = Arc::new(AtomicBool::new(false));
         let token = cancel.clone();
         let delivery_token = cancel.clone();
-        let scope = (endpoint.clone(), model.clone(), target_label.clone());
         let task = task.trim().to_owned();
         let question = task.clone();
         let history = state.update(cx, |view, cx| {
-            if view.scope.as_ref() != Some(&scope) {
-                view.conversation = Conversation::default();
-                if !view.messages.is_empty() {
-                    view.remember(format!("已切换到{target_label}，从这里开始新对话"));
-                }
-                view.scope = Some(scope);
+            let changed = scope.bind(&mut view.scope, &mut view.conversation);
+            if changed && !view.messages.is_empty() {
+                view.remember(format!("从这里开始新的模型上下文：{target_label}"));
             }
             view.conversation.selected_panel = self.storyboard.current.map(|(_, p)| p + 1);
             view.message(Speaker::User, task.clone());
@@ -679,8 +687,9 @@ impl Studio {
                     }
                     if view.endpoint.read(cx).value().as_ref() != sent_endpoint.as_str()
                         || view.model.read(cx).value().as_ref() != sent_model.as_str()
+                        || view.credential_revision != credential_revision
                     {
-                        view.notice = Some("API 地址或模型已更改，未保留旧回复".into());
+                        view.notice = Some("API 连接或对话模型已更改，未保留旧回复".into());
                         cx.notify();
                         return;
                     }
