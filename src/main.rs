@@ -169,7 +169,7 @@ impl Studio {
             }
         }));
         subs.push(cx.observe(&scene_agent, |_, _, cx| cx.notify()));
-        Self { inspector: 0, project_open: true, storyboard, scene_agent, agent_dock_open: true, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, sync_notice: None, last_selection: None, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, renderer, inputs, _subs: subs, selected, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        Self { inspector: 0, project_open: true, storyboard, scene_agent, agent_dock_open: false, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, sync_notice: None, last_selection: None, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, renderer, inputs, _subs: subs, selected, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, export_notice: None }
     }
 
@@ -233,14 +233,8 @@ impl Render for Studio {
         let viewport = window.viewport_size();
         let vw: f32 = viewport.width.into();
         let vh: f32 = viewport.height.into();
-        let agent_width = if self.agent_dock_open {
-            self.scene_agent.read(cx).width().min((vw - 300.).max(270.)).min(vw)
-        } else { 0. };
-        let vw = (vw - agent_width).max(0.);
-        let project_visible = self.project_open && self.workspace == workspace::Workspace::Comic;
-        let left_width = if project_visible { (vw * 0.19).clamp(140., 230.) } else { 0. };
-        let right_width = if self.agent_dock_open && vw < 870. { 0. } else { (vw * 0.26).clamp(210., 320.) };
-        let available_w = (vw - left_width - right_width - 48.).max(80.);
+        let layout = self.workspace.layout(vw, self.project_open, self.agent_dock_open);
+        let available_w = (layout.center_width - 48.).max(80.);
         let available_h = (vh - if self.queue_open { 300. } else { 220. }).max(80.);
         let fit = (available_w / 768.).min(available_h / 1024.);
         let scale = self.zoom * fit;
@@ -343,6 +337,27 @@ impl Render for Studio {
                 .tooltip(self.scene_agent.read(cx).toolbar_hint()).tab_stop(true)
                 .on_click(cx.listener(|this, _, _, cx| { this.agent_dock_open = !this.agent_dock_open; cx.notify(); })));
         let agent_scene = if comic { story_panel.map(|(scene, _)| scene) } else { None };
+        let right_panel = match layout.panel {
+            workspace::RightPanel::Inspector => Some(
+                div().id("inspector-scroll").flex_shrink_0().w(px(layout.right_width)).h_full().overflow_y_scroll().p_3().flex().flex_col().gap_4().bg(rgb(theme::SURFACE))
+                    .border_l_1().border_color(rgb(theme::BORDER))
+                    .child(div().flex().gap_1().children(inspector_tabs))
+                    .when(self.inspector == 0, |panel| panel.child(generation))
+                    .when(self.inspector == 1 && illustration, |panel| panel.child(self.illustration_properties()))
+                    .when(self.inspector == 1 && comic && story_panel.is_some(), |panel| panel.child(self.storyboard_properties(cx)))
+                    .when(self.inspector == 1 && comic && story_panel.is_none(), |panel| panel
+                    .child(div().pt_3().child(format!("第 {} 格 · 对白",self.selected+1)))
+                    .child(Input::new(&self.inputs[self.selected]))
+                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("滚轮缩放 · 按住左键拖动画布"))
+                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("对白预览与导出最多 20 字")))
+                    .when(self.inspector == 1 && !comic && !illustration, |panel| panel.child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无可编辑对象")))
+                    .into_any_element(),
+            ),
+            workspace::RightPanel::Agent => Some(
+                self.render_agent_dock(agent_scene, illustration, layout.right_width, cx).into_any_element(),
+            ),
+            workspace::RightPanel::None => None,
+        };
         div().size_full().flex().flex_col().bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT))
             .child(div().min_h(px(48.)).flex_shrink_0().px_2().flex_wrap().flex().items_center().justify_between().border_b_1().border_color(rgb(theme::BORDER))
                 .child(div().flex().flex_wrap().items_center().gap_1().children(tabs))
@@ -351,12 +366,12 @@ impl Render for Studio {
             .child(div().flex().flex_1().min_h_0().w_full().overflow_hidden()
             .child(div().flex().flex_col().flex_1().min_w_0().h_full()
             .when(self.workspace == workspace::Workspace::Assets, |root| {
-                root.child(div().flex_1().min_h_0().w_full().child(self.gallery_panel(vw, cx)))
+                root.child(div().flex_1().min_h_0().w_full().child(self.gallery_panel(layout.center_width, cx)))
             })
             .when(self.workspace != workspace::Workspace::Assets, |root| root
               .child(div().flex().flex_1().min_h(px(0.)).overflow_hidden().w_full()
-                .when(project_visible, |body| body.child(
-                    div().id("project-scroll").w(px(left_width)).flex_shrink_0().h_full().overflow_y_scroll().p_3().flex().flex_col().gap_2()
+                .when(layout.left_width > 0., |body| body.child(
+                    div().id("project-scroll").w(px(layout.left_width)).flex_shrink_0().h_full().overflow_y_scroll().p_3().flex().flex_col().gap_2()
                         .border_r_1().border_color(rgb(theme::BORDER))
                         .child(self.storyboard_rail(cx))
                 ))
@@ -380,18 +395,8 @@ impl Render for Studio {
                                     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
                             }))))
                         .when(self.queue_open, |panel| panel.child(div().id("queue-scroll").h(px(80.)).overflow_y_scroll().text_sm().text_color(rgb(theme::MUTED)).child("暂无生成任务"))))))
-                .when(right_width > 0., |body| body.child(div().id("inspector-scroll").flex_shrink_0().w(px(right_width)).h_full().overflow_y_scroll().p_3().flex().flex_col().gap_4().bg(rgb(theme::SURFACE))
-                    .border_l_1().border_color(rgb(theme::BORDER))
-                    .child(div().flex().gap_1().children(inspector_tabs))
-                    .when(self.inspector == 0, |panel| panel.child(generation))
-                    .when(self.inspector == 1 && illustration, |panel| panel.child(self.illustration_properties()))
-                    .when(self.inspector == 1 && comic && story_panel.is_some(), |panel| panel.child(self.storyboard_properties(cx)))
-                    .when(self.inspector == 1 && comic && story_panel.is_none(), |panel| panel
-                    .child(div().pt_3().child(format!("第 {} 格 · 对白",self.selected+1)))
-                    .child(Input::new(&self.inputs[self.selected]))
-                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("滚轮缩放 · 按住左键拖动画布"))
-                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("对白预览与导出最多 20 字"))).when(self.inspector == 1 && !comic && !illustration, |panel| panel.child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无可编辑对象"))))))))
-            .when(self.agent_dock_open, |root| root.child(self.render_agent_dock(agent_scene, illustration, agent_width, cx))))
+            )))
+            .children(right_panel))
             .children(dialog_layer)
     }
 }
