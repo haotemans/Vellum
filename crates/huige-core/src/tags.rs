@@ -1,3 +1,4 @@
+mod bundled;
 use rusqlite::{Connection, OpenFlags, Row, params};
 use serde::Serialize;
 use std::{
@@ -179,7 +180,7 @@ impl From<rusqlite::Error> for TagError {
 }
 
 pub struct TagCatalog {
-    db: Connection,
+    db: Option<Connection>,
 }
 
 impl TagCatalog {
@@ -195,6 +196,14 @@ impl TagCatalog {
             .join("databases/tags.sqlite"))
     }
 
+    /// Missing optional SQLite data is normal on a fresh installation.
+    pub fn with_bundled(path: &Path) -> Result<Self, TagError> {
+        match Self::open(path) {
+            Err(TagError::Missing(_)) => Ok(Self { db: None }),
+            result => result,
+        }
+    }
+
     pub fn open(path: &Path) -> Result<Self, TagError> {
         if !path.is_file() {
             return Err(TagError::Missing(path.to_owned()));
@@ -206,7 +215,7 @@ impl TagCatalog {
         if version != SCHEMA_VERSION {
             return Err(TagError::UnsupportedSchema(version));
         }
-        Ok(Self { db })
+        Ok(Self { db: Some(db) })
     }
 
     pub fn install(source: &Path, destination: &Path) -> Result<(), TagError> {
@@ -221,22 +230,20 @@ impl TagCatalog {
         staged.as_file().sync_all()?;
         drop(input);
         {
-            let catalog = Self::open(staged.path())?;
-            let result: String = catalog
+            let db = Self::open(staged.path())?
                 .db
-                .query_row("PRAGMA quick_check", [], |row| row.get(0))?;
+                .ok_or(TagError::InvalidDatabase)?;
+            let result: String = db.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
             if result != "ok" {
                 return Err(TagError::InvalidDatabase);
             }
-            catalog.db.prepare(
+            db.prepare(
                 "SELECT t.name, a.label, s.rowid FROM tags t, aliases a, tag_search s LIMIT 0",
             )?;
             let count: u32 =
-                catalog
-                    .db
-                    .query_row("SELECT count(DISTINCT category) FROM tags", [], |row| {
-                        row.get(0)
-                    })?;
+                db.query_row("SELECT count(DISTINCT category) FROM tags", [], |row| {
+                    row.get(0)
+                })?;
             if count != 3 {
                 return Err(TagError::InvalidDatabase);
             }
@@ -276,7 +283,13 @@ impl TagCatalog {
                         .collect(),
                 ))
             }
-            TagOperation::Related => Ok(TagResponse::Tags(self.related(&key, category, limit)?)),
+            TagOperation::Related => {
+                let mut tags = self.related(&key, category, limit)?;
+                for tag in &mut tags {
+                    bundled::localize(tag);
+                }
+                Ok(TagResponse::Tags(tags))
+            }
         }
     }
 
@@ -315,11 +328,12 @@ impl TagCatalog {
             ORDER BY c.rank, {exclusion} {ORDER}
             LIMIT ?3"
         );
-        if partial {
+        let tags = if partial {
             self.read_tags(&sql, params![key, category, limit, fts_query])
         } else {
             self.read_tags(&sql, params![key, category, limit])
-        }
+        }?;
+        Ok(bundled::merge(tags, key, category, partial, limit as usize))
     }
 
     fn related(&self, key: &str, category: Option<&str>, limit: u32) -> Result<Vec<Tag>, TagError> {
@@ -349,10 +363,12 @@ impl TagCatalog {
         sql: &str,
         parameters: impl rusqlite::Params,
     ) -> Result<Vec<Tag>, TagError> {
-        let mut list = self.db.prepare(sql)?;
-        let mut aliases = self
-            .db
-            .prepare_cached("SELECT label FROM aliases WHERE tag_id=?1 ORDER BY lookup_key")?;
+        let Some(db) = &self.db else {
+            return Ok(Vec::new());
+        };
+        let mut list = db.prepare(sql)?;
+        let mut aliases =
+            db.prepare_cached("SELECT label FROM aliases WHERE tag_id=?1 ORDER BY lookup_key")?;
         let mut rows = list.query(parameters)?;
         let mut results = Vec::new();
         while let Some(row) = rows.next()? {
@@ -433,6 +449,92 @@ mod tests {
             panic!("expected tags")
         };
         tags
+    }
+
+    #[test]
+    fn chinese_terms_distinguish_framing_gaze_and_camera_position() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing.sqlite");
+        let db = TagCatalog::with_bundled(&path).unwrap();
+        for (word, canonical, label) in [
+            ("荷兰角", "dutch_angle", "倾斜构图"),
+            ("牛仔镜头", "cowboy_shot", "大腿以上取景"),
+            ("仰拍", "from_below", "仰拍"),
+            ("向上看", "looking_up", "抬眼向上看"),
+            ("看向镜头", "looking_at_viewer", "看向镜头"),
+            ("面向镜头", "facing_viewer", "面向镜头"),
+            ("对视", "eye_contact", "角色对视"),
+            ("虚化背景", "blurry_background", "背景虚化"),
+            ("蓝色眼睛", "blue_eyes", "蓝瞳"),
+            ("金色头发", "blonde_hair", "金发"),
+        ] {
+            let tags = matches(
+                &db,
+                query(TagOperation::Resolve, word, Some(TagCategory::General)),
+            );
+            assert_eq!(tags[0].name, canonical, "{word}");
+            assert_eq!(tags[0].translation.as_deref(), Some(label));
+            assert_eq!(
+                tags[0].prompt(PromptFormat::NovelAi, None).unwrap(),
+                canonical.replace('_', " ")
+            );
+            assert_eq!(
+                tags[0].prompt(PromptFormat::Danbooru, None).unwrap(),
+                canonical
+            );
+        }
+        let lenses = matches(
+            &db,
+            query(TagOperation::Search, "镜头", Some(TagCategory::General)),
+        );
+        assert!(lenses.iter().any(|t| t.name == "fisheye"));
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn names_keep_category_and_original_handle() {
+        let db = TagCatalog { db: None };
+        let results = matches(
+            &db,
+            query(TagOperation::Search, "初音", Some(TagCategory::Character)),
+        );
+        assert_eq!(results[0].name, "hatsune_miku");
+        let artists = matches(
+            &db,
+            query(TagOperation::Resolve, "米山舞", Some(TagCategory::Artist)),
+        );
+        assert_eq!(artists[0].name, "yoneyama_mai");
+        let artist = matches(
+            &db,
+            query(TagOperation::Resolve, "wlop", Some(TagCategory::Artist)),
+        );
+        assert_eq!(artist[0].translation, None);
+        assert!(
+            matches(
+                &db,
+                query(TagOperation::Resolve, "初音未来", Some(TagCategory::Artist))
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn bundled_labels_merge_with_installed_metadata_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("installed.sqlite");
+        fixture(&path);
+        Connection::open(&path).unwrap().execute_batch("
+            INSERT INTO tags VALUES (5,'general','from_below','from below','from below',123,NULL,NULL,NULL,NULL,NULL);
+            INSERT INTO aliases VALUES (5,'独有别名','独有别名');
+        ").unwrap();
+        let db = TagCatalog::with_bundled(&path).unwrap();
+        for term in ["from_below", "独有别名"] {
+            let tags = matches(&db, query(TagOperation::Resolve, term, None));
+            assert_eq!(tags.len(), 1);
+            assert_eq!(tags[0].post_count, Some(123));
+            assert_eq!(tags[0].translation.as_deref(), Some("仰拍"));
+            assert!(tags[0].aliases.iter().any(|s| s == "独有别名"));
+        }
     }
 
     #[test]

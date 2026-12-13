@@ -1,7 +1,8 @@
 //! Local storyboard outline. Sample-page artwork/dialogue are separate from user drafts.
 use serde::{Deserialize, Serialize};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use std::{fs, io, path::Path};
+use rusqlite::{Connection, OptionalExtension, params};
+use crate::panel_canvas::PanelCanvas;
+use std::{collections::BTreeMap, io, path::Path};
 
 const MAX_SCENES: usize = 100;
 pub(crate) const MAX_PANELS: usize = 100;
@@ -16,6 +17,8 @@ pub struct Storyboard {
 #[serde(deny_unknown_fields)]
 pub struct Scene {
     pub panels: Vec<String>,
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
+    canvases: BTreeMap<usize,PanelCanvas>,
 }
 
 impl Storyboard {
@@ -24,7 +27,7 @@ impl Storyboard {
     pub fn add_scene(&mut self) -> io::Result<(usize, usize)> {
         if self.scenes.len() >= MAX_SCENES { return Err(invalid("已达到幕数上限")); }
         let index = self.scenes.len();
-        self.scenes.push(Scene { panels: vec![String::new()] });
+        self.scenes.push(Scene { panels: vec![String::new()], canvases:BTreeMap::new() });
         Ok((index, 0))
     }
 
@@ -43,19 +46,32 @@ impl Storyboard {
         Ok(())
     }
 
+    pub fn panel_canvas(&self,s:usize,p:usize) -> io::Result<PanelCanvas> {
+        let scene=self.scenes.get(s).filter(|scene|p<scene.panels.len()).ok_or_else(||invalid("找不到这个分镜"))?;
+        Ok(scene.canvases.get(&p).cloned().unwrap_or_default())
+    }
+    pub fn set_panel_canvas(&mut self,s:usize,p:usize,canvas:PanelCanvas) -> io::Result<()> {
+        canvas.validate()?;
+        let scene=self.scenes.get_mut(s).filter(|scene|p<scene.panels.len()).ok_or_else(||invalid("找不到这个分镜"))?;
+        scene.canvases.insert(p,canvas);
+        Ok(())
+    }
+
     pub fn scene_snapshot(&self, index: usize) -> io::Result<crate::scene_plan::SceneSnapshot> {
         let scene = self.scenes.get(index).ok_or_else(|| invalid("找不到这一幕"))?;
-        Ok(crate::scene_plan::SceneSnapshot { index, notes: scene.panels.clone() })
+        Ok(crate::scene_plan::SceneSnapshot { index, notes: scene.panels.clone(), canvases:scene.canvases.clone() })
     }
 
     pub fn apply_scene_plan(&mut self, plan: &crate::scene_plan::ScenePlan)
         -> io::Result<crate::scene_plan::ScenePlanReceipt>
     {
         let scene = self.scenes.get_mut(plan.source.index).ok_or_else(|| invalid("找不到提案对应的幕"))?;
-        if scene.panels != plan.source.notes || scene.panels.len() + plan.additions.len() > MAX_PANELS {
+        if scene.panels != plan.source.notes || scene.canvases != plan.source.canvases || scene.panels.len() + plan.additions.len() > MAX_PANELS {
             return Err(invalid("这一幕已修改，请重新生成提案"));
         }
+        let start=scene.panels.len();
         scene.panels.extend(plan.additions.iter().cloned());
+        scene.canvases.extend(plan.drawings.iter().cloned().enumerate().map(|(i,c)|(start+i,c)));
         Ok(crate::scene_plan::ScenePlanReceipt(plan.clone()))
     }
 
@@ -63,12 +79,15 @@ impl Storyboard {
         let plan = receipt.plan();
         let scene = self.scenes.get_mut(plan.source.index).ok_or_else(|| invalid("找不到要撤销的幕"))?;
         let length = plan.source.notes.len();
-        if scene.panels.len() != length + plan.additions.len() ||
+        let mut expected_canvases=plan.source.canvases.clone();
+        expected_canvases.extend(plan.drawings.iter().cloned().enumerate().map(|(i,c)|(length+i,c)));
+        if scene.canvases!=expected_canvases || scene.panels.len() != length + plan.additions.len() ||
             scene.panels.get(..length) != Some(plan.source.notes.as_slice()) ||
             scene.panels.get(length..) != Some(plan.additions.as_slice()) {
             return Err(invalid("本幕已被修改，不会撤销以免覆盖新内容"));
         }
         scene.panels.truncate(length);
+        scene.canvases.retain(|p,_|*p<length);
         Ok(())
     }
 
@@ -79,14 +98,15 @@ impl Storyboard {
         Self::read(&db)
     }
 
-    fn read(db: &Connection) -> io::Result<Self> {
+    pub(crate) fn read(db: &Connection) -> io::Result<Self> {
         let value: Option<String> = db.query_row("SELECT payload FROM storyboard WHERE id = 1", [], |r| r.get(0))
             .optional().map_err(db_error)?;
         let Some(value) = value else { return Ok(Self::default()); };
         let result: Self = serde_json::from_str(&value).map_err(io::Error::other)?;
         if result.scenes.len() > MAX_SCENES || result.scenes.iter().any(|scene| {
             scene.panels.is_empty() || scene.panels.len() > MAX_PANELS ||
-                scene.panels.iter().any(|note| note.chars().count() > MAX_NOTE)
+                scene.panels.iter().any(|note| note.chars().count() > MAX_NOTE) ||
+                scene.canvases.iter().any(|(&p,c)|p>=scene.panels.len()||c.validate().is_err())
         }) {
             return Err(invalid("分镜草稿格式无效"));
         }
@@ -94,19 +114,13 @@ impl Storyboard {
     }
 
     pub fn save(&self, path: &Path, expected: &Self) -> io::Result<()> {
-        let parent = path.parent().filter(|p| !p.as_os_str().is_empty())
-            .ok_or_else(|| invalid("缺少分镜文件目录"))?;
-        fs::create_dir_all(parent)?;
-        let mut db = Connection::open(path).map_err(db_error)?;
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_error)?;
-        tx.execute_batch("CREATE TABLE IF NOT EXISTS storyboard (id INTEGER PRIMARY KEY, payload TEXT NOT NULL);")
-            .map_err(db_error)?;
-        if &Self::read(&tx)? != expected {
-            return Err(io::Error::other("创作过程已被另一个窗口修改，请重新打开绘格"));
-        }
+        crate::sync::Store::open(path)?.save_board(expected,self,crate::sync::Origin::Gui)
+    }
+
+    pub(crate) fn write(&self,tx:&Connection)->io::Result<()> {
         tx.execute("INSERT INTO storyboard (id, payload) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
             params![serde_json::to_string(self).map_err(io::Error::other)?]).map_err(db_error)?;
-        tx.commit().map_err(db_error)
+        Ok(())
     }
 
 }
@@ -141,8 +155,8 @@ mod tests {
     fn malformed_file_is_not_treated_as_empty() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("storyboard.sqlite");
-        fs::write(&path, b"{bad").unwrap();
+        std::fs::write(&path, b"{bad").unwrap();
         assert!(Storyboard::load(&path).is_err());
-        assert_eq!(fs::read(&path).unwrap(), b"{bad");
+        assert_eq!(std::fs::read(&path).unwrap(), b"{bad");
     }
 }

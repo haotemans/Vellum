@@ -12,6 +12,8 @@ mod illustration;
 mod local_agent;
 mod agent_prompt_writer;
 mod agent_cli;
+mod studio_sync;
+use huige_core::sync::{Command,Origin,Store,Snapshot};
 mod storyboard_ui;
 mod scene_agent_ui;
 
@@ -81,6 +83,7 @@ struct Studio {
     project_open: bool,
     storyboard: storyboard_ui::StoryboardUi,
     scene_agent: Entity<scene_agent_ui::SceneAgent>,
+    agent_dock_open: bool,
     model: Entity<SelectState<Vec<&'static str>>>,
     generation_settings: generation_settings::GenerationSettings,
     gallery: gallery_panel::GalleryPanel,
@@ -94,7 +97,8 @@ struct Studio {
     agent_output: Entity<SharedString>,
     prompt_writer: Entity<agent_prompt_writer::PromptWriter>,
     prompt_brief: Entity<InputState>,
-    dialogues: huige_core::skills::DialogueBook,
+    last_selection: Option<Option<huige_core::sync::Selection>>,
+    sync_notice: Option<SharedString>,
     last_agent_edit: [Option<huige_core::skills::DialogueEdit>; 4],
     art: Arc<RenderImage>,
     renderer: Arc<page::Renderer>,
@@ -110,13 +114,18 @@ struct Studio {
 }
 
 impl Studio {
-    fn new(window: &mut Window, cx: &mut Context<Self>, renderer: Arc<page::Renderer>, art: Arc<RenderImage>) -> Self {
-        let inputs = page::SAMPLE.map(|sample| cx.new(|cx| InputState::new(window, cx).default_value(sample)));
+    fn new(window: &mut Window, cx: &mut Context<Self>, renderer: Arc<page::Renderer>, art: Arc<RenderImage>, store: Store, state: Snapshot) -> Self {
+        let storyboard = storyboard_ui::StoryboardUi::new(store, state, window, cx);
+        let selected = storyboard.text.selected.filter(|s|s.scene.is_none() && (1..=4).contains(&s.panel)).map_or(0, |s|s.panel-1);
+        let inputs = std::array::from_fn(|i| {
+            let sample = storyboard.text.dialogues.inspect(i).unwrap().text.clone(); cx.new(|cx| InputState::new(window, cx).default_value(sample)) });
         let mut subs: Vec<_> = inputs.iter().enumerate().map(|(panel, input)| {
             cx.subscribe_in(input, window, move |this, source, event, _, cx| {
                 if matches!(event, InputEvent::Change) {
                     let value = source.read(cx).value().to_string();
-                    let _ = this.dialogues.edit_from_gui(panel, value);
+                    if let Err(e) = this.storyboard.apply(Command::Dialogue {panel:panel+1,text:value}, Origin::Gui) {
+                        this.sync_notice = Some(e.to_string().into());
+                    }
                     cx.notify();
                 }
             })
@@ -125,14 +134,17 @@ impl Studio {
         subs.push(cx.subscribe(&model, |this, _, _: &SelectEvent<Vec<&'static str>>, cx| {
             this.prompt_paste_message = None;
             this.artist_weights.close();
+            if this.tags.presets.take().is_some() { this.search_tags(cx); }
             cx.notify();
         }));
         let generation_settings = generation_settings::GenerationSettings::new(window, cx);
-        let prompt = cx.new(|cx| InputState::new(window, cx).auto_grow(1, 4).default_value("1girl, masterpiece, best quality"));
-        subs.push(cx.subscribe(&prompt, |_, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) { cx.notify(); }
-        }));
-        let negative = cx.new(|cx| InputState::new(window, cx).auto_grow(1, 4));
+        let prompt = cx.new(|cx| InputState::new(window, cx).auto_grow(1, 4).default_value(storyboard.text.positive.clone()));
+        let negative = cx.new(|cx| InputState::new(window, cx).auto_grow(1, 4).default_value(storyboard.text.negative.clone()));
+        for input in [&prompt,&negative] {
+            subs.push(cx.subscribe(input, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) { this.publish_prompt(cx); cx.notify(); }
+            }));
+        }
         let tags = tag_panel::TagPicker::new(window, cx);
         subs.push(cx.subscribe_in(&tags.input, window, |this, _, event, window, cx| {
             match event {
@@ -148,10 +160,16 @@ impl Studio {
         let prompt_writer = cx.new(|_| agent_prompt_writer::PromptWriter::default());
         let prompt_brief = cx.new(|cx| InputState::new(window, cx)
             .auto_grow(3, 7).placeholder("可插入模板，再填写标签或描述…"));
-        let dialogues = huige_core::skills::DialogueBook::new(page::SAMPLE);
-        let storyboard = storyboard_ui::StoryboardUi::new(window, cx);
+        Self::subscribe_studio(window, cx);
         let scene_agent = cx.new(|cx| scene_agent_ui::SceneAgent::new(window,cx));
-        Self { inspector: 0, project_open: true, storyboard, scene_agent, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, dialogues, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, renderer, inputs, _subs: subs, selected: 0, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
+        let composer = scene_agent.read(cx).task.clone();
+        subs.push(cx.subscribe_in(&composer, window, |this, _, event, window, cx| {
+            if matches!(event, InputEvent::PressEnter {secondary:true}) {
+                this.ask_scene_agent(window,cx);
+            }
+        }));
+        subs.push(cx.observe(&scene_agent, |_, _, cx| cx.notify()));
+        Self { inspector: 0, project_open: true, storyboard, scene_agent, agent_dock_open: true, model, generation_settings, gallery: gallery_panel::GalleryPanel::default(), illustration: illustration::Illustration::new(cx.focus_handle()), prompt, negative, prompt_paste_message: None, artist_weights: artist_weights::ArtistWeights::default(), tags, agent_input, agent_output, prompt_writer, prompt_brief, sync_notice: None, last_selection: None, last_agent_edit: [None, None, None, None], workspace: workspace::Workspace::Comic, art, renderer, inputs, _subs: subs, selected, zoom: 1., offset: point(px(0.), px(0.)), drag: None,
             exporting: false, queue_open: false, export_notice: None }
     }
 
@@ -167,7 +185,7 @@ impl Studio {
     fn export(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         if self.exporting { return; }
         let texts: [String; 4] = std::array::from_fn(|panel| {
-            self.dialogues.inspect(panel).map(|dialogue| dialogue.text.clone()).unwrap_or_default()
+            self.storyboard.text.dialogues.inspect(panel).map(|dialogue| dialogue.text.clone()).unwrap_or_default()
         });
         let renderer = self.renderer.clone();
         self.exporting = true;
@@ -215,9 +233,13 @@ impl Render for Studio {
         let viewport = window.viewport_size();
         let vw: f32 = viewport.width.into();
         let vh: f32 = viewport.height.into();
+        let agent_width = if self.agent_dock_open {
+            self.scene_agent.read(cx).width().min((vw - 300.).max(270.)).min(vw)
+        } else { 0. };
+        let vw = (vw - agent_width).max(0.);
         let project_visible = self.project_open && self.workspace == workspace::Workspace::Comic;
         let left_width = if project_visible { (vw * 0.19).clamp(140., 230.) } else { 0. };
-        let right_width = (vw * 0.26).clamp(210., 320.);
+        let right_width = if self.agent_dock_open && vw < 870. { 0. } else { (vw * 0.26).clamp(210., 320.) };
         let available_w = (vw - left_width - right_width - 48.).max(80.);
         let available_h = (vh - if self.queue_open { 300. } else { 220. }).max(80.);
         let fit = (available_w / 768.).min(available_h / 1024.);
@@ -225,7 +247,7 @@ impl Render for Studio {
         let mut sheet = div().relative().flex_shrink_0().w(px(768. * scale)).h(px(1024. * scale))
             .child(img(self.art.clone()).size_full());
         for (panel, (x,y)) in page::BUBBLES.into_iter().enumerate() {
-            let Ok(dialogue) = self.dialogues.inspect(panel) else { continue };
+            let Ok(dialogue) = self.storyboard.text.dialogues.inspect(panel) else { continue };
             let lines = page::lines(&dialogue.text);
             if lines.is_empty() { continue; }
             sheet = sheet.child(div().absolute()
@@ -277,7 +299,7 @@ impl Render for Studio {
             _ if comic => "末班车".into(),
             _ => "画布".into(),
         };
-        let center = if comic && story_panel.is_some() { self.storyboard_preview().into_any_element() }
+        let center = if comic && story_panel.is_some() { self.storyboard_preview(available_w,available_h).into_any_element() }
         else if comic { canvas.into_any_element() } else if illustration {
             self.illustration_canvas(available_w + 48., cx).into_any_element()
         } else {
@@ -317,12 +339,17 @@ impl Render for Studio {
             .child(Button::new("open-agent-chat")
                 .small().w(px(34.)).h(px(34.))
                 .icon(Icon::empty().path("icons/agent-chat.svg"))
-                .custom(tab_style).tooltip("Agent").tab_stop(true)
-                .on_click(cx.listener(|this, _, window, cx| this.open_agent_dialog(window, cx))));
+                .custom(if self.agent_dock_open || self.scene_agent.read(cx).has_activity() { active_tab_style } else { tab_style })
+                .tooltip(self.scene_agent.read(cx).toolbar_hint()).tab_stop(true)
+                .on_click(cx.listener(|this, _, _, cx| { this.agent_dock_open = !this.agent_dock_open; cx.notify(); })));
+        let agent_scene = if comic { story_panel.map(|(scene, _)| scene) } else { None };
         div().size_full().flex().flex_col().bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT))
             .child(div().min_h(px(48.)).flex_shrink_0().px_2().flex_wrap().flex().items_center().justify_between().border_b_1().border_color(rgb(theme::BORDER))
                 .child(div().flex().flex_wrap().items_center().gap_1().children(tabs))
                 .child(toolbar))
+            .children(self.sync_notice.iter().map(|msg| div().px_2().text_sm().child(msg.clone())))
+            .child(div().flex().flex_1().min_h_0().w_full().overflow_hidden()
+            .child(div().flex().flex_col().flex_1().min_w_0().h_full()
             .when(self.workspace == workspace::Workspace::Assets, |root| {
                 root.child(div().flex_1().min_h_0().w_full().child(self.gallery_panel(vw, cx)))
             })
@@ -353,7 +380,7 @@ impl Render for Studio {
                                     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
                             }))))
                         .when(self.queue_open, |panel| panel.child(div().id("queue-scroll").h(px(80.)).overflow_y_scroll().text_sm().text_color(rgb(theme::MUTED)).child("暂无生成任务"))))))
-                .child(div().id("inspector-scroll").flex_shrink_0().w(px(right_width)).h_full().overflow_y_scroll().p_3().flex().flex_col().gap_4().bg(rgb(theme::SURFACE))
+                .when(right_width > 0., |body| body.child(div().id("inspector-scroll").flex_shrink_0().w(px(right_width)).h_full().overflow_y_scroll().p_3().flex().flex_col().gap_4().bg(rgb(theme::SURFACE))
                     .border_l_1().border_color(rgb(theme::BORDER))
                     .child(div().flex().gap_1().children(inspector_tabs))
                     .when(self.inspector == 0, |panel| panel.child(generation))
@@ -363,7 +390,8 @@ impl Render for Studio {
                     .child(div().pt_3().child(format!("第 {} 格 · 对白",self.selected+1)))
                     .child(Input::new(&self.inputs[self.selected]))
                     .child(div().text_sm().text_color(rgb(theme::MUTED)).child("滚轮缩放 · 按住左键拖动画布"))
-                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("对白预览与导出最多 20 字"))).when(self.inspector == 1 && !comic && !illustration, |panel| panel.child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无可编辑对象"))))))
+                    .child(div().text_sm().text_color(rgb(theme::MUTED)).child("对白预览与导出最多 20 字"))).when(self.inspector == 1 && !comic && !illustration, |panel| panel.child(div().text_sm().text_color(rgb(theme::MUTED)).child("暂无可编辑对象"))))))))
+            .when(self.agent_dock_open, |root| root.child(self.render_agent_dock(agent_scene, illustration, agent_width, cx))))
             .children(dialog_layer)
     }
 }
@@ -387,6 +415,8 @@ fn main() -> Result<()> {
         println!("{}x{} PNG: {} ({} ms)", page::WIDTH, page::HEIGHT, path.display(), start.elapsed().as_millis());
         return Ok(());
     }
+    let store = Store::local()?;
+    let state = store.snapshot()?;
     let renderer = Arc::new(page::Renderer::new());
     let art = as_gpui_image(renderer.render(page::RAW_PAGE)?)?;
     Application::new().with_assets(WorkspaceAssets).run(move |cx: &mut App| {
@@ -396,7 +426,7 @@ fn main() -> Result<()> {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             ..WindowOptions::default()
         }, |window, cx| {
-            let view = cx.new(|cx| Studio::new(window, cx, renderer, art));
+            let view = cx.new(|cx| Studio::new(window, cx, renderer, art, store, state));
             cx.new(|cx| Root::new(view, window, cx))
         }).expect("无法打开绘格窗口");
         cx.activate(true);

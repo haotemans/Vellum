@@ -10,7 +10,7 @@ use crate::{
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum LookupCategory { Artist, Character }
+pub enum LookupCategory { Artist, Character, General }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -57,11 +57,11 @@ pub fn tool_registry() -> Value {
     json!([
         {
             "name": "lookup_tag",
-            "description": "查本地画师或角色标签，只读，返回原名、别名和来源字段。",
+            "description": "查本地画师、角色或通用标签，只读，返回原名、别名和来源字段。",
             "parameters": {
                 "type": "object", "additionalProperties": false, "required": ["category", "query"],
                 "properties": {
-                    "category": {"type": "string", "enum": ["artist", "character"]},
+                    "category": {"type": "string", "enum": ["artist", "character", "general"]},
                     "query": {"type": "string", "minLength": 1, "maxLength": 128}
                 }
             }
@@ -94,10 +94,18 @@ pub fn dispatch(call: ToolCall, cx: ToolContext<'_>) -> Result<ToolResult, Strin
             if query.is_empty() || query.chars().count() > 128 || query.chars().any(char::is_control) {
                 return Err("标签查询需要 1–128 字的单行文本。".into());
             }
-            let catalog = cx.catalog.ok_or("请先安装本地词库。")?;
+            let fallback;
+            let catalog = if let Some(catalog) = cx.catalog {
+                catalog
+            } else {
+                fallback = TagCatalog::with_bundled(&TagCatalog::default_path().map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?;
+                &fallback
+            };
             let category = match args.category {
                 LookupCategory::Artist => TagCategory::Artist,
                 LookupCategory::Character => TagCategory::Character,
+                LookupCategory::General => TagCategory::General,
             };
             let matches = crate::agent::AgentTools::query_tags(catalog, TagQuery {
                 operation: TagOperation::Search, text: query, category: Some(category), limit: 12,

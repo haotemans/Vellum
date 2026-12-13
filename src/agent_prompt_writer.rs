@@ -140,6 +140,10 @@ impl Studio {
 
     fn apply_pending_prompt(&mut self, pending: &PendingPrompt, window: &mut Window, cx: &mut Context<Self>) -> Result<(), &'static str> {
         let draft = pending.approve(&self.prompt_target(cx))?;
+        self.storyboard.apply(crate::Command::Prompt {
+            positive:draft.positive.clone(),
+            negative:draft.negative.clone().unwrap_or_else(||self.negative.read(cx).value().to_string()),
+        },crate::Origin::Agent).map_err(|_|"提示词写入失败，请刷新后重试")?;
         self.prompt.update(cx, |input, cx| input.set_value(draft.positive.clone(), window, cx));
         if let Some(negative) = &draft.negative {
             self.negative.update(cx, |input, cx| input.set_value(negative.clone(), window, cx));
