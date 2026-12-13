@@ -1,8 +1,8 @@
 use crate::{Studio, theme};
-use gpui::{Context, Div, Entity, SharedString, Window, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, Div, Entity, ObjectFit, SharedString, Window, div, img, prelude::*, px, rgb};
 use gpui_component::{
     Sizable,
-    button::{Button, ButtonVariants},
+    button::{Button, ButtonCustomVariant, ButtonVariants},
     input::{Input, InputState},
 };
 use huige_core::{panel_canvas::{ColorLayer,PanelCanvas,TextBox},sync::{Snapshot,Store,Origin,Command,TextState}, storyboard::Storyboard};
@@ -202,12 +202,35 @@ impl Studio {
 
     pub(crate) fn storyboard_rail(&self, cx: &mut Context<Self>) -> Div {
         let current = self.storyboard.current;
+        let frame_row = |id, index: usize, selected: bool, preview: AnyElement| {
+            let style = ButtonCustomVariant::new(cx)
+                .color(rgb(if selected { theme::SELECTED } else { theme::SURFACE }).into())
+                .foreground(rgb(if selected { theme::ACCENT } else { theme::MUTED }).into())
+                .border(rgb(if selected { theme::ACCENT } else { theme::BORDER }).into())
+                .hover(rgb(theme::TOOLBAR).into());
+            Button::new(id)
+                .small()
+                .w_full()
+                .h(px(58.))
+                .custom(style)
+                .tooltip(format!("分镜 {:02}", index + 1))
+                .child(
+                    div().flex().items_center().min_w_0().gap_2()
+                        .child(preview)
+                        .child(div().flex_shrink_0().text_xs().child(format!("{:02}", index + 1))),
+                )
+        };
         let scenes = self.storyboard.board.scenes().iter().enumerate().map(|(s,scene)| {
             let opened = self.storyboard.expanded.contains(&s);
-            let panels = (0..scene.panels.len()).map(|p| {
-                let button = Button::new(("draft-panel",s * 100 + p)).small().w_full().label(format!("分镜 {:02}",p+1));
-                (if current == Some((s,p)) { button.primary() } else { button.ghost() })
-                    .on_click(cx.listener(move |this,_,window,cx| this.open_story_panel(s,p,window,cx)))
+            let panels = (0..if opened { scene.panels.len() } else { 0 }).map(|p| {
+                let canvas = self.storyboard.board.panel_canvas(s, p).unwrap_or_default();
+                frame_row(
+                    ("draft-panel", s * 100 + p),
+                    p,
+                    current == Some((s, p)),
+                    panel_thumbnail(&canvas).into_any_element(),
+                )
+                .on_click(cx.listener(move |this,_,window,cx| this.open_story_panel(s,p,window,cx)))
             }).collect::<Vec<_>>();
             div().flex().flex_col().gap_1()
                 .child(Button::new(("story-scene",s)).ghost().small().w_full()
@@ -216,13 +239,22 @@ impl Studio {
                         if !this.storyboard.expanded.remove(&s) { this.storyboard.expanded.insert(s); }
                         cx.notify();
                     })))
-                .when(opened, |group| group.child(div().pl_3().flex().flex_col().gap_1().children(panels)
+                .when(opened, |group| group.child(div().flex().flex_col().gap_1().children(panels)
                     .child(Button::new(("new-story-panel",s)).ghost().small()
                         .label("＋ 分镜").on_click(cx.listener(move |this,_,window,cx| this.add_story_item(Some(s),window,cx))))))
         }).collect::<Vec<_>>();
-        let sample = (0usize..4).map(|p| {
-            let button = Button::new(("sample-panel",p)).small().w_full().label(format!("分镜 {:02}",p+1));
-            (if current.is_none() && self.selected == p { button.primary() } else { button.ghost() })
+        let sample = (0usize..if self.storyboard.sample_open { 4 } else { 0 }).map(|p| {
+            let art = img(self.sample_thumbnails[p].clone())
+                .w(px(38.))
+                .h(px(47.))
+                .object_fit(ObjectFit::Cover)
+                .rounded(px(3.));
+            frame_row(
+                ("sample-panel", p),
+                p,
+                current.is_none() && self.selected == p,
+                art.into_any_element(),
+            )
                 .on_click(cx.listener(move |this,_,_,cx| {
                     if !this.can_leave_story_panel(cx) { return; }
                     this.storyboard.current = None;
@@ -242,7 +274,7 @@ impl Studio {
                 .child(Button::new("toggle-sample-scene").small().ghost().w_full()
                     .label(if self.storyboard.sample_open { "▾ 示例 · 末班车" } else { "▸ 示例 · 末班车" })
                     .on_click(cx.listener(|this,_,_,cx| { this.storyboard.sample_open = !this.storyboard.sample_open; cx.notify(); })))
-                .when(self.storyboard.sample_open, |group| group.child(div().pl_3().flex().flex_col().gap_1().children(sample))))
+                .when(self.storyboard.sample_open, |group| group.child(div().flex().flex_col().gap_1().children(sample))))
             .children(self.storyboard.notice.iter().map(|msg| div().text_xs().text_color(rgb(theme::MUTED)).child(msg.clone())))
     }
 
@@ -349,6 +381,22 @@ impl Studio {
                     }))))
             .children(self.storyboard.notice.iter().map(|msg| div().text_xs().text_color(rgb(theme::MUTED)).child(msg.clone())))
     }
+}
+
+
+fn panel_thumbnail(canvas: &PanelCanvas) -> Div {
+    let x = |v: u16| px(38. * f32::from(v) / 1000.);
+    let y = |v: u16| px(29. * f32::from(v) / 1000.);
+    div().relative().flex_shrink_0().w(px(38.)).h(px(29.))
+        .overflow_hidden().rounded(px(3.)).bg(rgb(theme::CANVAS))
+        .border_1().border_color(rgb(theme::BORDER))
+        .children(canvas.layers.iter().filter(|layer| !layer.hidden).map(|layer|
+            div().absolute().left(x(layer.x)).top(y(layer.y))
+                .w(x(layer.w)).h(y(layer.h)).bg(rgb(layer.color))))
+        .children(canvas.boxes.iter().filter(|text| !text.text.trim().is_empty()).map(|text|
+            div().absolute().left(x(text.x)).top(y(text.y))
+                .w(x(text.w)).h(px(4.)).rounded(px(1.)).bg(rgb(0xfffaf0))
+                .border_1().border_color(rgb(theme::MUTED))))
 }
 
 pub(crate) fn render_panel_canvas(canvas:&PanelCanvas,w:f32,h:f32,selected:Option<usize>) -> Div {

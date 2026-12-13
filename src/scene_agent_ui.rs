@@ -1,7 +1,7 @@
 use crate::{Studio, theme, workspace::Workspace};
 use gpui::{App, Context, Div, Entity, SharedString, Subscription, WeakEntity, Window, div, prelude::*, px, rgb};
 use gpui_component::{
-    Disableable, Sizable,
+    Disableable, Icon, IconName, Sizable,
     button::{Button, ButtonVariants},
     input::{Input, InputEvent, InputState},
 };
@@ -32,9 +32,7 @@ pub(crate) struct SceneAgent {
     credential_revision: u64,
     model: Entity<InputState>,
     pub(crate) task: Entity<InputState>,
-    settings: bool,
     history: bool,
-    wide: bool,
     scroll: gpui::ScrollHandle,
     messages: Vec<(Speaker, String)>,
     conversation: Conversation,
@@ -89,9 +87,7 @@ impl SceneAgent {
             model: cx.new(|cx| InputState::new(window, cx).placeholder("API 的对话模型 ID")),
             task: cx
                 .new(|cx| InputState::new(window, cx).auto_grow(2, 4).placeholder("说说你的想法，或继续追问…")),
-            settings: false,
             history: false,
-            wide: false,
             scroll: gpui::ScrollHandle::new(),
             messages: Vec::new(),
             conversation: Conversation::default(),
@@ -115,6 +111,14 @@ impl SceneAgent {
         }
     }
 
+    pub(crate) fn connection_inputs(&self) -> [&Entity<InputState>; 3] {
+        [&self.endpoint, &self.key, &self.model]
+    }
+
+    pub(crate) fn connection_editable(&self) -> bool {
+        !self.working
+    }
+
     pub(crate) fn has_activity(&self) -> bool {
         self.working || self.pending.is_some()
     }
@@ -127,10 +131,6 @@ impl SceneAgent {
         } else {
             "Agent"
         }
-    }
-
-    pub(crate) fn width(&self) -> f32 {
-        if self.wide { 440. } else { 348. }
     }
 
     fn outcome(&mut self, status: &str) {
@@ -185,15 +185,20 @@ impl Studio {
         } else {
             format!("{} · 自由对话", self.workspace.label())
         };
+        // Match the inspector width. Keep the target visible even when the message list scrolls.
+        let inset = px(if width < 320. { 10. } else { 14. });
+        let title = if view.history { "历史对话" } else { "创作助手" };
         let header = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .justify_between()
             .gap_1()
-            .child(div().text_size(px(16.)).font_weight(gpui::FontWeight::SEMIBOLD).child("创作助手"))
+            .child(div().text_size(px(15.)).font_weight(gpui::FontWeight::SEMIBOLD).child(title))
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_1()
                     .child(
@@ -210,7 +215,6 @@ impl Studio {
                                     v.notice = None;
                                     v.session_id = None;
                                     v.transcript = Default::default();
-                                    v.settings = false;
                                     v.history = false;
                                     v.task.update(cx, |i, cx| i.set_value("", window, cx));
                                     cx.notify();
@@ -224,7 +228,6 @@ impl Studio {
                             .label(if view.history { "返回" } else { "历史" })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.scene_agent.update(cx, |v, cx| {
-                                    v.settings = false;
                                     v.history = !v.history;
                                     v.expanded = None;
                                     if v.history {
@@ -235,20 +238,6 @@ impl Studio {
                                             }
                                         }
                                     }
-                                    cx.notify();
-                                })
-                            })),
-                    )
-                    .child(
-                        Button::new("connection")
-                            .small()
-                            .ghost()
-                            .label(if view.settings { "返回" } else { "设置" })
-                            .disabled(view.working)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.scene_agent.update(cx, |v, cx| {
-                                    v.history = false;
-                                    v.settings = !v.settings;
                                     cx.notify();
                                 })
                             })),
@@ -265,29 +254,39 @@ impl Studio {
             .border_l_1()
             .border_color(rgb(theme::BORDER))
             .text_sm()
-            .child(div().px_3().py_2().border_b_1().border_color(rgb(theme::BORDER)).child(header))
-            .when(view.journal_error, |body| body.child(div().p_2().text_xs().child("本地历史记录不可用")));
-        if view.settings {
-            return root.child(div().id("agent-settings").flex_1().min_h_0().overflow_y_scroll().p_3()
-                .child(div().flex().flex_col().gap_3()
-                    .child("对话模型设置")
-                    .child(div().text_xs().text_color(rgb(theme::MUTED)).child("使用兼容 Chat Completions 的 HTTPS 服务。密钥仅留在内存中，更改地址会清空密钥。"))
-                    .child("服务地址").child(Input::new(&view.endpoint).w_full())
-                    .child("API Key").child(Input::new(&view.key).w_full())
-                    .child("对话模型").child(Input::new(&view.model).w_full())
-                    .child(div().text_xs().text_color(rgb(theme::MUTED)).child("每次发送最多请求四轮，可能计费。携带同一上下文最近八轮对话。工具可读取当前幕文字、选中示例对白或插画提示词，不上传图片。"))
-                    .child(Button::new("done").primary().label("返回对话")
-                        .on_click(cx.listener(|this,_,_,cx|this.scene_agent.update(cx,|v,cx|{v.settings=false;v.notice=None;cx.notify();}))))));
-        }
+            .text_color(rgb(theme::TEXT))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_shrink_0()
+                    .px(inset)
+                    .py_2()
+                    .gap_1()
+                    .border_b_1()
+                    .border_color(rgb(theme::BORDER))
+                    .child(header)
+                    .when(!view.history, |d| {
+                        d.child(div().text_xs().text_color(rgb(theme::MUTED)).child(label))
+                    }),
+            )
+            .when(view.journal_error, |body| {
+                body.child(div().px(inset).py_1().text_xs().child("本地历史记录不可用"))
+            });
         if view.history {
             return root.child(
-                div().id("chat-history").flex_1().min_h_0().overflow_y_scroll().p_3().child(
+                div().id("chat-history").flex_1().min_h_0().overflow_y_scroll().p(inset).child(
                     div()
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .child("历史对话 · 仅本机查看")
-                        .when(view.archive.is_empty() && view.legacy.is_empty(), |d| d.child("还没有历史消息"))
+                        .child(div().text_xs().text_color(rgb(theme::MUTED)).child(
+                            if view.archive.is_empty() && view.legacy.is_empty() {
+                                "暂无本机记录"
+                            } else {
+                                "仅本机查看，不会重新发送"
+                            },
+                        ))
                         .children(view.archive.iter().enumerate().map(|(index, chat)| {
                             let title = chat
                                 .lines
@@ -295,6 +294,7 @@ impl Studio {
                                 .map(|s| s.chars().take(28).collect::<String>())
                                 .unwrap_or_default();
                             let handle = state.clone();
+                            let expanded = view.expanded == Some(index);
                             div()
                                 .flex()
                                 .flex_col()
@@ -302,11 +302,16 @@ impl Studio {
                                 .child(
                                     div()
                                         .id(("transcript", index))
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
                                         .cursor_pointer()
                                         .p_2()
-                                        .rounded_md()
-                                        .bg(rgb(theme::TOOLBAR))
-                                        .child(title)
+                                        .rounded(px(6.))
+                                        .bg(rgb(if expanded { theme::SELECTED } else { theme::TOOLBAR }))
+                                        .hover(|d| d.bg(rgb(theme::SELECTED)))
+                                        .child(Icon::new(if expanded { IconName::ChevronDown } else { IconName::ChevronRight }).small())
+                                        .child(div().min_w_0().text_ellipsis().child(title))
                                         .on_click(move |_, _, cx| {
                                             handle.update(cx, |v, cx| {
                                                 v.expanded =
@@ -315,7 +320,7 @@ impl Studio {
                                             })
                                         }),
                                 )
-                                .when(view.expanded == Some(index), |d| {
+                                .when(expanded, |d| {
                                     d.children(chat.lines.iter().map(|s| div().p_1().child(s.clone())))
                                 })
                         }))
@@ -323,7 +328,7 @@ impl Studio {
                             view.legacy
                                 .iter()
                                 .rev()
-                                .map(|line| div().p_2().rounded_md().bg(rgb(theme::TOOLBAR)).child(line.clone())),
+                                .map(|line| div().p_2().rounded(px(6.)).bg(rgb(theme::TOOLBAR)).child(line.clone())),
                         ),
                 ),
             );
@@ -341,37 +346,30 @@ impl Studio {
             .flex()
             .flex_col()
             .gap_3()
-            .p_3()
+            .p(inset)
             .when(view.messages.is_empty(), |body| {
                 body.child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap_3()
-                        .pt_4()
-                        .child(
-                            div()
-                                .text_size(px(19.))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .child("想一起创作什么？"),
-                        )
-                        .child(div().text_color(rgb(theme::MUTED)).child(
+                        .gap_2()
+                        .child(div().text_xs().text_color(rgb(theme::MUTED)).child(
                             if self.workspace != Workspace::Comic && !illustration {
-                                "可以先聊想法。切到漫画或插画，就能预览修改。"
+                                "仅对话 · 在漫画或插画中可预览修改"
                             } else {
-                                "告诉我你的想法。涉及修改时，我会先给你预览。"
+                                "先预览，确认后再修改"
                             },
                         ))
                         .children(prompts.into_iter().enumerate().map(|(i, prompt)| {
                             let input = view.task.clone();
                             div()
                                 .id(("starter", i))
-                                .p_3()
-                                .rounded_md()
-                                .border_1()
-                                .border_color(rgb(theme::BORDER))
+                                .px_3()
+                                .py_2()
+                                .rounded(px(6.))
+                                .bg(rgb(theme::TOOLBAR))
                                 .cursor_pointer()
-                                .hover(|d| d.bg(rgb(theme::TOOLBAR)))
+                                .hover(|d| d.bg(rgb(theme::SELECTED)))
                                 .child(prompt)
                                 .on_click(move |_, window, cx| {
                                     input.update(cx, |input, cx| input.set_value(prompt, window, cx))
@@ -382,17 +380,18 @@ impl Studio {
             .children(view.messages.iter().map(|(role, content)| {
                 match role {
                     Speaker::User => {
-                        div().ml_6().p_3().rounded_lg().bg(rgb(theme::SELECTED)).child(content.clone())
+                        div().ml_4().px_3().py_2().rounded(px(8.)).bg(rgb(theme::SELECTED)).child(content.clone())
                     }
                     Speaker::Assistant => div()
-                        .mr_3()
+                        .mr_1()
                         .flex()
                         .flex_col()
                         .gap_1()
                         .child(div().text_xs().text_color(rgb(theme::ACCENT)).child("绘格"))
                         .child(content.clone()),
                     Speaker::Activity => {
-                        div().px_2().text_xs().text_color(rgb(theme::MUTED)).child(content.clone())
+                        div().pl_2().border_l_1().border_color(rgb(theme::BORDER)).text_xs()
+                            .text_color(rgb(theme::MUTED)).child(content.clone())
                     }
                 }
             }))
@@ -413,32 +412,10 @@ impl Studio {
                     cx,
                 ))
             });
-        let ready = !view.endpoint.read(cx).value().is_empty()
-            && !view.key.read(cx).value().is_empty()
-            && !view.model.read(cx).value().is_empty();
+        let ready = !view.endpoint.read(cx).value().trim().is_empty()
+            && !view.key.read(cx).value().trim().is_empty()
+            && !view.model.read(cx).value().trim().is_empty();
         root.child(
-            div()
-                .flex()
-                .px_3()
-                .py_1()
-                .items_center()
-                .justify_between()
-                .bg(rgb(theme::TOOLBAR))
-                .child(div().text_xs().text_color(rgb(theme::MUTED)).child(label))
-                .child(
-                    Button::new("agent-width")
-                        .small()
-                        .ghost()
-                        .label(if view.wide { "缩窄" } else { "加宽" })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.scene_agent.update(cx, |v, cx| {
-                                v.wide = !v.wide;
-                                cx.notify();
-                            })
-                        })),
-                ),
-        )
-        .child(
             div()
                 .id("messages")
                 .flex_1()
@@ -451,8 +428,10 @@ impl Studio {
             div()
                 .flex()
                 .flex_col()
+                .flex_shrink_0()
                 .gap_2()
-                .p_3()
+                .px(inset)
+                .py_2()
                 .border_t_1()
                 .border_color(rgb(theme::BORDER))
                 .children(
@@ -462,8 +441,10 @@ impl Studio {
                 .child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_center()
                         .justify_between()
+                        .gap_1()
                         .child(
                             Button::new("agent-local-tools").ghost().small().label("内置工具").on_click(
                                 cx.listener(|this, _, window, cx| this.open_local_agent_tools(window, cx)),
@@ -531,7 +512,7 @@ impl Studio {
 
     pub(crate) fn ask_scene_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.scene_agent.clone();
-        if !self.agent_dock_open || state.read(cx).working || state.read(cx).settings || state.read(cx).history {
+        if !self.agent_dock_open || self.settings_open || state.read(cx).working || state.read(cx).history {
             return;
         }
         let agent = state.read(cx);
@@ -539,12 +520,8 @@ impl Studio {
             || agent.key.read(cx).value().trim().is_empty()
             || agent.model.read(cx).value().trim().is_empty()
         {
-            state.update(cx, |view, cx| {
-                view.settings = true;
-                view.history = false;
-                view.notice = None;
-                cx.notify();
-            });
+            self.settings_open = true;
+            cx.notify();
             return;
         }
         let input = (|| -> std::io::Result<_> {
@@ -1004,7 +981,7 @@ fn panel(
                     .gap_2()
                     .child(format!("第 {panel} 格 · 对白"))
                     .child(div().text_color(rgb(theme::MUTED)).child(format!("原句 · {}", before.text)))
-                    .child(div().bg(rgb(theme::TOOLBAR)).p_2().rounded_md().child(text.clone())),
+                    .child(div().bg(rgb(theme::SELECTED)).p_2().rounded(px(6.)).child(text.clone())),
                 TaskDraft::Note { before, panel, text } => div()
                     .flex()
                     .flex_col()
@@ -1015,7 +992,7 @@ fn panel(
                             .text_color(rgb(theme::MUTED))
                             .child(format!("原备注 · {}", before.notes()[panel - 1])),
                     )
-                    .child(format!("新备注 · {text}")),
+                    .child(div().bg(rgb(theme::SELECTED)).p_2().rounded(px(6.)).child(format!("新备注 · {text}"))),
                 TaskDraft::Comic(plan) => {
                     let from = plan.source().existing_count();
                     div()
@@ -1030,8 +1007,11 @@ fn panel(
                         ))
                         .children(plan.additions().iter().enumerate().map(|(i, note)| {
                             div()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
                                 .p_2()
-                                .rounded_md()
+                                .rounded(px(6.))
                                 .bg(rgb(theme::TOOLBAR))
                                 .child(format!("＋ 分镜 {:02} · {note}", from + i + 1))
                                 .when_some(plan.drawings().get(i), |card, canvas| {
@@ -1044,20 +1024,28 @@ fn panel(
                     .flex_col()
                     .gap_2()
                     .child(format!("{} · 正向提示词", before.model))
-                    .child(positive.clone())
-                    .child(format!("负向：{}", negative.as_deref().unwrap_or("保持原样"))),
+                    .child(div().bg(rgb(theme::TOOLBAR)).p_2().rounded(px(6.)).child(positive.clone()))
+                    .child(div().text_xs().text_color(rgb(theme::MUTED)).child("负向提示词"))
+                    .child(negative.clone().unwrap_or_else(|| "保持原样".into())),
             };
             box_.child(
                 div()
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(div().text_xs().text_color(rgb(theme::MUTED)).child(result.steps.join(" → ")))
+                    .p_2()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(rgb(theme::BORDER))
+                    .when(!result.steps.is_empty(), |d| {
+                        d.child(div().text_xs().text_color(rgb(theme::MUTED)).child(result.steps.join(" → ")))
+                    })
                     .child(div().id("scene-agent-preview").max_h(px(180.)).overflow_y_scroll().child(preview))
                     .children(target_message.into_iter().map(|label| div().text_sm().child(label)))
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .gap_2()
                             .when(can_apply, |row| {
                                 row.child(
