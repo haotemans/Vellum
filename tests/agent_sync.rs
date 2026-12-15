@@ -81,5 +81,25 @@ fn headless_selection_approval_and_cursor() {
         read(&["snapshot"])["board"]["scenes"][0]["panels"][0],
         "第一幕"
     );
+    let proposal = read(&["comic-note", "stage", "8", "2", "1", "已确认才写"]);
+    let id = proposal["id"].as_i64().unwrap().to_string();
+    assert_eq!(read(&["comic-note", "pending"])["id"], proposal["id"]);
+    assert_eq!(read(&["snapshot"])["version"], 8);
+    assert!(!run(&["comic-note", "approve", "8", &id]).status.success());
+    assert_eq!(read(&tool)["note"], "");
+    let receipt = read(&["comic-note", "approve", "8", &id, "--approve"]);
+    assert_eq!(receipt["applied_version"], 9);
+    assert_eq!(
+        read(&["comic-note", "approve", "8", &id, "--approve"]),
+        receipt
+    );
+    assert_eq!(read(&["comic-note", "receipt", &id]), receipt);
+    assert!(read(&["comic-note", "pending"]).is_null());
+    assert_eq!(read(&tool)["note"], "已确认才写");
+    assert_eq!(
+        read(&["comic-note", "undo", "9", &id, "--approve"])["undone"],
+        true
+    );
+    assert_eq!(read(&tool)["note"], "");
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -53,3 +53,24 @@ $s = .\huige.exe agent apply $s.version '{"op":"prompt","positive":"purple lotus
 | `{"op":"select","selected":{"scene":1,"panel":1}}` | 选择自建分镜。省略 scene 选择示例，selected 为 null 清除共享选择 |
 
 `--approve` 表示受信任宿主声明已获批准，无法验证操作者身份。不要向模型开放任意命令行。云团仍默认只读。详见 [ADR 0003](../adr/0003-studio-sync.md)。
+
+## 漫画备注的持久化审批
+
+这是一条供 CLI 和未来 UI 接入的 Rust Core 路径，当前 GPUI 对话栏尚未换用它。
+以下命令不是模型可直接调用的工具。例子假定第二幕第一格已存在：
+
+```powershell
+$s = .\huige.exe agent snapshot | ConvertFrom-Json
+$p = .\huige.exe agent comic-note stage $s.version 2 1 '新备注' | ConvertFrom-Json
+.\huige.exe agent comic-note pending
+# 用户明确确认之后才执行：
+$r = .\huige.exe agent comic-note approve $s.version $p.id --approve | ConvertFrom-Json
+.\huige.exe agent comic-note receipt $p.id
+# 撤销前重新读取工作室当前版本：
+$s = .\huige.exe agent snapshot | ConvertFrom-Json
+.\huige.exe agent comic-note undo $s.version $r.id --approve
+```
+
+用 `comic-note discard <ID> --approve` 丢弃；只清指定的未确认提案。读取 `pending` 或
+`receipt` 不写画布、不请求模型。同一次确认的重试返回原来的 `applied_version`，不是当前版本。
+若原幕已修改，拒绝确认并保留预览。若随后保存了另一项可撤销改动，拒绝误撤后来的改动。

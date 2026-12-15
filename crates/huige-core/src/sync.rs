@@ -11,7 +11,10 @@ use crate::{
     storage::LocalStore,
     storyboard::Storyboard,
 };
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+
+mod comic_approval;
+pub use comic_approval::{ComicNoteApproval, ComicNotePreview};
 use serde::{Deserialize, Serialize};
 use std::{
     io::{Error, Result},
@@ -151,7 +154,15 @@ impl Store {
         db.execute_batch(
             "CREATE TABLE IF NOT EXISTS storyboard(id INTEGER PRIMARY KEY,payload TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS studio(id INTEGER PRIMARY KEY,payload TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS events(version INTEGER PRIMARY KEY,event TEXT NOT NULL,inverse TEXT);",
+ CREATE TABLE IF NOT EXISTS events(version INTEGER PRIMARY KEY,event TEXT NOT NULL,inverse TEXT);
+ CREATE TABLE IF NOT EXISTS comic_note_approvals(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pending TEXT,
+    applied_version INTEGER UNIQUE,
+    CHECK(pending IS NULL OR applied_version IS NULL)
+ );
+ CREATE UNIQUE INDEX IF NOT EXISTS one_pending_comic_note
+    ON comic_note_approvals ((1)) WHERE pending IS NOT NULL;",
         )
         .map_err(Error::other)?;
         Ok(Self(db))
@@ -220,14 +231,26 @@ impl Store {
         &mut self,
         version: Option<i64>,
         expected: Option<&Storyboard>,
-        mut change: Change,
+        change: Change,
         origin: Origin,
     ) -> Result<Snapshot> {
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(Error::other)?;
-        let mut state = Self::read(&tx)?;
+        let state = Self::commit_inside(&tx, version, expected, change, origin)?;
+        tx.commit().map_err(Error::other)?;
+        Ok(state)
+    }
+
+    fn commit_inside(
+        tx: &Transaction<'_>,
+        version: Option<i64>,
+        expected: Option<&Storyboard>,
+        mut change: Change,
+        origin: Origin,
+    ) -> Result<Snapshot> {
+        let mut state = Self::read(tx)?;
         if version.is_some_and(|v| v != state.version)
             || expected.is_some_and(|b| b != &state.board)
         {
@@ -339,7 +362,7 @@ impl Store {
             Change::Board(_)
                 | Change::Edit(Command::Note { .. } | Command::AddScene | Command::AddPanel { .. })
         ) {
-            state.board.write(&tx)?;
+            state.board.write(tx)?;
             if state.selected().is_none() {
                 state.text.selected = None;
             }
@@ -374,7 +397,6 @@ impl Store {
             params![state.version, serde_json::to_string(&event)?, inverse],
         )
         .map_err(Error::other)?;
-        tx.commit().map_err(Error::other)?;
         Ok(state)
     }
 }
