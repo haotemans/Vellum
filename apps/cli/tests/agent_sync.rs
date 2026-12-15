@@ -1,21 +1,23 @@
 //! Each call runs in a fresh process, without a display or a user database.
-#![cfg(target_os = "linux")]
 use serde_json::{Value, json};
 use std::process::Command;
 #[test]
 fn headless_selection_approval_and_cursor() {
-    let dir = std::env::temp_dir().join(format!(
-        "huige-cli-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    let dir = tempfile::tempdir().unwrap();
+    let source = std::path::Path::new(env!("CARGO_BIN_EXE_huige-cli"));
+    let exe = dir.path().join(source.file_name().unwrap());
+    std::fs::copy(source, &exe).unwrap();
+    std::fs::write(dir.path().join("portable.flag"), "Huige test").unwrap();
+    let raw = Command::new(&exe).arg("--data-dir").output().unwrap();
+    assert!(raw.status.success());
+    assert_eq!(
+        String::from_utf8(raw.stdout).unwrap().trim_end(),
+        dir.path().join("data").display().to_string()
+    );
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_huige-gpui-poc"))
-            .env("XDG_DATA_HOME", &dir)
+        Command::new(&exe)
             .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
             .args(["agent"])
             .args(args)
             .output()
@@ -101,5 +103,4 @@ fn headless_selection_approval_and_cursor() {
         true
     );
     assert_eq!(read(&tool)["note"], "");
-    std::fs::remove_dir_all(dir).unwrap();
 }
