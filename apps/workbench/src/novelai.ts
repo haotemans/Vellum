@@ -1,0 +1,219 @@
+export type NovelAiGateway = "official" | "langbai" | "yesnai";
+export type NovelAiModel = "v5_full" | "v5_curated" | "v45_full" | "v45_curated";
+export type NovelAiEffort = "high" | "medium";
+export type NovelAiOperation = "t2i" | "i2i" | "inpaint";
+export type RefMode = "precise" | "vibe";
+
+export interface GatewayProfile {
+  id: NovelAiGateway;
+  name: string;
+  short: string;
+  baseUrl: string;
+  endpoint: string;
+  quoteEndpoint: string | null;
+  tokenPrefix: string;
+  unit: string;
+  desc: string;
+}
+
+export const GATEWAY_PROFILES: Record<NovelAiGateway, GatewayProfile> = {
+  official: {
+    id: "official",
+    name: "NovelAI 官方",
+    short: "官方直连",
+    baseUrl: "https://image.novelai.net",
+    endpoint: "POST /ai/generate-image",
+    quoteEndpoint: null,
+    tokenPrefix: "pst-...",
+    unit: "Anlas",
+    desc: "完整 V5/V4.5 官方协议，支持 Effort、精准参考、Vibe 与 Director 工具",
+  },
+  langbai: {
+    id: "langbai",
+    name: "Langbai 中转",
+    short: "Langbai",
+    baseUrl: "https://nai.langbai.cc",
+    endpoint: "POST /ai/generate-image",
+    quoteEndpoint: "POST /ai/generate-image/request-price",
+    tokenPrefix: "lb_nai_...",
+    unit: "点",
+    desc: "原生透传；单次限 1 张，V5 不支持 Vibe，V5 Medium 映射为独立模型",
+  },
+  yesnai: {
+    id: "yesnai",
+    name: "YesNovelAI",
+    short: "YesNAI",
+    baseUrl: "https://nai.rinko.ai",
+    endpoint: "POST /native/ai/generate-image",
+    quoteEndpoint: "POST /ai/generate-image/quote",
+    tokenPrefix: "ynai-...",
+    unit: "Gems",
+    desc: "原生 /native 严格校验；V5 仅免费标准文生图（≤28 步/单张），V4.5 全功能",
+  },
+};
+
+export const MODEL_LABELS: Record<NovelAiModel, string> = {
+  v5_full: "NovelAI V5 Full",
+  v5_curated: "NovelAI V5 Curated",
+  v45_full: "NovelAI V4.5 Full",
+  v45_curated: "NovelAI V4.5 Curated",
+};
+
+export function isV5Model(model: NovelAiModel): boolean {
+  return model === "v5_full" || model === "v5_curated";
+}
+
+export function resolveModelApiId(
+  gateway: NovelAiGateway,
+  model: NovelAiModel,
+  effort: NovelAiEffort,
+  op: NovelAiOperation,
+): string {
+  const inpaint = op === "inpaint";
+  if (model === "v5_full") {
+    if (gateway === "langbai" && effort === "medium") {
+      return inpaint ? "nai-diffusion-5-full-medium-inpainting" : "nai-diffusion-5-full-medium";
+    }
+    return inpaint ? "nai-diffusion-5-full-inpainting" : "nai-diffusion-5-full";
+  }
+  if (model === "v5_curated") return "nai-diffusion-5-curated";
+  if (model === "v45_full") return inpaint ? "nai-diffusion-4-5-full-inpainting" : "nai-diffusion-4-5-full";
+  return inpaint ? "nai-diffusion-4-5-curated-inpainting" : "nai-diffusion-4-5-curated";
+}
+
+export interface BackendRules {
+  maxSamples: number;
+  maxSteps: number;
+  allowEdits: boolean;
+  allowPreciseRef: boolean;
+  allowVibe: boolean;
+  allowEffort: boolean;
+  refReason: string;
+  vibeReason: string;
+  editsReason: string;
+}
+
+export function getBackendRules(
+  gateway: NovelAiGateway,
+  model: NovelAiModel,
+  effort: NovelAiEffort,
+  op: NovelAiOperation,
+): BackendRules {
+  const v5 = isV5Model(model);
+  const v5Full = model === "v5_full";
+  const v5Med = v5Full && effort === "medium";
+  const inpaint = op === "inpaint";
+
+  if (gateway === "langbai") {
+    return {
+      maxSamples: 1,
+      maxSteps: v5Med ? 14 : 50,
+      allowEdits: true,
+      allowPreciseRef: !(v5 && (inpaint || v5Med)),
+      allowVibe: !v5 && !inpaint,
+      allowEffort: v5Full,
+      refReason: v5 && inpaint
+        ? "Langbai 的 V5 局部重绘暂未开放精准参考"
+        : v5Med ? "Langbai 的 V5 Medium 模型暂未开放精准参考" : "",
+      vibeReason: v5
+        ? "Langbai 仅 V4.5 Full / Curated 支持 Vibe（V5 全系不支持）"
+        : inpaint ? "Langbai 的局部重绘模型不支持 Vibe" : "",
+      editsReason: "",
+    };
+  }
+  if (gateway === "yesnai") {
+    return {
+      maxSamples: v5 ? 1 : 4,
+      maxSteps: v5 ? 28 : 50,
+      allowEdits: !v5,
+      allowPreciseRef: !v5,
+      allowVibe: !v5,
+      allowEffort: false,
+      refReason: v5 ? "YesNAI 的 V5 目前仅开放免费标准文生图（≤28 步/单张），精准参考请切 V4.5" : "",
+      vibeReason: v5 ? "YesNAI 的 V5 目前仅开放免费标准文生图，Vibe 请切 V4.5" : "",
+      editsReason: v5 ? "YesNAI 的 V5 目前仅开放免费标准文生图，图生图/重绘请切 V4.5" : "",
+    };
+  }
+  return {
+    maxSamples: 4,
+    maxSteps: v5Med ? 14 : 50,
+    allowEdits: true,
+    allowPreciseRef: true,
+    allowVibe: true,
+    allowEffort: v5Full,
+    refReason: "",
+    vibeReason: "",
+    editsReason: "",
+  };
+}
+
+export function estimateCostBadge(params: {
+  gateway: NovelAiGateway;
+  model: NovelAiModel;
+  effort: NovelAiEffort;
+  op: NovelAiOperation;
+  steps: number;
+  samples: number;
+  refMode: RefMode;
+  preciseCount: number;
+  vibeCount: number;
+}): string {
+  const rules = getBackendRules(params.gateway, params.model, params.effort, params.op);
+  const steps = Math.min(params.steps, rules.maxSteps);
+  const samples = Math.min(params.samples, rules.maxSamples);
+  const v5 = isV5Model(params.model);
+  const v5Med = params.model === "v5_full" && params.effort === "medium";
+
+  if (params.gateway === "langbai") {
+    const base = v5Med ? 20 : v5 ? 35 : 10;
+    const refPts = params.refMode === "precise" && rules.allowPreciseRef ? params.preciseCount * (v5 ? 60 : 8) : 0;
+    const vibePts = params.refMode === "vibe" && rules.allowVibe ? params.vibeCount * 10 : 0;
+    return `Langbai 约 ${base + refPts + vibePts} 点`;
+  }
+  if (params.gateway === "yesnai") {
+    const free = params.op === "t2i" && steps <= 28 && samples === 1 && params.preciseCount === 0 && params.vibeCount === 0;
+    return free ? "YesNAI 0 Gems (免费)" : "YesNAI /quote 报价";
+  }
+  const opusFree = steps <= 28 && samples === 1 && params.preciseCount === 0 && params.vibeCount <= 4;
+  if (opusFree) return "Opus 0 Anlas";
+  const extraVibe = Math.max(0, params.vibeCount - 4) * 2;
+  const est = Math.ceil((steps / 28) * 17) * samples + params.preciseCount * 5 + extraVibe;
+  return `约 ${est} Anlas`;
+}
+
+export interface PromptToken {
+  text: string;
+  weight: number;
+}
+
+export function parsePromptTokens(raw: string): PromptToken[] {
+  return raw
+    .split(",")
+    .map(s => s.trim())
+    .filter(Boolean)
+    .map(seg => {
+      const m = seg.match(/^(-?\d+(?:\.\d+)?)::(.*)::$/);
+      if (m) {
+        const w = Number.parseFloat(m[1]);
+        if (Number.isFinite(w)) return { text: m[2].trim(), weight: w };
+      }
+      return { text: seg, weight: 1.0 };
+    });
+}
+
+export function formatPromptToken(token: PromptToken): string {
+  if (Math.abs(token.weight - 1.0) < 0.005) return token.text;
+  return `${token.weight.toFixed(2)}::${token.text}::`;
+}
+
+export function serializePromptTokens(tokens: PromptToken[]): string {
+  return tokens.map(formatPromptToken).join(", ");
+}
+
+export function updatePromptTokenWeight(raw: string, index: number, weight: number): string {
+  const tokens = parsePromptTokens(raw);
+  if (index < 0 || index >= tokens.length) return raw;
+  const clamped = Math.max(-3.0, Math.min(3.0, Math.round(weight * 20) / 20));
+  tokens[index] = { ...tokens[index], weight: clamped };
+  return serializePromptTokens(tokens);
+}

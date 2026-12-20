@@ -8,6 +8,7 @@ pub mod yuntuan;
 pub mod tags;
 pub mod novelai_prompt;
 pub mod novelai_reference;
+pub mod novelai_compat;
 pub mod artist_presets;
 pub mod generation_settings;
 pub mod image_parameters;
