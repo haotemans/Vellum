@@ -8,6 +8,7 @@
 - [漫画章节预览与幕 ID](huige32/story-outline.md)
 - [NovelAI 参考图组合离线预检](huige32/novelai-reference.md)
 - [NovelAI 三家接口兼容与 Liquid Glass 主题规范](design/novelai-3gateway-compat.md)
+- [多端交互式 UI 定稿原型（HTML）](design/huige-multidevice-ui.html)
 - [项目清单和会话资产范围](huige32/projects.md)
 - [PNG 参数来源与套用条件](huige32/png-provenance.md)
 - [图库与外接目录状态](gallery.md)

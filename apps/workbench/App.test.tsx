@@ -1,13 +1,14 @@
 import { expect, open, test } from "nsh/test";
 import { change, edit, openEditor, receive, resolve, saved } from "./src/editor";
+import { estimateCostDetails, getBackendRules, parsePromptTokens, updatePromptTokenWeight } from "./src/novelai";
 
 const initial = openEditor({ version: "9007199254740993", positive: "a", negative: "b" });
 
 test("disjoint edits preserve the other field and exact revision", () => {
   const local = edit(initial, "positive", "mine");
   const remote = receive(local, { version: "9007199254740994", positive: "a", negative: "new" });
-  expect(remote.text).toEqual({positive: "mine", negative: "new"});
-  expect(change(remote)).toEqual({expectedVersion: "9007199254740994", positive: "mine"});
+  expect(remote.text).toEqual({ positive: "mine", negative: "new" });
+  expect(change(remote)).toEqual({ expectedVersion: "9007199254740994", positive: "mine" });
 });
 
 test("conflicts survive reconnect, require an explicit decision and allow clearing a field", () => {
@@ -25,20 +26,45 @@ test("a late save acknowledgment never replaces a newer keystroke", () => {
   expect(change(ack)).toEqual({ expectedVersion: "3", positive: "a" });
 });
 
-test("native GUI autosave → offline Agent reads → prompt refresh", async () => {
-  const app = await open("./tests/Harness.tsx", { width: 1180, height: 790, platform: "windows" });
+test("3-gateway rules, Langbai points, and prompt token weight roundtrip stay aligned", () => {
+  const langbaiV5Med = getBackendRules("langbai", "v5_full", "medium", "t2i");
+  expect(langbaiV5Med.maxSamples).toBe(1);
+  expect(langbaiV5Med.maxSteps).toBe(14);
+  expect(langbaiV5Med.allowPreciseRef).toBe(false);
+  expect(langbaiV5Med.allowVibe).toBe(false);
+
+  const yesV5 = getBackendRules("yesnai", "v5_full", "high", "t2i");
+  expect(yesV5.maxSamples).toBe(1);
+  expect(yesV5.maxSteps).toBe(28);
+  expect(yesV5.allowEdits).toBe(false);
+
+  const cost = estimateCostDetails({
+    gateway: "langbai", model: "v5_full", effort: "high", op: "t2i", ratio: "832x1216",
+    steps: 28, samples: 1, refMode: "precise", preciseCount: 2, vibeCount: 0,
+  });
+  expect(cost.text).toBe("Langbai 约 155 点");
+
+  const tokens = parsePromptTokens("1.15::artist:ask_(askzy)::, 1girl");
+  expect(tokens[0].isArtist).toBe(true);
+  expect(tokens[0].label).toBe("ask_(askzy)");
+  expect(updatePromptTokenWeight("1.15::artist:ask_(askzy)::, 1girl", 1, 1.25)).toBe("1.15::artist:ask_(askzy)::, 1.25::1girl::");
+});
+
+test("native GUI autosave → offline Agent reads → prompt refresh in right glass inspector", async () => {
+  const app = await open("./tests/Harness.tsx", { width: 1240, height: 760, platform: "windows" });
   await app.waitUntil(() => app.enabled("negative"));
   const positive = app.layout("positive-panel")!;
   const negative = app.layout("negative-panel")!;
-  expect(positive.width > negative.width && positive.x < negative.x).toBe(true);
+  // Both prompt cards stack vertically inside the single right-hand Liquid Glass inspector.
+  expect(positive.x > 600 && positive.y < negative.y).toBe(true);
   await app.type("negative", "雾");
   await app.waitUntil(() => app.value("positive") === "雪山");
   expect(app.value("negative")).toBe("雾");
   expect(app.enabled("label:撤销最近的提示词修改")).toBe(true);
 });
 
-test("headless IME marks block refresh and narrow inputs stack", async () => {
-  const app = await open("./tests/Harness.tsx", { width: 640, height: 760, platform: "windows" });
+test("headless IME marks block refresh and workspace tabs stay guarded", async () => {
+  const app = await open("./tests/Harness.tsx", { width: 820, height: 760, platform: "windows" });
   await app.waitUntil(() => app.enabled("negative"));
   expect(app.layout("positive-panel")!.y < app.layout("negative-panel")!.y).toBe(true);
   const value = app.value("positive");
@@ -51,7 +77,7 @@ test("headless IME marks block refresh and narrow inputs stack", async () => {
 });
 
 test("explicit sample command uses the saved manual revision, never a composing or dirty edit", async () => {
-  const app = await open("./tests/Harness.tsx", { width: 1180, height: 790, platform: "windows" });
+  const app = await open("./tests/Harness.tsx", { width: 1240, height: 760, platform: "windows" });
   await app.waitUntil(() => app.enabled("negative"));
   expect(app.shows("text:离线测试 · 退出清空")).toBe(true);
   await app.type("negative", "雾");

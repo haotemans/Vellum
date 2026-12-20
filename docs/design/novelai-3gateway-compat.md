@@ -1,6 +1,6 @@
 # 绘格多端 UI（Apple Liquid Glass）与 NovelAI 三家接口兼容规范
 
-本规范服务于 `apps/workbench`（Longbridge NSH TSX/Signals）与 `crates/huige-core`（Rust 核心规则层），对应交互式多端原型 `docs/design/huige-multidevice-ui.html`（待单独同步入库）。
+本规范与同目录交互式多端原型 [huige-multidevice-ui.html](huige-multidevice-ui.html) 同步定稿，服务于 `apps/workbench`（Longbridge NSH TSX/Signals）与 `crates/huige-core`（Rust 核心规则层）。
 
 ## 1. 仅兼容三家 NovelAI 生图接口
 
@@ -14,4 +14,4 @@
 
 - **纯深通透液态玻璃 + 四套内置主题**：`57色 · 薰衣草`、`暗光 · 极简`、`暖纸 · 画室`、`冰灰 · 高密`，统一收拢在「主题 / 外观」设置中，不保留实体分层开关，桌面端移除伪红黄绿窗口圆点。
 - **全词可点调权重**：正向提示词中所有画师词与普通词条均解析为 `weight::tag::` 可点击词条，支持点击弹出权重调节并实时写回提示词文本。
-- **右侧四分页专业检查器**：拆分为「参数 / 角色 / 发包 / 助手」（桌面与移动端同步自适应），折叠低频高级采样参数，消除纵向过长滚动墙。
+- **右侧四分页专业检查器**：拆分为「提示词 / 角色 / 参数 / 属性」（桌面与移动端同步自适应），创作助手同位切换，折叠低频高级采样参数，消除纵向过长滚动墙。

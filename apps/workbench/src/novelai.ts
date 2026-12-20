@@ -3,6 +3,8 @@ export type NovelAiModel = "v5_full" | "v5_curated" | "v45_full" | "v45_curated"
 export type NovelAiEffort = "high" | "medium";
 export type NovelAiOperation = "t2i" | "i2i" | "inpaint";
 export type RefMode = "precise" | "vibe";
+export type RefKind = "character" | "style" | "character_and_style" | "outfit";
+export type AspectRatioId = "832x1216" | "1024x1024" | "1216x832";
 
 export interface GatewayProfile {
   id: NovelAiGateway;
@@ -26,7 +28,7 @@ export const GATEWAY_PROFILES: Record<NovelAiGateway, GatewayProfile> = {
     quoteEndpoint: null,
     tokenPrefix: "pst-...",
     unit: "Anlas",
-    desc: "完整 V5/V4.5 官方协议，支持 Effort、精准参考、Vibe 与 Director 工具",
+    desc: "全模型与 V5 Effort、精准参考、Vibe、Director 工具完整开放",
   },
   langbai: {
     id: "langbai",
@@ -37,7 +39,7 @@ export const GATEWAY_PROFILES: Record<NovelAiGateway, GatewayProfile> = {
     quoteEndpoint: "POST /ai/generate-image/request-price",
     tokenPrefix: "lb_nai_...",
     unit: "点",
-    desc: "原生透传；单次限 1 张，V5 不支持 Vibe，V5 Medium 映射为独立模型",
+    desc: "原生透传；单次 1 张，V5 不支持 Vibe，V5 Medium 为独立模型",
   },
   yesnai: {
     id: "yesnai",
@@ -48,7 +50,7 @@ export const GATEWAY_PROFILES: Record<NovelAiGateway, GatewayProfile> = {
     quoteEndpoint: "POST /ai/generate-image/quote",
     tokenPrefix: "ynai-...",
     unit: "Gems",
-    desc: "原生 /native 严格校验；V5 仅免费标准文生图（≤28 步/单张），V4.5 全功能",
+    desc: "原生 /native 严格校验；V5 仅免费标准文生图（≤28步/单张），V4.5 全功能",
   },
 };
 
@@ -88,6 +90,7 @@ export interface BackendRules {
   allowPreciseRef: boolean;
   allowVibe: boolean;
   allowEffort: boolean;
+  effortLabel: string;
   refReason: string;
   vibeReason: string;
   editsReason: string;
@@ -112,6 +115,7 @@ export function getBackendRules(
       allowPreciseRef: !(v5 && (inpaint || v5Med)),
       allowVibe: !v5 && !inpaint,
       allowEffort: v5Full,
+      effortLabel: "映射至 V5 Medium 独立模型 (固定14步)",
       refReason: v5 && inpaint
         ? "Langbai 的 V5 局部重绘暂未开放精准参考"
         : v5Med ? "Langbai 的 V5 Medium 模型暂未开放精准参考" : "",
@@ -129,6 +133,7 @@ export function getBackendRules(
       allowPreciseRef: !v5,
       allowVibe: !v5,
       allowEffort: false,
+      effortLabel: "YesNAI 未开放 Effort",
       refReason: v5 ? "YesNAI 的 V5 目前仅开放免费标准文生图（≤28 步/单张），精准参考请切 V4.5" : "",
       vibeReason: v5 ? "YesNAI 的 V5 目前仅开放免费标准文生图，Vibe 请切 V4.5" : "",
       editsReason: v5 ? "YesNAI 的 V5 目前仅开放免费标准文生图，图生图/重绘请切 V4.5" : "",
@@ -141,10 +146,56 @@ export function getBackendRules(
     allowPreciseRef: true,
     allowVibe: true,
     allowEffort: v5Full,
+    effortLabel: "V5 Full 官方 Effort 档位",
     refReason: "",
     vibeReason: "",
     editsReason: "",
   };
+}
+
+export interface CostEstimate {
+  text: string;
+  free: boolean;
+  shownSteps: number;
+  shownSamples: number;
+}
+
+export function estimateCostDetails(params: {
+  gateway: NovelAiGateway;
+  model: NovelAiModel;
+  effort: NovelAiEffort;
+  op: NovelAiOperation;
+  ratio: AspectRatioId;
+  steps: number;
+  samples: number;
+  refMode: RefMode;
+  preciseCount: number;
+  vibeCount: number;
+}): CostEstimate {
+  const rules = getBackendRules(params.gateway, params.model, params.effort, params.op);
+  const v5 = isV5Model(params.model);
+  const v5Med = params.model === "v5_full" && params.effort === "medium";
+  const effSteps = v5Med ? 14 : params.steps;
+  const shownSteps = Math.min(effSteps, rules.maxSteps);
+  const shownSamples = Math.min(params.samples, rules.maxSamples);
+
+  if (params.gateway === "langbai") {
+    const base = v5Med ? 20 : v5 ? 35 : 10;
+    const refPts = params.refMode === "precise" && rules.allowPreciseRef ? params.preciseCount * (v5 ? 60 : 8) : 0;
+    const vibePts = params.refMode === "vibe" && rules.allowVibe ? params.vibeCount * 10 : 0;
+    return { text: `Langbai 约 ${base + refPts + vibePts} 点`, free: false, shownSteps, shownSamples };
+  }
+  if (params.gateway === "yesnai") {
+    const standardRatio = params.ratio === "832x1216" || params.ratio === "1216x832" || params.ratio === "1024x1024";
+    const free = params.op === "t2i" && shownSteps <= 28 && shownSamples === 1
+      && params.preciseCount === 0 && params.vibeCount === 0 && standardRatio;
+    return { text: free ? "YesNAI 0 Gems (免费)" : "YesNAI /quote 报价", free, shownSteps, shownSamples };
+  }
+  const extraVibe = Math.max(0, params.vibeCount - 4) * 2;
+  const opusFree = shownSteps <= 28 && shownSamples === 1 && params.preciseCount === 0 && extraVibe === 0;
+  if (opusFree) return { text: "Opus 0 Anlas", free: true, shownSteps, shownSamples };
+  const est = Math.ceil((shownSteps / 28) * 17) * shownSamples + params.preciseCount * 5 + extraVibe;
+  return { text: `约 ${est} Anlas`, free: false, shownSteps, shownSamples };
 }
 
 export function estimateCostBadge(params: {
@@ -158,52 +209,89 @@ export function estimateCostBadge(params: {
   preciseCount: number;
   vibeCount: number;
 }): string {
-  const rules = getBackendRules(params.gateway, params.model, params.effort, params.op);
-  const steps = Math.min(params.steps, rules.maxSteps);
-  const samples = Math.min(params.samples, rules.maxSamples);
-  const v5 = isV5Model(params.model);
-  const v5Med = params.model === "v5_full" && params.effort === "medium";
+  return estimateCostDetails({ ...params, ratio: "832x1216" }).text;
+}
 
-  if (params.gateway === "langbai") {
-    const base = v5Med ? 20 : v5 ? 35 : 10;
-    const refPts = params.refMode === "precise" && rules.allowPreciseRef ? params.preciseCount * (v5 ? 60 : 8) : 0;
-    const vibePts = params.refMode === "vibe" && rules.allowVibe ? params.vibeCount * 10 : 0;
-    return `Langbai 约 ${base + refPts + vibePts} 点`;
+export interface PayloadSummary {
+  profile: GatewayProfile;
+  modelId: string;
+  batchMode: string;
+  quoteNote: string;
+  omitted: string;
+}
+
+export function getEffectivePayloadSummary(params: {
+  gateway: NovelAiGateway;
+  model: NovelAiModel;
+  effort: NovelAiEffort;
+  op: NovelAiOperation;
+  samples: number;
+  refMode: RefMode;
+  activeRefs: number;
+  minimalPayload: boolean;
+  strictSchemaFilter: boolean;
+}): PayloadSummary {
+  const profile = GATEWAY_PROFILES[params.gateway];
+  const rules = getBackendRules(params.gateway, params.model, params.effort, params.op);
+  const omitted: string[] = [];
+  if (params.gateway === "yesnai" && params.strictSchemaFilter) {
+    omitted.push("未知/别名字段(controlnet/vibes)");
   }
-  if (params.gateway === "yesnai") {
-    const free = params.op === "t2i" && steps <= 28 && samples === 1 && params.preciseCount === 0 && params.vibeCount === 0;
-    return free ? "YesNAI 0 Gems (免费)" : "YesNAI /quote 报价";
-  }
-  const opusFree = steps <= 28 && samples === 1 && params.preciseCount === 0 && params.vibeCount <= 4;
-  if (opusFree) return "Opus 0 Anlas";
-  const extraVibe = Math.max(0, params.vibeCount - 4) * 2;
-  const est = Math.ceil((steps / 28) * 17) * samples + params.preciseCount * 5 + extraVibe;
-  return `约 ${est} Anlas`;
+  if (!rules.allowEffort && params.model === "v5_full") omitted.push("effort");
+  if (!rules.allowPreciseRef && params.refMode === "precise" && params.activeRefs > 0) omitted.push("director_reference_*");
+  if (!rules.allowVibe && params.refMode === "vibe" && params.activeRefs > 0) omitted.push("reference_image_multiple");
+  if (params.minimalPayload && params.activeRefs === 0) omitted.push("未启用参考字段");
+
+  return {
+    profile,
+    modelId: resolveModelApiId(params.gateway, params.model, params.effort, params.op),
+    batchMode: params.gateway === "langbai"
+      ? "单次 n_samples = 1（并发 1 / 最多排队 3）"
+      : params.gateway === "yesnai" && isV5Model(params.model)
+        ? "V5 免费标准单张（n_samples = 1, ≤28 步）"
+        : `n_samples = ${Math.min(params.samples, rules.maxSamples)}`,
+    quoteNote: profile.quoteEndpoint ? `支持 ${profile.quoteEndpoint}（0 扣费询价）` : "客户端本地估算 Anlas",
+    omitted: omitted.length ? omitted.join("、") : "无（完整原生发包）",
+  };
 }
 
 export interface PromptToken {
+  raw: string;
+  core: string;
   text: string;
+  label: string;
+  isArtist: boolean;
   weight: number;
 }
 
 export function parsePromptTokens(raw: string): PromptToken[] {
   return raw
-    .split(",")
+    .split(/[,，\n]+/)
     .map(s => s.trim())
     .filter(Boolean)
     .map(seg => {
-      const m = seg.match(/^(-?\d+(?:\.\d+)?)::(.*)::$/);
+      const m = seg.match(/^(?:(-?\d+(?:\.\d+)?)::)?(.+?)(?:::)?$/);
+      let weight = 1.0;
+      let core = seg;
       if (m) {
-        const w = Number.parseFloat(m[1]);
-        if (Number.isFinite(w)) return { text: m[2].trim(), weight: w };
+        if (m[1]) {
+          const parsed = Number.parseFloat(m[1]);
+          if (Number.isFinite(parsed)) {
+            weight = Math.round(Math.max(-3.0, Math.min(3.0, parsed)) * 100) / 100;
+          }
+        }
+        core = m[2].trim();
       }
-      return { text: seg, weight: 1.0 };
+      const isArtist = /^artist:/i.test(core);
+      const label = isArtist ? core.replace(/^artist:/i, "").trim() : core;
+      return { raw: seg, core, text: core, label, isArtist, weight };
     });
 }
 
-export function formatPromptToken(token: PromptToken): string {
-  if (Math.abs(token.weight - 1.0) < 0.005) return token.text;
-  return `${token.weight.toFixed(2)}::${token.text}::`;
+export function formatPromptToken(token: Pick<PromptToken, "core" | "weight"> | { text: string; weight: number }): string {
+  const core = "core" in token ? token.core : token.text;
+  if (Math.abs(token.weight - 1.0) < 0.005) return core;
+  return `${token.weight.toFixed(2)}::${core}::`;
 }
 
 export function serializePromptTokens(tokens: PromptToken[]): string {
@@ -213,7 +301,27 @@ export function serializePromptTokens(tokens: PromptToken[]): string {
 export function updatePromptTokenWeight(raw: string, index: number, weight: number): string {
   const tokens = parsePromptTokens(raw);
   if (index < 0 || index >= tokens.length) return raw;
-  const clamped = Math.max(-3.0, Math.min(3.0, Math.round(weight * 20) / 20));
+  const clamped = Math.max(0.5, Math.min(1.8, Math.round(weight * 20) / 20));
   tokens[index] = { ...tokens[index], weight: clamped };
+  return serializePromptTokens(tokens);
+}
+
+export function deletePromptToken(raw: string, index: number): string {
+  const tokens = parsePromptTokens(raw);
+  if (index < 0 || index >= tokens.length) return raw;
+  tokens.splice(index, 1);
+  return serializePromptTokens(tokens);
+}
+
+export function appendPromptTag(raw: string, tag: string, prioritizeArtist = true): string {
+  const clean = tag.trim();
+  if (!clean) return raw;
+  const tokens = parsePromptTokens(raw);
+  const incoming = parsePromptTokens(clean);
+  for (const tok of incoming) {
+    if (tokens.some(t => t.core.toLowerCase() === tok.core.toLowerCase())) continue;
+    if (prioritizeArtist && tok.isArtist) tokens.unshift(tok);
+    else tokens.push(tok);
+  }
   return serializePromptTokens(tokens);
 }

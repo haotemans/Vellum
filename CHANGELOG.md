@@ -1,5 +1,6 @@
 # Changelog
 ## Unreleased
+- 保存多端交互式定稿原型 `docs/design/huige-multidevice-ui.html`，并将 NSH 工作台（`apps/workbench`）完整重构对齐该原型：居中浮动液态玻璃顶栏（无红黄绿圆点）、4 套纯深通透液态玻璃主题、左侧主画布（悬浮胶囊工具条 / Director 浮层 / 最近图片条）、右侧 336px「提示词 / 角色 / 参数 / 属性」四分页检查器与同位切换创作助手、全词点击弹出 48px 大胶囊权重调节浮层、5×5 多角色站位网格与三家 NovelAI 接口兼容及吸底计费栏。
 - 整理仓库结构与产物路径：新增根目录 `.gitignore`，清理旧版 GPUI 本地残余产物与文档说明，更新 `scripts/download-dist.ps1`、`README.md`、`docs/windows-build.md` 及 `Windows EXE` 工作流（同时产出 `huige-windows-x64` 与 `huige-windows-portable-x64`）。
 - 移除独立 GPUI 原型（`huige-gpui-poc`、`src/*.rs`、`vendor/xattr`），根 `Cargo.toml` 转为纯 workspace，桌面端全线切换至 Longbridge NSH 工作台（`apps/workbench`）；同步将 `Windows EXE` 与 `Core checks` 工作流切换为构建并测试 NSH 桌面包与 `huige-native`。
 - NSH 工作台与 Core 增加 NovelAI 三家接口（官方、Langbai、YesNovelAI）离线兼容规则、正向提示词 `weight::tag::` 可点击权重条、四套 Apple Liquid Glass 主题与右侧四分页检查器；纯离线规则与界面状态，不含实际网络请求或凭据，NSH 实机与无头测试待在支持环境补充验证。
