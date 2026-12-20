@@ -3,6 +3,7 @@
   "id": "com.haotemans.huige",
   "version": "0.1.0",
   "build": 1,
+  "icon": "assets/icon.png",
   "appearance": "light",
   "window": {
     "title": "绘格",

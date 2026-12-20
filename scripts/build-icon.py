@@ -18,3 +18,6 @@ for (start,end), color in zip([(180,270),(270,360),(0,90),(90,180)], colors[2:6]
     d.pieslice(box(30,30,98,98), start, end, fill=color)
 d.ellipse(box(48,48,80,80), fill=colors[6])
 im.resize((256,256), Image.Resampling.LANCZOS).save(root / "assets/huige.ico", sizes=[(n,n) for n in (16,24,32,48,64,128,256)])
+nsh_icon = root / "apps/workbench/assets/icon.png"
+nsh_icon.parent.mkdir(parents=True, exist_ok=True)
+im.save(nsh_icon)

@@ -1,7 +1,7 @@
 # 绘格开发规范
 
 适用于全仓库。每次功能、接口、配置、依赖、数据库或架构变更必须在同一提交更新相关文档、测试及 CHANGELOG；无文档影响须说明理由。架构决策记录 ADR，维护文档索引，明确已实现、计划、实验和已验证状态。不得虚报测试结果。
-- Windows x64 优先；新桌面使用 Longbridge Native Shell、TypeScript/TSX、Signals 和 Rust nshm。保留 GPUI 原型与回退，不用 Flutter、Dart、Electron、Tauri 或 WebView。见 [迁移 ADR](docs/adr/0005-native-shell-workbench.md)。
+- Windows x64 优先；桌面端全线使用 Longbridge Native Shell（底层 GPUI 渲染）、TypeScript/TSX、Signals 和 Rust nshm（`apps/workbench`），不再保留独立 GPUI 原型；不用 Flutter、Dart、Electron、Tauri 或 WebView。见 [迁移 ADR](docs/adr/0005-native-shell-workbench.md)。
 - GUI、CLI 与 Agent Tools 必须共享 Core；CLI 主要供 Agent 使用。
 - 插画、漫画、风格实验室、资产中心并列。
 - 数据完全本地，无云同步、遥测；仅用户配置的生图和 Agent API 联网，禁止提交密钥。

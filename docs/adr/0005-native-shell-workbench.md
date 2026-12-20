@@ -1,12 +1,12 @@
-# ADR 0005 · 并行引入 Native Shell 工作台
+# ADR 0005 · 全面迁移至 Native Shell 工作台（移除独立 GPUI 原型）
 
-状态：迁移方案获产品要求确认；补丁、本地验证与 Windows 验收分别记录，不能把拟议能力当成产品已完成。
+状态：已切换为全线 Longbridge Native Shell（`apps/workbench`，底层使用 NSH 自带的 GPUI 渲染），独立 `huige-gpui-poc`（根 `src/*.rs`、`vendor/xattr` 及独立 `gpui` 依赖）已移除；Windows 打包、实机与输入法验收按 CI 与实机结果持续记录，不把未验证项当已完成。
 
 ## 决策
 
 新工作台选择 [Longbridge Native Shell](https://github.com/longbridge/nsh) 的官方 [v0.9.0](https://github.com/longbridge/nsh/releases/tag/v0.9.0)。TypeScript/TSX 和 NSH Signals 负责视图，Rust [nshm](https://nsh.dev/zh-CN/docs/nshm/) 提供类型化的本机模块。使用 SQLite/rusqlite 的 `huige-core` 保持为业务唯一权威；不用 Flutter、Dart、Electron、Tauri、WebView、远程中继或鼠标模拟。Windows x64 为主要验收环境。
 
-保留根 GPUI 可执行文件和已有 Workbench 设计、CLI 启动方式。先在 `apps/workbench/` 验证独立的 Native Shell 项目，能够用原 Core 和明确指定的测试数据根；它不是现有 GPUI 的原地替换。临时 UI 状态只在视图层：键盘焦点、滚动、正在组字或未保存输入不属于跨进程事实。
+根目录 `Cargo.toml` 转为纯 virtual workspace，独立保留 `apps/cli` 与 `crates/*`，不再维护独立的 `huige-gpui-poc` 桌面入口；`Windows EXE` 工作流改为使用 `nsh package --target windows` 打包 `apps/workbench` 并与 `huige-cli.exe` 组成便携包。临时 UI 状态只在视图层：键盘焦点、滚动、正在组字或未保存输入不属于跨进程事实。
 
 ## 本机协议
 

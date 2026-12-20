@@ -1,6 +1,6 @@
 # 绘格 · Native Shell 工作台
 
-迁移中的独立入口，不替换原 GPUI。采用 [Longbridge NSH 0.9.0](https://nsh.dev/zh-CN/docs/nshm/)、TSX、Signals 与应用内 Rust 原生模块。根工作区保留原有构建方式；此目录使用 NSH 自己生成的宿主，ext/huige-native 是可单测的独立 Cargo 工作区，通过路径依赖同一份 huige-core 和 huige-agent。没有 WebView、HTTP 中转或第二套存储。
+绘格唯一桌面入口（已移除旧版独立 `huige-gpui-poc`）。采用 [Longbridge NSH 0.9.0](https://nsh.dev/zh-CN/docs/nshm/)（底层 GPUI 渲染）、TSX、Signals 与应用内 Rust 原生模块。根目录为纯 Cargo virtual workspace；此目录使用 NSH 自己生成的宿主，`ext/huige-native` 是可单测的独立 Cargo 工作区，通过路径依赖同一份 `huige-core` 和 `huige-agent`。没有 WebView、HTTP 中转或第二套存储。
 
 ## 本地调试
 

@@ -1,5 +1,6 @@
 # Changelog
 ## Unreleased
+- 移除独立 GPUI 原型（`huige-gpui-poc`、`src/*.rs`、`vendor/xattr`），根 `Cargo.toml` 转为纯 workspace，桌面端全线切换至 Longbridge NSH 工作台（`apps/workbench`）；同步将 `Windows EXE` 与 `Core checks` 工作流切换为构建并测试 NSH 桌面包与 `huige-native`。
 - NSH 工作台与 Core 增加 NovelAI 三家接口（官方、Langbai、YesNovelAI）离线兼容规则、正向提示词 `weight::tag::` 可点击权重条、四套 Apple Liquid Glass 主题与右侧四分页检查器；纯离线规则与界面状态，不含实际网络请求或凭据，NSH 实机与无头测试待在支持环境补充验证。
 - 漫画章节候选按幕稳定标识预览与定位；不改原分镜顺序，不改变旧版撤销格式。
 - 图库可按受管原件 ID 定位；外接目录离线时保留索引，不扫描或删除原图。
