@@ -1,4 +1,4 @@
-import { cleanup, Image, keymap, Overlay, Scroll, signal, Text, View } from "nsh";
+import { cleanup, computed, Image, keymap, Overlay, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import type { Card, Studio } from "huige-native";
@@ -32,7 +32,10 @@ import {
   isV5Model,
   MODEL_LABELS,
   parsePromptTokens,
+  parseWeightInput,
   updatePromptTokenWeight,
+  WEIGHT_LIMIT,
+  WEIGHT_STEP,
   type AspectRatioId,
   type NovelAiEffort,
   type NovelAiGateway,
@@ -207,6 +210,11 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
 
   // Prompt & Tag Library state
   const activeToken = signal<{ field: Field; index: number } | null>(null);
+  // A save acknowledgment with unchanged text must not interrupt a drag or typing.
+  const activePrompt = computed(() => {
+    const sel = activeToken();
+    return sel ? editor.state()?.text[sel.field] : undefined;
+  });
   const promptRawMode = signal(false);
   const ucPreset = signal<"heavy" | "light" | "none">("heavy");
   const tagZh = signal(false);
@@ -418,7 +426,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
             <View style={{ ...row, flexWrap: "wrap", gap: 5, opacity: v5MedLocked() ? 0.45 : 1 }}>
               {tokens.map((tk, idx) => {
                 const isAct = activeToken()?.field === field && activeToken()?.index === idx;
-                const showW = tk.isArtist || Math.abs(tk.weight - 1.0) >= 0.01;
+                const showW = tk.isArtist || tk.weight !== 1;
                 return (
                   <Button
                     accessibilityLabel={`调整词条 ${tk.label} 权重`}
@@ -1854,14 +1862,29 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   function renderWeightPopover(t: ThemePalette) {
     const sel = activeToken();
     if (!sel) return null;
-    const raw = editor.state()?.text[sel.field] ?? "";
+    const raw = activePrompt() ?? "";
     const tokens = parsePromptTokens(raw);
     const tok = tokens[sel.index];
     if (!tok) return null;
 
+    const preview = signal(tok.weight);
+    const draft = signal<string | null>(null);
     const setW = (nextW: number) => {
+      draft.set(null);
+      if (activeToken() !== sel || activePrompt() !== raw) return;
       const updated = updatePromptTokenWeight(raw, sel.index, nextW);
-      editor.input(sel.field, updated);
+      if (updated !== raw) editor.input(sel.field, updated);
+    };
+    const finishTyping = () => {
+      const text = draft();
+      if (text === null) return;
+      const value = parseWeightInput(text);
+      if (value === null) {
+        draft.set(null);
+        showToast(`请输入 -${WEIGHT_LIMIT} 到 ${WEIGHT_LIMIT} 之间的数，最多两位小数`);
+        return;
+      }
+      setW(value);
     };
 
     return (
@@ -1906,16 +1929,31 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                 <Text style={{ fontSize: 15.5, fontWeight: 700, color: t.ink }}>{tok.label}</Text>
               </View>
               <View style={{ ...row, gap: 6 }}>
-                <Text style={{ fontSize: 22, fontWeight: 700, color: t.purple, fontVariant: ["tabular-nums"] }}>
-                  {`${tok.weight.toFixed(2)}×`}
-                </Text>
+                <View style={{ ...row, gap: 2 }}>
+                  <Input
+                    testID="weight-value"
+                    accessibilityLabel="输入权重"
+                    value={draft() ?? preview().toFixed(2)}
+                    selectTextOnFocus
+                    autoCorrect={false}
+                    onChange={({ value }) => draft.set(value)}
+                    onSubmit={finishTyping}
+                    onBlur={finishTyping}
+                    style={{
+                      width: 66, height: 32, paddingHorizontal: 4, borderRadius: 8,
+                      borderWidth: 1, borderColor: t.edge, backgroundColor: t.inputBg,
+                      fontSize: 18, fontWeight: 700, color: t.purple, textAlign: "center",
+                    }}
+                  />
+                  <Text style={{ fontSize: 15, fontWeight: 600, color: t.purple }}>×</Text>
+                </View>
                 <Action
                   theme={t}
                   compact
                   pill
                   bordered
                   label="1×"
-                  disabled={Math.abs(tok.weight - 1.0) < 0.01}
+                  disabled={preview() === 1}
                   onPress={() => { setW(1.0); showToast("已恢复默认权重 1.00×"); }}
                 />
                 <Action
@@ -1936,8 +1974,9 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
             {/* Tactile Scrubber Row: [ − ] [ 48px Thick Control Center Bar ] [ + ] */}
             <View style={{ ...row, gap: 8 }}>
               <Button
-                accessibilityLabel="减少权重 0.05"
-                onPress={() => setW(tok.weight - 0.05)}
+                accessibilityLabel={`减少权重 ${WEIGHT_STEP}`}
+                disabled={tok.weight <= -WEIGHT_LIMIT}
+                onPress={() => setW(tok.weight - WEIGHT_STEP)}
                 style={{
                   width: 34,
                   height: 34,
@@ -1957,17 +1996,20 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                   theme={t}
                   height={48}
                   label=""
+                  accessibilityLabel="提示词权重"
                   valueText=""
-                  value={Math.max(0.5, Math.min(1.8, tok.weight))}
-                  min={0.5}
-                  max={1.8}
-                  step={0.05}
-                  onChange={v => setW(v)}
+                  value={preview()}
+                  min={tok.weight < 0 ? -WEIGHT_LIMIT : 0}
+                  max={tok.weight > 2 ? WEIGHT_LIMIT : 2}
+                  step={WEIGHT_STEP}
+                  onChange={v => preview.set(Math.round(v * 100) / 100)}
+                  onChangeEnd={setW}
                 />
               </View>
               <Button
-                accessibilityLabel="增加权重 0.05"
-                onPress={() => setW(tok.weight + 0.05)}
+                accessibilityLabel={`增加权重 ${WEIGHT_STEP}`}
+                disabled={tok.weight >= WEIGHT_LIMIT}
+                onPress={() => setW(tok.weight + WEIGHT_STEP)}
                 style={{
                   width: 34,
                   height: 34,
@@ -1987,7 +2029,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
             {/* 4 Preset Pills */}
             <View style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6 }}>
               {[0.7, 1.0, 1.25, 1.5].map(w => {
-                const active = Math.abs(tok.weight - w) < 0.01;
+                const active = () => preview() === w;
                 return (
                   <Button
                     accessibilityLabel={`设为 ${w.toFixed(2)} 倍`}
@@ -1996,13 +2038,13 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                       height: 30,
                       borderRadius: 999,
                       borderWidth: 1,
-                      borderColor: active ? t.purple : t.edge,
-                      backgroundColor: active ? t.purple : t.cardBg,
+                      borderColor: active() ? t.purple : t.edge,
+                      backgroundColor: active() ? t.purple : t.cardBg,
                       alignItems: "center",
                       justifyContent: "center",
                     }}
                   >
-                    <Text style={{ fontSize: 12, fontWeight: 600, color: active ? "#FFFFFF" : t.inkSoft, fontVariant: ["tabular-nums"] }}>
+                    <Text style={{ fontSize: 12, fontWeight: 600, color: active() ? "#FFFFFF" : t.inkSoft, fontVariant: ["tabular-nums"] }}>
                       {`${w.toFixed(2)}×`}
                     </Text>
                   </Button>
@@ -2021,7 +2063,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               }}
             >
               <Text style={{ fontSize: 11.5, color: t.muted, userSelect: "text" }}>
-                {formatPromptToken(tok)}
+                {formatPromptToken({ core: tok.core, weight: preview() })}
               </Text>
             </View>
           </View>

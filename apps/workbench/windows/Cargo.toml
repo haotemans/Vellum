@@ -1,0 +1,26 @@
+[package]
+name = "huige-windows"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "Huige"
+path = "main.rs"
+
+[dependencies]
+huige-cli = { path = "../../cli" }
+huige-native = { path = "../ext/huige-native" }
+nsh-base = { version = "=0.10.1", default-features = false }
+nsh-platform-windows = { version = "=0.10.1", default-features = false, features = ["js", "svg"] }
+serde_json = "1"
+tempfile = "3"
+
+[profile.release]
+strip = true
+opt-level = "s"
+
+[profile.dev]
+debug = 0

@@ -454,6 +454,7 @@ export function IosSwitch(props: {
 export function CapsuleSlider(props: {
   theme: ThemePalette;
   label: string;
+  accessibilityLabel?: string;
   valueText: string;
   value: number;
   min: number;
@@ -462,6 +463,7 @@ export function CapsuleSlider(props: {
   height?: number;
   disabled?: boolean;
   onChange: (value: number) => void;
+  onChangeEnd?: (value: number) => void;
 }) {
   const t = props.theme;
   const h = props.height ?? 34;
@@ -485,9 +487,12 @@ export function CapsuleSlider(props: {
         max={props.max}
         step={props.step}
         disabled={props.disabled}
-        accessibilityLabel={props.label}
+        accessibilityLabel={props.accessibilityLabel ?? props.label}
         onChange={({ value }) => {
           if (typeof value === "number") props.onChange(value);
+        }}
+        onChangeEnd={({ value }) => {
+          if (typeof value === "number") props.onChangeEnd?.(value);
         }}
         style={{ width: "100%", height: h }}
         trackStyle={{ width: "100%", height: h, justifyContent: "center" }}

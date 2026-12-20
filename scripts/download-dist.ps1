@@ -43,7 +43,9 @@ try {
   gh run download $RunId -R $repo -n $artifact -D $stage
   if ($LASTEXITCODE -ne 0) { throw "Failed to download $artifact from run $RunId." }
 
-  $required = @('Huige.exe', 'huige-cli.exe', 'VERSION.txt', 'nsh/app.json', 'nsh/bundle.nshc')
+  $single = -not $Portable -and -not (Test-Path -LiteralPath (Join-Path $stage 'VERSION.txt'))
+  $required = @('Huige.exe')
+  if (-not $single) { $required += @('huige-cli.exe', 'VERSION.txt', 'nsh/app.json', 'nsh/bundle.nshc') }
   if ($Portable) { $required += @('portable.flag', 'Start-Huige.cmd', 'Install-Tags.cmd', 'data/README.txt') }
   foreach ($name in $required) {
     $file = Join-Path $stage $name
@@ -52,10 +54,16 @@ try {
       throw "Artifact is incomplete: $name"
     }
   }
-  $version = Get-Content -LiteralPath (Join-Path $stage 'VERSION.txt')
+  if ($single) {
+    if (@(Get-ChildItem -LiteralPath $stage -Force).Count -ne 1) { throw 'Unexpected files in single EXE artifact' }
+    $info = (Get-Item -LiteralPath (Join-Path $stage 'Huige.exe')).VersionInfo
+    $version = @($info.Comments, $info.ProductVersion)
+  } else {
+    $version = Get-Content -LiteralPath (Join-Path $stage 'VERSION.txt')
+  }
   if ($version -cnotcontains "Actions run: $RunId" -or
       -not ($version -cmatch '^Source: [0-9a-f]{40}$')) {
-    throw 'Artifact VERSION.txt does not match the requested Actions run.'
+    throw 'Artifact version does not match the requested Actions run.'
   }
 
   # Directory.Move on the same volume fails if another download already won.

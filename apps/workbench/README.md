@@ -4,6 +4,8 @@
 
 ## 本地调试
 
+Windows 发布入口见 [单文件构建说明](../../docs/windows-build.md)。`windows/` 只负责将本工作台的 NSH 编译结果、共享原生模块与现有 CLI 装入同一 EXE。以下命令用于开发和测试。
+
 需要官方 nsh 0.10.1、Rust stable (edition 2024)、TypeScript 5.9。需要同一补丁包的 A01 数据迁移、A02 提示词版本接口、D16 费用类型、G26 离线写词与单次授权接口、A04 队列，再在本目录运行：
 
 ```sh

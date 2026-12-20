@@ -262,30 +262,46 @@ export interface PromptToken {
   label: string;
   isArtist: boolean;
   weight: number;
+  start: number;
+}
+
+export const WEIGHT_STEP = 0.01;
+export const WEIGHT_LIMIT = 3;
+
+function roundWeight(value: number): number {
+  return Math.round(Math.max(-WEIGHT_LIMIT, Math.min(WEIGHT_LIMIT, value)) * 100) / 100;
+}
+
+export function parseWeightInput(text: string): number | null {
+  const s = text.trim();
+  if (!/^[+-]?(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(s)) return null;
+  const weight = Number(s);
+  return Math.abs(weight) <= WEIGHT_LIMIT ? roundWeight(weight) : null;
 }
 
 export function parsePromptTokens(raw: string): PromptToken[] {
-  return raw
-    .split(/[,，\n]+/)
-    .map(s => s.trim())
-    .filter(Boolean)
-    .map(seg => {
-      const m = seg.match(/^(?:(-?\d+(?:\.\d+)?)::)?(.+?)(?:::)?$/);
-      let weight = 1.0;
-      let core = seg;
-      if (m) {
-        if (m[1]) {
-          const parsed = Number.parseFloat(m[1]);
-          if (Number.isFinite(parsed)) {
-            weight = Math.round(Math.max(-3.0, Math.min(3.0, parsed)) * 100) / 100;
-          }
+  const tokens: PromptToken[] = [];
+  for (const match of raw.matchAll(/[^,，\n]+/g)) {
+    const seg = match[0].trim();
+    if (!seg) continue;
+    const start = match.index + match[0].indexOf(seg);
+    const m = seg.match(/^(?:(-?\d+(?:\.\d+)?)::)?(.+?)(?:::)?$/);
+    let weight = 1.0;
+    let core = seg;
+    if (m) {
+      if (m[1]) {
+        const parsed = Number.parseFloat(m[1]);
+        if (Number.isFinite(parsed)) {
+          weight = roundWeight(parsed);
         }
-        core = m[2].trim();
       }
-      const isArtist = /^artist:/i.test(core);
-      const label = isArtist ? core.replace(/^artist:/i, "").trim() : core;
-      return { raw: seg, core, text: core, label, isArtist, weight };
-    });
+      core = m[2].trim();
+    }
+    const isArtist = /^artist:/i.test(core);
+    const label = isArtist ? core.replace(/^artist:/i, "").trim() : core;
+    tokens.push({ raw: seg, core, text: core, label, isArtist, weight, start });
+  }
+  return tokens;
 }
 
 export function formatPromptToken(token: Pick<PromptToken, "core" | "weight"> | { text: string; weight: number }): string {
@@ -299,11 +315,10 @@ export function serializePromptTokens(tokens: PromptToken[]): string {
 }
 
 export function updatePromptTokenWeight(raw: string, index: number, weight: number): string {
-  const tokens = parsePromptTokens(raw);
-  if (index < 0 || index >= tokens.length) return raw;
-  const clamped = Math.max(0.5, Math.min(1.8, Math.round(weight * 20) / 20));
-  tokens[index] = { ...tokens[index], weight: clamped };
-  return serializePromptTokens(tokens);
+  const token = parsePromptTokens(raw)[index];
+  if (!token || !Number.isFinite(weight)) return raw;
+  const replacement = formatPromptToken({ core: token.core, weight: roundWeight(weight) });
+  return raw.slice(0, token.start) + replacement + raw.slice(token.start + token.raw.length);
 }
 
 export function deletePromptToken(raw: string, index: number): string {

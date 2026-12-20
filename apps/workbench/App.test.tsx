@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { change, edit, openEditor, receive, resolve, saved } from "./src/editor";
-import { estimateCostDetails, getBackendRules, parsePromptTokens, updatePromptTokenWeight } from "./src/novelai";
+import { estimateCostDetails, getBackendRules, parsePromptTokens, parseWeightInput, updatePromptTokenWeight } from "./src/novelai";
 
 const initial = openEditor({ version: "9007199254740993", positive: "a", negative: "b" });
 
@@ -48,6 +48,45 @@ test("3-gateway rules, Langbai points, and prompt token weight roundtrip stay al
   expect(tokens[0].isArtist).toBe(true);
   expect(tokens[0].label).toBe("ask_(askzy)");
   expect(updatePromptTokenWeight("1.15::artist:ask_(askzy)::, 1girl", 1, 1.25)).toBe("1.15::artist:ask_(askzy)::, 1.25::1girl::");
+});
+
+test("weight changes preserve adjacent text and accept hundredths and signed values", () => {
+  const raw = " 1.234::sky::，  artist:a,\n  artist:a  , fog";
+  const changed = updatePromptTokenWeight(raw, 2, 0.71);
+  expect(changed).toBe(" 1.234::sky::，  artist:a,\n  0.71::artist:a::  , fog");
+  expect(updatePromptTokenWeight(changed, 2, 1)).toBe(raw);
+  for (const weight of [-3, -0.37, 0, 0.01, 0.49, 0.99, 1.01, 1.81, 2, 2.65, 3]) {
+    expect(parsePromptTokens(updatePromptTokenWeight(raw, 1, weight))[1].weight).toBe(weight);
+  }
+  expect(updatePromptTokenWeight(raw, 1, NaN)).toBe(raw);
+  expect(parseWeightInput(" .73 ")).toBe(0.73);
+  expect(parseWeightInput("-1.04")).toBe(-1.04);
+  for (const invalid of ["", "-", "1.234", "1x", "3.01", "-4", "NaN"]) {
+    expect(parseWeightInput(invalid)).toBe(null);
+  }
+});
+
+test("artist weight popover steps, drags, accepts exact values and resets", async () => {
+  const app = await open("./tests/Harness.tsx", { width: 1240, height: 760, platform: "windows" });
+  await app.waitUntil(() => app.enabled("positive"));
+  await app.clear("positive");
+  await app.type("positive", "0.70::artist:ciloranko::, fog");
+  await app.press("label:调整词条 ciloranko 权重");
+  await app.press("label:增加权重 0.01");
+  expect(app.value("positive")).toBe("0.71::artist:ciloranko::, fog");
+  await app.drag("label:提示词权重", { x: 160 });
+  expect(app.value("positive")).toBe("2.00::artist:ciloranko::, fog");
+  await app.clear("weight-value");
+  await app.type("weight-value", "3.01");
+  await app.submit("weight-value");
+  expect(app.value("weight-value")).toBe("2.00");
+  expect(app.value("positive")).toBe("2.00::artist:ciloranko::, fog");
+  await app.clear("weight-value");
+  await app.type("weight-value", "0.43");
+  await app.submit("weight-value");
+  expect(app.value("positive")).toBe("0.43::artist:ciloranko::, fog");
+  await app.press("label:设为 1.00 倍");
+  expect(app.value("positive")).toBe("artist:ciloranko, fog");
 });
 
 test("native GUI autosave → offline Agent reads → prompt refresh in right glass inspector", async () => {

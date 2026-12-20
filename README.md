@@ -15,12 +15,11 @@
 
 **[查看 Windows 构建](https://github.com/haotemans/huige/actions/workflows/windows-build.yml)** · [Windows 构建与下载说明](docs/windows-build.md)
 
-- **Windows 桌面版**：从目标提交的 Actions 下载 `huige-windows-x64`，完整解压到一个新目录，双击 `Huige.exe`；保留同级的 `nsh/`。使用脚本时运行 `.\scripts\download-dist.ps1 -RunId <运行编号>`，它会创建独立的 `dist/huige-windows-x64-<运行编号>/`，不改动旧目录。
-- **便携版**：下载 `huige-windows-portable-x64` 或给下载脚本加 `-Portable`。数据保存在程序同目录的 `data/`；升级不要覆盖旧目录。
+- **Windows 单文件桌面版**。从目标提交的 Actions 下载 `huige-windows-x64`，解压后双击唯一的 `Huige.exe`。也可运行 `.\scripts\download-dist.ps1 -RunId <运行编号>` 下载到独立目录。默认数据保存在 `%LOCALAPPDATA%\Huige`，无需随 EXE 携带资源文件夹。
 - **从源码本地调试**：安装 Rust stable 与 Longbridge NSH v0.10.1 后，在 `apps/workbench` 运行 `nsh run` 或 `nsh test -j 1`；核心测试运行 `cargo test --locked --workspace`。
 
 ## 离线标签词库
 
-内置 91,580 个 Danbooru 标签，支持中文检索、中文释义与原标签插入。如需更多扩展标签，可从 [Tag library 工作流](https://github.com/haotemans/huige/actions/workflows/tag-library.yml) 下载 `huige-tag-library`，通过 `huige-cli.exe tag install .\tags.sqlite` 安装到本地数据库。
+内置 91,580 个 Danbooru 标签，支持中文检索、中文释义与原标签插入。如需更多扩展标签，可从 [Tag library 工作流](https://github.com/haotemans/huige/actions/workflows/tag-library.yml) 下载 `huige-tag-library`，在 PowerShell 中运行 `.\Huige.exe --cli tag install .\tags.sqlite | Out-Host` 安装到本地数据库。
 
 [NSH 工作台说明](apps/workbench/README.md) · [三家接口兼容与主题规范](docs/design/novelai-3gateway-compat.md) · [离线词库](docs/tag-engine.md) · [本地图库](docs/gallery.md) · [Windows 构建与下载](docs/windows-build.md) · [文档索引](docs/README.md) · [更新记录](CHANGELOG.md)

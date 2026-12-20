@@ -31,6 +31,14 @@ function gh {
     $global:LASTEXITCODE = 1
     return
   }
+  if ($global:HuigeDistTestMode -in @('no-version','extra-file')) {
+    Set-Content -LiteralPath (Join-Path $destination 'Huige.exe') -Value 'no version metadata'
+    if ($global:HuigeDistTestMode -eq 'extra-file') {
+      Set-Content -LiteralPath (Join-Path $destination 'unexpected') -Value 'extra'
+    }
+    $global:LASTEXITCODE = 0
+    return
+  }
   $files = @('Huige.exe','huige-cli.exe','nsh/app.json','nsh/bundle.nshc')
   if ($artifact -eq 'huige-windows-portable-x64') {
     $files += @('portable.flag','Start-Huige.cmd','Install-Tags.cmd','data/README.txt')
@@ -82,14 +90,18 @@ try {
   $portable = Join-Path $testRoot 'dist/huige-windows-portable-x64-105'
   Assert (Test-Path -LiteralPath (Join-Path $portable 'portable.flag')) 'portable marker missing'
 
-  foreach ($run in 102, 103, 104) {
+  $global:HuigeDistTestMode = 'no-version'
+  ExpectFailure { & $scriptPath -RunId 106 } 'does not match'
+  $global:HuigeDistTestMode = 'extra-file'
+  ExpectFailure { & $scriptPath -RunId 107 } 'Unexpected files'
+  foreach ($run in 102, 103, 104, 106, 107) {
     Assert (-not (Test-Path -LiteralPath (Join-Path $testRoot "dist/huige-windows-x64-$run"))) "published failed run $run"
   }
   Assert ((Get-Content -LiteralPath $sentinel -Raw).Trim() -eq 'preserve original draft') 'legacy draft changed'
   Assert ((Get-Content -LiteralPath $newSentinel -Raw).Trim() -eq 'preserve an existing download') 'existing package changed'
   Assert (-not (Get-ChildItem -LiteralPath (Join-Path $testRoot 'dist') -Force -Filter '.download-*')) 'staging residue'
   Assert ($PWD.Path -eq $originalLocation) 'caller location changed'
-  Write-Host 'PASS: normal, duplicate, failed download, missing files, wrong run, portable branch lookup; data preserved.'
+  Write-Host 'PASS: single EXE metadata and layout failures, legacy packages, duplicate, failed download, missing files, wrong run, branch lookup and data preservation.'
 } finally {
   if (Test-Path -LiteralPath $testRoot) { Remove-Item -LiteralPath $testRoot -Recurse -Force }
   Remove-Variable -Scope Global -Name HuigeDistTestMode,HuigeDistTestDownloads
