@@ -2403,6 +2403,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                 inspectorTab.set("prompt");
                 showToast(`已套用风格：${title}`);
               }}
+              onNotify={showToast}
             />
           )}
 

@@ -110,6 +110,12 @@ fn shelf_is_local_and_cannot_supply_a_path() -> io::Result<()> {
     assert_eq!(comic.cards[0].detail, "夜晚");
     assert_eq!(ws.shelf("style", "", 0)?.cards.len(), 12);
     assert!(ws.shelf("style", "", 0)?.more);
+    let style_v5 = ws.shelf("style_v5", "", 0)?;
+    assert_eq!(style_v5.cards.len(), 12);
+    assert!(style_v5.cards.iter().all(|c| c.title == "NovelAI 5"));
+    let style_v45 = ws.shelf("style_v45", "", 0)?;
+    assert_eq!(style_v45.cards.len(), 12);
+    assert!(style_v45.cards.iter().all(|c| c.title == "NovelAI 4.5"));
     assert!(ws.shelf("outputs", "", 0)?.cards.is_empty());
     assert!(ws.shelf("../", "", 0).is_err());
     assert_eq!(ws.snapshot()?.version, "2");

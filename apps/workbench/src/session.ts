@@ -3,6 +3,7 @@ import type { Draft, Studio } from "huige-native";
 import { type Editor, type Field, change, dirty, edit, fields, openEditor, receive, resolve, saved } from "./editor";
 
 const POLL_MS = 300;
+const POLL_MAX_MS = 1800;
 const SAVE_MS = 360;
 
 export function session(studio: Studio) {
@@ -21,7 +22,25 @@ export function session(studio: Studio) {
   let saveTimer = 0;
   let flashTimer = 0;
   let pollTimer = 0;
+  let idlePolls = 0;
+  let polling = false;
   let deferred: Draft | undefined;
+
+  function pollDelay() {
+    if (idlePolls < 4) return POLL_MS;
+    if (idlePolls < 8) return 600;
+    if (idlePolls < 12) return 1200;
+    return POLL_MAX_MS;
+  }
+
+  function wakePoll() {
+    const wasIdle = idlePolls >= 4;
+    idlePolls = 0;
+    if (wasIdle && !disposed && !polling) {
+      clearTimeout(pollTimer);
+      pollTimer = setTimeout(() => void poll(), POLL_MS);
+    }
+  }
 
   function schedule() {
     clearTimeout(saveTimer);
@@ -49,6 +68,7 @@ export function session(studio: Studio) {
     if (disposed) return;
     let delay = POLL_MS;
     const before = epoch;
+    polling = true;
     try {
       if (busy() || composing()) return;
       // Avoid accepting an old read if a local write started during await.
@@ -56,15 +76,20 @@ export function session(studio: Studio) {
       if (!cursor) {
         const head = await studio.snapshot();
         if (!valid()) return;
+        idlePolls = 0;
         cursor = head.version;
         accept(head);
       } else {
         const page = await studio.changes(cursor);
         if (!valid()) return;
         if (page) {
+          idlePolls = 0;
           cursor = page.nextVersion;
           accept(page.snapshot, page.reset);
           if (page.hasMore) delay = 10;
+        } else {
+          idlePolls++;
+          delay = pollDelay();
         }
       }
       if (readError()) {
@@ -75,12 +100,14 @@ export function session(studio: Studio) {
       if (!disposed && before === epoch) readError.set(true);
       delay = 1500;
     } finally {
+      polling = false;
       if (!disposed) pollTimer = setTimeout(() => void poll(), delay);
     }
   }
 
   async function send(request: () => Promise<Draft>, manual: boolean) {
     if (!ready()) return;
+    wakePoll();
     epoch++;
     busy.set(true);
     writeError.set("");
@@ -111,6 +138,7 @@ export function session(studio: Studio) {
 
   function input(field: Field, value: string) {
     if (!state()) return;
+    wakePoll();
     state.set(edit(state()!, field, value));
     writeError.set("");
     schedule();
@@ -125,6 +153,7 @@ export function session(studio: Studio) {
     if (composing() !== field) return;
     // NSH sends the final onChange before the end of composition.
     composing.set(null);
+    wakePoll();
     if (deferred) {
       accept(deferred);
       deferred = undefined;
@@ -134,6 +163,7 @@ export function session(studio: Studio) {
 
   function choose(field: Field, choice: "mine" | "theirs") {
     if (!ready()) return;
+    wakePoll();
     state.set(resolve(state()!, field, choice));
     writeError.set("");
     schedule();
@@ -142,11 +172,15 @@ export function session(studio: Studio) {
   function undo() {
     const head = state()?.head;
     const target = head?.undoVersion;
-    if (clean() && head && target) void send(() => studio.undo(head.version, target), false);
+    if (clean() && head && target) {
+      wakePoll();
+      void send(() => studio.undo(head.version, target), false);
+    }
   }
 
   function brief(model: string, text: string) {
     if (!clean() || !text.trim()) return;
+    wakePoll();
     const expected = state()!.head.version;
     void send(() => studio.writeBrief(expected, model, text), false);
   }

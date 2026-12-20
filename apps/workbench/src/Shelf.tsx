@@ -1,9 +1,11 @@
-import { effect, Image, Scroll, signal, Text, View } from "nsh";
+import { cleanup, effect, Image, openUrl, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { Card, Shelf, Studio } from "huige-native";
 import { Action, glassIslandStyle, panelStyle, row, Segmented, THEMES, type ThemePalette } from "./ui";
 
 export type Section = "illustration" | "comic" | "style" | "outputs" | "materials";
+
+const CODEX_GUIDE_URL = "https://novelai.quicktagcloud.com/?c=artist_nai5_personal";
 
 export function Catalog(props: {
   studio: Studio;
@@ -12,25 +14,36 @@ export function Catalog(props: {
   selectSection: (section: Section) => void;
   preview: (item: Card) => void;
   applyStyle?: (prompt: string, title: string) => void;
+  onNotify?: (message: string) => void;
 }) {
   const assets = () => props.section === "outputs" || props.section === "materials";
+  const isStyle = () => props.section === "style";
+  const styleFilter = signal<"all" | "v5" | "v45">("v5");
   const search = signal("");
   const offset = signal(0);
   const page = signal<Shelf | null>(null);
   const message = signal("");
   const refresh = signal(0);
   const reset = () => { search.set(""); offset.set(0); };
+
+  // Release JS heap references to Base64 PNG thumbnail data URIs on unmount.
+  cleanup(() => { page.set(null); });
+
   effect(() => { void props.section; reset(); });
   effect(() => {
     const section = props.section;
+    const filter = styleFilter();
     const query = search();
     const start = offset();
     refresh();
+    const nativeSection = section === "style"
+      ? (filter === "v5" ? "style_v5" : filter === "v45" ? "style_v45" : "style")
+      : section;
     let active = true;
     page.set(null);
     message.set("读取中…");
     const timer = setTimeout(() => {
-      void props.studio.shelf(section, query, start).then(data => {
+      void props.studio.shelf(nativeSection, query, start).then(data => {
         if (!active) return;
         page.set(data);
         message.set(
@@ -44,7 +57,7 @@ export function Catalog(props: {
   const t = props.theme ?? THEMES.apple;
   return (
     <View style={{ ...glassIslandStyle(t, 18), flex: 1, margin: 10, padding: 14, gap: 12 }}>
-      <View style={{ ...row, justifyContent: "space-between" }}>
+      <View style={{ ...row, justifyContent: "space-between", flexWrap: "wrap" }}>
         {assets() ? (
           <View style={{ width: 210 }}>
             <Segmented
@@ -57,10 +70,24 @@ export function Catalog(props: {
               onChange={v => props.selectSection(v)}
             />
           </View>
+        ) : isStyle() ? (
+          <View style={{ ...row, gap: 8 }}>
+            <Text style={{ fontSize: 15, fontWeight: 600, color: t.ink }}>风格实验室</Text>
+            <View style={{ width: 240 }}>
+              <Segmented
+                theme={t}
+                value={styleFilter()}
+                items={[
+                  { id: "all", label: "全部" },
+                  { id: "v5", label: "NovelAI 5" },
+                  { id: "v45", label: "NovelAI 4.5" },
+                ]}
+                onChange={v => { styleFilter.set(v); offset.set(0); }}
+              />
+            </View>
+          </View>
         ) : (
-          <Text style={{ fontSize: 15, fontWeight: 600, color: t.ink }}>
-            {props.section === "comic" ? "分镜备注" : "风格实验室 · 画师串"}
-          </Text>
+          <Text style={{ fontSize: 15, fontWeight: 600, color: t.ink }}>分镜备注</Text>
         )}
         <View style={{ ...row, flex: 1, maxWidth: 320 }}>
           <Input
@@ -83,6 +110,36 @@ export function Catalog(props: {
           <Action theme={t} bordered label="刷新" onPress={() => refresh.update(n => n + 1)} />
         </View>
       </View>
+
+      {isStyle() ? (
+        <View
+          style={{
+            ...row,
+            justifyContent: "space-between",
+            paddingHorizontal: 10,
+            paddingVertical: 7,
+            borderRadius: 11,
+            backgroundColor: t.tint,
+            borderWidth: 1,
+            borderColor: t.edge,
+          }}
+        >
+          <Text style={{ fontSize: 11.5, color: t.inkSoft, flex: 1 }}>
+            已内置 164 组去重画师串（129 组 NAI 5 · 35 组 NAI 4.5，含法典图鉴精选）
+          </Text>
+          <Action
+            theme={t}
+            compact
+            bordered
+            label="法典图鉴索引 ↗"
+            onPress={() => {
+              void openUrl(CODEX_GUIDE_URL).catch(() => {
+                props.onNotify?.("无法打开浏览器，请手动访问 novelai.quicktagcloud.com");
+              });
+            }}
+          />
+        </View>
+      ) : null}
 
       <Scroll style={{ flex: 1 }} contentStyle={{ gap: 10, paddingBottom: 6 }}>
         {message() ? <Text style={{ fontSize: 12.5, color: t.muted }}>{message()}</Text> : null}

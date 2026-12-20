@@ -1,5 +1,6 @@
 # Changelog
 ## Unreleased
+- 优化内存与风格实验室：将 `tags/bundled.rs` 内置 91,580 标签索引重构为单缓冲区偏移表（消除 ~31.7 万次独立堆 `String` 分配），`Shelf` 卸载时清空缩略图 Data URI 引用，`session.ts` 增加空闲轮询自适应退避（300ms→1800ms）；风格实验室支持 `全部 / NovelAI 5 / NovelAI 4.5` 分版本筛选（复用内置 164 组去重画师串）并新增用户点击触发的「法典图鉴索引 ↗」外部浏览器入口。
 - 升级 Longbridge Native Shell 至官方 `v0.10.1`（`nsh-core = "=0.10.1"`、本机与 `Windows EXE` CI 工具链同步升级），获得 Windows 高 DPI 缩放渲染、连续圆角、输入框字体回退、滑块居中与依赖安全修复。
 - 保存多端交互式定稿原型 `docs/design/huige-multidevice-ui.html`，并将 NSH 工作台（`apps/workbench`）完整重构对齐该原型：居中浮动液态玻璃顶栏（无红黄绿圆点）、4 套纯深通透液态玻璃主题、左侧主画布（悬浮胶囊工具条 / Director 浮层 / 最近图片条）、右侧 336px「提示词 / 角色 / 参数 / 属性」四分页检查器与同位切换创作助手、全词点击弹出 48px 大胶囊权重调节浮层、5×5 多角色站位网格与三家 NovelAI 接口兼容及吸底计费栏。
 - 整理仓库结构与产物路径：新增根目录 `.gitignore`，清理旧版 GPUI 本地残余产物与文档说明，更新 `scripts/download-dist.ps1`、`README.md`、`docs/windows-build.md` 及 `Windows EXE` 工作流（同时产出 `huige-windows-x64` 与 `huige-windows-portable-x64`）。

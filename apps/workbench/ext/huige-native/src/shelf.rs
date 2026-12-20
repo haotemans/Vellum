@@ -82,18 +82,21 @@ impl Workspace {
                     offset,
                 ))
             }
-            "style" => {
-                let rows = [("4.5", Version::V45), ("5", Version::V5)]
-                    .into_iter()
-                    .flat_map(|(label, version)| {
-                        artist_presets::search(version, &query)
-                            .into_iter()
-                            .map(move |preset| Card {
-                                title: format!("NovelAI {label}"),
-                                detail: preset.prompt.clone(),
-                                thumbnail: None,
-                            })
-                    });
+            "style" | "style_v5" | "style_v45" => {
+                let versions: &[(&str, Version)] = match section {
+                    "style_v5" => &[("5", Version::V5)],
+                    "style_v45" => &[("4.5", Version::V45)],
+                    _ => &[("4.5", Version::V45), ("5", Version::V5)],
+                };
+                let rows = versions.iter().copied().flat_map(|(label, version)| {
+                    artist_presets::search(version, &query)
+                        .into_iter()
+                        .map(move |preset| Card {
+                            title: format!("NovelAI {label}"),
+                            detail: preset.prompt.clone(),
+                            thumbnail: None,
+                        })
+                });
                 Ok(page(rows, offset))
             }
             "outputs" | "materials" => {
