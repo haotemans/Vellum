@@ -14,20 +14,20 @@
 
 画师仅对少量确认过的名字显示中文，其他笔名保留原文，上游别名仍可搜索。以上为内置快照统计，非逐条人工审校。通用词、角色名和别名仍可能有歧义，使用前可悬停核对。
 
-数据源为 [amenorira/danbooru-tags-data-zh](https://github.com/amenorira/danbooru-tags-data-zh/tree/0f871f5dfb03ee1585cb733f011041fb3bfea77d)。[MIT 许可](../crates/huige-core/data/LICENSE-danbooru-tags-data-zh)也可通过 `huige tag license` 查看。维护者运行 `python3 scripts/build_zh_tags.py` 可从固定版本重新生成 TSV。仅保留计数大于零的条目，按绘画语境校对常用术语和检索别名。编译时嵌入数据，运行时无需联网。
+数据源为 [amenorira/danbooru-tags-data-zh](https://github.com/amenorira/danbooru-tags-data-zh/tree/0f871f5dfb03ee1585cb733f011041fb3bfea77d)。[MIT 许可](../crates/huige-core/data/LICENSE-danbooru-tags-data-zh)也可通过 `huige-cli tag license` 查看。维护者运行 `python3 scripts/build_zh_tags.py` 可从固定版本重新生成 TSV。仅保留计数大于零的条目，按绘画语境校对常用术语和检索别名。编译时嵌入数据，运行时无需联网。
 
 ## 安装和更新扩展词库（可选）
 
 从 [Tag library 工作流](https://github.com/haotemans/huige/actions/workflows/tag-library.yml) 的成功运行下载 `huige-tag-library`，解压得到 `tags.sqlite`。应用、CLI 与 Agent Tools 可以离线查询同一个数据库。
 
 ```powershell
-.\huige.exe tag install .\tags.sqlite
-.\huige.exe tag search "初音未来" character
-.\huige.exe tag resolve "ask (askzy)" artist
-.\huige.exe tag translate "初音未来" character
-.\huige.exe tag validate "hatsune_miku" character
-.\huige.exe tag related "hatsune_miku" character
-.\huige.exe tag format "ask_(askzy)" artist novelai 1.2
+.\huige-cli.exe tag install .\tags.sqlite
+.\huige-cli.exe tag search "初音未来" character
+.\huige-cli.exe tag resolve "ask (askzy)" artist
+.\huige-cli.exe tag translate "初音未来" character
+.\huige-cli.exe tag validate "hatsune_miku" character
+.\huige-cli.exe tag related "hatsune_miku" character
+.\huige-cli.exe tag format "ask_(askzy)" artist novelai 1.2
 ```
 
 默认位置为 Windows 的 `%LOCALAPPDATA%\Huige\databases\tags.sqlite`、macOS 的 `~/Library/Application Support/Huige/databases/tags.sqlite` 或 Linux 的 `$XDG_DATA_HOME/Huige/databases/tags.sqlite`（默认 `~/.local/share`）。`HUIGE_TAG_DB` 可指定其他路径。更新使用同一个安装命令，校验完成后才替换原库。旧版无索引版本号的数据库可通过重新生成更新。
@@ -47,13 +47,17 @@
 
 `cargo test --locked -p huige-core` 检查检索、别名、关联、格式化和更新回滚。`python3 scripts/check_tag_library.py tag-output/tags.sqlite` 检查真实快照。Windows GUI 的窗口截图、DPI 和输入法待实机验收。
 
-## 粘贴 NovelAI 画师串
+## 旧 GPUI 的画师串操作（历史参考）
+
+以下粘贴及快捷控件是旧原型的操作记录；NativeShell 不以此处作为验收结果。CLI 示例仍走独立程序。
+
+### 粘贴 NovelAI 画师串
 
 选择 NovelAI 后，粘贴到正向或负向提示词。组外的逗号、中文逗号和换行统一为逗号加空格。数字权重和括号权重的范围会保留。在正向提示词末尾粘贴时，识别到的纯画师串会放在开头。可用 `artist:` 前缀明确标识画师，也可用已安装词库识别画师原名或别名。从词库添加的 NovelAI 画师标签也放在正向提示词开头。将光标移到中间或选中文字，可指定粘贴位置。其他末尾粘贴会自动补上分隔符。检测到未闭合的权重时，保留粘贴原文并显示字符位置。
 
-CLI 可运行 `huige tag normalize-novelai "1.2::ask (askzy)::，{{mika pikazo}}"` 来执行同一检查。该命令可以在未安装词库时运行。
+CLI 可运行 `huige-cli tag normalize-novelai "1.2::ask (askzy)::，{{mika pikazo}}"` 来执行同一检查。该命令可以在未安装词库时运行。
 
-## 快速调节已选画师的权重
+### 快速调节已选画师的权重
 
 在正向提示词下方点画师标签，拖动滑块并松手即可更新该画师。滑块默认范围 0–2，步长 0.05，已有权重超出时会扩展范围。可点「重置」恢复 1.00。此操作只适用于独立的画师标签。多标签共用的权重组可在提示词框中编辑。
 
@@ -62,8 +66,8 @@ CLI 可运行 `huige tag normalize-novelai "1.2::ask (askzy)::，{{mika pikazo}}
 在「生成」中选 NovelAI，点击「标签词库」旁的「画师串 5」或「画师串 4.5」。版本只筛选画师串，不切换生成后端。按画师名搜索，悬停看完整组合，点击加入正向提示词开头，再点当前版本返回标签搜索。无须安装 tags.sqlite。
 
 ```powershell
-.\huige.exe tag artist-presets 5
-.\huige.exe tag artist-presets 4.5 "ciloranko"
+.\huige-cli.exe tag artist-presets 5
+.\huige-cli.exe tag artist-presets 4.5 "ciloranko"
 ```
 
 GPUI 和 CLI 通过 AgentTools::artist_presets 查询 Core 编译内置的 artist_presets.json，返回版本、提示词和来源 ID。不会自动改动项目。

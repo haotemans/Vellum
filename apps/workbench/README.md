@@ -15,7 +15,7 @@ nsh test -j 1
 
 首个命令编译注册的原生模块并生成 .nsh/types/huige-native.d.ts 和应用字节码，不等同于桌面发布包。原生声明不手写；更改接口后重新生成。测试使用 Studio.scratch() 和临时目录，未授权模型、服务和真实作品均不参与。nsh test 是无窗口测试；platform: "windows" 只代表测试配置，不是 Windows 实机。
 
-在具备桌面依赖的开发机中使用 **隔离测试账号** 运行 `nsh run`。生产入口 new Studio() 调用 Store::local()，与 CLI、GPUI 使用相同的默认数据根和 projects/storyboard.sqlite。默认 Windows 数据根为 %LOCALAPPDATA%/Huige，Linux 为 $XDG_DATA_HOME/Huige。若可执行文件旁存在 portable.flag，则改用同目录 data；跨进程测试须确保两个程序指向同一隔离根。不要直接拿唯一的真实数据试迁移。回退时退出 NSH，继续运行原 GPUI；此原生适配层本身不迁表。
+在具备桌面依赖的开发机中使用 **隔离测试账号** 运行 `nsh run`。生产入口 new Studio() 调用 Store::local()，与 CLI 使用相同的默认数据根和 projects/storyboard.sqlite。默认 Windows 数据根为 %LOCALAPPDATA%/Huige，Linux 为 $XDG_DATA_HOME/Huige。若可执行文件旁存在 portable.flag，则改用同目录 data；跨进程测试须确保两个程序指向同一隔离根。不要直接拿唯一的真实数据试迁移。如需回退，退出 NSH 后使用留存的旧版本和备份，不从本分支构建旧桌面入口。
 
 ## 接口与检查点
 
@@ -46,4 +46,4 @@ python3 tests/check_entry.py
 
 ## 仍需实机验证
 
-Windows x64 原生编译、安装与运行、微软拼音组合及窗口关闭、DPI 缩放、快捷键、焦点、系统毛玻璃和真实截图均需单独验收。保留旧版 GPUI 直到以上验证和业务迁移通过。
+Windows x64 原生编译、安装与运行、微软拼音组合及窗口关闭、DPI 缩放、快捷键、焦点、系统毛玻璃和真实截图均需单独验收。保留旧版本安装包和数据备份，直到以上验证完成。

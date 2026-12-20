@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail, ensure};
 use huige_core::storage::LocalStore;
 use std::ffi::{OsStr, OsString};
 
-/// Also called by the existing desktop binary for command-line compatibility.
+/// Dispatch a command from the standalone `huige-cli` executable.
 pub fn run(flag: &OsStr, mut args: impl Iterator<Item = OsString>) -> Result<()> {
     match flag.to_str() {
         Some("--data-dir") => {
