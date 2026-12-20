@@ -1,6 +1,6 @@
 # Windows EXE：下载、构建与验收
 
-桌面端已全线迁移至 Longbridge Native Shell（`apps/workbench`，NSH v0.9.0，底层 GPUI 渲染），不再保留旧版独立 `huige-gpui-poc`。
+桌面端已全线迁移至 Longbridge Native Shell（`apps/workbench`，NSH v0.10.1，底层 GPUI 渲染），不再保留旧版独立 `huige-gpui-poc`。
 
 ## 下载到独立目录
 
@@ -26,7 +26,7 @@
 
 ## 从源码构建与测试
 
-Windows x64 需安装 Rust stable（MSVC 工具链）、Python 3.12（Pillow）与 Longbridge NSH v0.9.0：
+Windows x64 需安装 Rust stable（MSVC 工具链）、Python 3.12（Pillow）与 Longbridge NSH v0.10.1：
 
 ```powershell
 # 核心工作区与原生扩展单测

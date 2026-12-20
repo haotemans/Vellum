@@ -9,6 +9,7 @@ import {
   Action,
   CapsuleSlider,
   glassIslandStyle,
+  hintTooltip,
   IosSwitch,
   panelStyle,
   row,
@@ -570,7 +571,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
             {filtered.map(tg => (
               <Button
                 accessibilityLabel={`添加标签 ${tg.en}`}
-                tooltip={tg.zh}
+                tooltip={hintTooltip(tg.zh, t)}
                 onPress={() => {
                   const next = appendPromptTag(editor.state()?.text.positive ?? "", tg.en, true);
                   editor.input("positive", next);

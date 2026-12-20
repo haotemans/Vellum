@@ -1,10 +1,10 @@
 # 绘格 · Native Shell 工作台
 
-绘格唯一桌面入口（已移除旧版独立 `huige-gpui-poc`）。采用 [Longbridge NSH 0.9.0](https://nsh.dev/zh-CN/docs/nshm/)（底层 GPUI 渲染）、TSX、Signals 与应用内 Rust 原生模块。根目录为纯 Cargo virtual workspace；此目录使用 NSH 自己生成的宿主，`ext/huige-native` 是可单测的独立 Cargo 工作区，通过路径依赖同一份 `huige-core` 和 `huige-agent`。没有 WebView、HTTP 中转或第二套存储。
+绘格唯一桌面入口（已移除旧版独立 `huige-gpui-poc`）。采用 [Longbridge NSH 0.10.1](https://nsh.dev/zh-CN/docs/nshm/)（底层 GPUI 渲染）、TSX、Signals 与应用内 Rust 原生模块。根目录为纯 Cargo virtual workspace；此目录使用 NSH 自己生成的宿主，`ext/huige-native` 是可单测的独立 Cargo 工作区，通过路径依赖同一份 `huige-core` 和 `huige-agent`。没有 WebView、HTTP 中转或第二套存储。
 
 ## 本地调试
 
-需要官方 nsh 0.9.0、Rust stable (edition 2024)、TypeScript 5.9。需要同一补丁包的 A01 数据迁移、A02 提示词版本接口、D16 费用类型、G26 离线写词与单次授权接口、A04 队列，再在本目录运行：
+需要官方 nsh 0.10.1、Rust stable (edition 2024)、TypeScript 5.9。需要同一补丁包的 A01 数据迁移、A02 提示词版本接口、D16 费用类型、G26 离线写词与单次授权接口、A04 队列，再在本目录运行：
 
 ```sh
 nsh build

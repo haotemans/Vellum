@@ -4,7 +4,7 @@
 
 ## 决策
 
-新工作台选择 [Longbridge Native Shell](https://github.com/longbridge/nsh) 的官方 [v0.9.0](https://github.com/longbridge/nsh/releases/tag/v0.9.0)。TypeScript/TSX 和 NSH Signals 负责视图，Rust [nshm](https://nsh.dev/zh-CN/docs/nshm/) 提供类型化的本机模块。使用 SQLite/rusqlite 的 `huige-core` 保持为业务唯一权威；不用 Flutter、Dart、Electron、Tauri、WebView、远程中继或鼠标模拟。Windows x64 为主要验收环境。
+新工作台选择 [Longbridge Native Shell](https://github.com/longbridge/nsh) 的官方 [v0.10.1](https://github.com/longbridge/nsh/releases/tag/v0.10.1)。TypeScript/TSX 和 NSH Signals 负责视图，Rust [nshm](https://nsh.dev/zh-CN/docs/nshm/) 提供类型化的本机模块。使用 SQLite/rusqlite 的 `huige-core` 保持为业务唯一权威；不用 Flutter、Dart、Electron、Tauri、WebView、远程中继或鼠标模拟。Windows x64 为主要验收环境。
 
 根目录 `Cargo.toml` 转为纯 virtual workspace，独立保留 `apps/cli` 与 `crates/*`，不再维护独立的 `huige-gpui-poc` 桌面入口；`Windows EXE` 工作流改为使用 `nsh package --target windows` 打包 `apps/workbench` 并与 `huige-cli.exe` 组成便携包。临时 UI 状态只在视图层：键盘焦点、滚动、正在组字或未保存输入不属于跨进程事实。
 

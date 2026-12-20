@@ -17,7 +17,7 @@
 
 - **Windows 桌面版**：从目标提交的 Actions 下载 `huige-windows-x64`，完整解压到一个新目录，双击 `Huige.exe`；保留同级的 `nsh/`。使用脚本时运行 `.\scripts\download-dist.ps1 -RunId <运行编号>`，它会创建独立的 `dist/huige-windows-x64-<运行编号>/`，不改动旧目录。
 - **便携版**：下载 `huige-windows-portable-x64` 或给下载脚本加 `-Portable`。数据保存在程序同目录的 `data/`；升级不要覆盖旧目录。
-- **从源码本地调试**：安装 Rust stable 与 Longbridge NSH v0.9.0 后，在 `apps/workbench` 运行 `nsh run` 或 `nsh test -j 1`；核心测试运行 `cargo test --locked --workspace`。
+- **从源码本地调试**：安装 Rust stable 与 Longbridge NSH v0.10.1 后，在 `apps/workbench` 运行 `nsh run` 或 `nsh test -j 1`；核心测试运行 `cargo test --locked --workspace`。
 
 ## 离线标签词库
 

@@ -6,7 +6,7 @@
 
 ```sh
 sh scripts/test-huige32-foundation.sh
-# 已安装官方 NSH 0.9.0、TypeScript 5.9，且依赖缓存完整时：
+# 已安装官方 NSH 0.10.1、TypeScript 5.9，且依赖缓存完整时：
 sh scripts/test-huige32-foundation.sh --nsh
 ```
 

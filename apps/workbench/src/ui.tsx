@@ -1,5 +1,5 @@
 import { Image, Text, View, type ImageAsset, type ViewStyle } from "nsh";
-import { Button, Slider, Switch } from "nsh/base";
+import { Button, Slider, Switch, Tooltip } from "nsh/base";
 
 export type ThemeId = "apple" | "sony" | "muji" | "linear";
 
@@ -254,6 +254,22 @@ export const row = { flexDirection: "row", alignItems: "center", gap: 6 } as con
 export const caption = { fontSize: 12, color: colors.muted };
 export const heading = { fontSize: 13, fontWeight: 600, color: colors.ink };
 
+export function hintTooltip(text: string, t: ThemePalette = THEMES.apple) {
+  return (
+    <Tooltip
+      style={{
+        backgroundColor: t.dark ? "#1E2230" : "#232036",
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 7,
+        boxShadow: "0 4px 12px rgba(0, 0, 0, 0.20)",
+      }}
+    >
+      <Text style={{ fontSize: 11.5, color: "#FFFFFF" }}>{text}</Text>
+    </Tooltip>
+  );
+}
+
 export function Action(props: {
   label: string;
   accessibilityLabel?: string;
@@ -272,7 +288,7 @@ export function Action(props: {
   return (
     <Button
       accessibilityLabel={props.accessibilityLabel ?? props.label}
-      tooltip={props.icon ? props.label : undefined}
+      tooltip={props.icon ? hintTooltip(props.label, t) : undefined}
       selected={props.selected}
       disabled={props.disabled}
       onPress={props.onPress}
