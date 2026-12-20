@@ -1,0 +1,4578 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>绘格 · 多端工作台 UI 原型</title>
+<style>
+  :root {
+    --ink: #1D1D1F;
+    --ink-soft: #42424A;
+    --muted: #6E6E73;
+    --edge: rgba(60, 60, 67, 0.11);
+    --edge-strong: rgba(60, 60, 67, 0.19);
+    --paper: #FFFFFF;
+    --wash: #F5F5F7;
+    --canvas-bg: #F2F2F7;
+    --purple: #6858DC;
+    --purple-hover: #5848CC;
+    --purple-tint: rgba(104, 88, 220, 0.12);
+    --purple-ring: rgba(104, 88, 220, 0.24);
+    --alert: #925016;
+    --alert-bg: rgba(255, 246, 235, 0.92);
+    --alert-edge: rgba(243, 212, 176, 0.9);
+    --ok: #1E7A50;
+    --ok-bg: #ECFDF3;
+    --glass-hi: inset 0 1px 0 rgba(255, 255, 255, 0.88);
+    --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.045), 0 0.5px 1px rgba(0, 0, 0, 0.05);
+    --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.10), 0 2px 8px rgba(0, 0, 0, 0.05);
+    --shadow-capsule: 0 10px 30px rgba(24, 22, 42, 0.13), 0 1px 3px rgba(24, 22, 42, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    --radius-sm: 10px;
+    --radius-md: 14px;
+    --radius-lg: 20px;
+    --radius-pill: 999px;
+    --ctrl-h: 32px;
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    font-family: var(--font-ui);
+    color: var(--ink);
+    background: #1C1B26;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ===== Top Review Harness Bar ===== */
+  .review-bar {
+    height: 48px;
+    background: #171620;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    gap: 12px;
+    color: #E5E3F2;
+    font-size: 12px;
+    user-select: none;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .review-bar::-webkit-scrollbar { display: none; }
+  .review-left, .review-center, .review-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .review-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    font-size: 13px;
+    color: #FFFFFF;
+    white-space: nowrap;
+  }
+  .review-badge {
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(104, 88, 220, 0.25);
+    color: #C7BFFF;
+    border: 1px solid rgba(104, 88, 220, 0.45);
+  }
+  .seg-dark {
+    display: inline-flex;
+    background: rgba(255,255,255,0.06);
+    padding: 3px;
+    border-radius: 9px;
+    border: 1px solid rgba(255,255,255,0.08);
+    gap: 2px;
+  }
+  .seg-dark button {
+    border: none;
+    background: transparent;
+    color: #B4B0C8;
+    font: inherit;
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.16s ease;
+    white-space: nowrap;
+  }
+  .seg-dark button:hover { color: #FFFFFF; background: rgba(255,255,255,0.06); }
+  .seg-dark button.active {
+    background: var(--purple);
+    color: #FFFFFF;
+    font-weight: 500;
+  }
+  .toggle-pill {
+    border: 1px solid rgba(255,255,255,0.14);
+    background: rgba(255,255,255,0.05);
+    color: #D2CFE3;
+    font: inherit;
+    font-size: 12px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.16s ease;
+    white-space: nowrap;
+  }
+  .toggle-pill:hover { background: rgba(255,255,255,0.1); color: #FFF; }
+  .toggle-pill.active {
+    background: rgba(104, 88, 220, 0.28);
+    border-color: #8E80F0;
+    color: #FFFFFF;
+  }
+
+  /* ===== Stage & Device Shell ===== */
+  .stage {
+    height: calc(100vh - 48px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    overflow: auto;
+    background:
+      radial-gradient(circle at 18% 20%, rgba(169, 190, 217, 0.18), transparent 42%),
+      radial-gradient(circle at 82% 78%, rgba(223, 180, 202, 0.16), transparent 44%),
+      radial-gradient(circle at 50% 50%, rgba(104, 88, 220, 0.10), transparent 60%),
+      #1E1D29;
+  }
+
+  .device-frame {
+    position: relative;
+    background: var(--wash);
+    border-radius: 16px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), height 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.28s ease;
+  }
+  .device-frame[data-device="desktop"] {
+    width: min(1240px, 100%);
+    height: min(760px, 100%);
+    border-radius: 14px;
+  }
+  .device-frame[data-device="tablet"] {
+    width: min(820px, 100%);
+    height: min(760px, 100%);
+    border-radius: 22px;
+    border: 8px solid #121118;
+  }
+  .device-frame[data-device="mobile"] {
+    width: 390px;
+    max-width: 100%;
+    height: min(780px, 100%);
+    border-radius: 36px;
+    border: 8px solid #121118;
+    --ctrl-h: 40px;
+  }
+
+  /* ===== Deep Liquid Glass & Detached Floating Islands ===== */
+  .device-frame[data-surface="glass"] {
+    background:
+      radial-gradient(circle at 16% 18%, rgba(169, 190, 217, 0.52), transparent 44%),
+      radial-gradient(circle at 84% 20%, rgba(223, 180, 202, 0.46), transparent 46%),
+      radial-gradient(circle at 72% 84%, rgba(172, 198, 173, 0.40), transparent 48%),
+      radial-gradient(circle at 26% 80%, rgba(237, 206, 156, 0.36), transparent 46%),
+      linear-gradient(135deg, #F3F2FA 0%, #ECEBF8 100%);
+  }
+  .device-frame[data-surface="glass"] .app-topbar {
+    margin: 10px 12px 0;
+    height: 46px;
+    border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, 0.78);
+    background: rgba(255, 255, 255, 0.46);
+    backdrop-filter: blur(36px) saturate(210%);
+    -webkit-backdrop-filter: blur(36px) saturate(210%);
+    box-shadow: 0 8px 24px rgba(32, 28, 56, 0.06), inset 0 1px 1px rgba(255, 255, 255, 0.92);
+  }
+  .device-frame[data-device="mobile"][data-surface="glass"] .app-topbar {
+    margin: 0;
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+    border-top: none;
+    height: 76px;
+  }
+  .device-frame[data-surface="glass"] .inspector {
+    margin: 10px 12px 12px 0;
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, 0.76);
+    background: rgba(255, 255, 255, 0.44);
+    backdrop-filter: blur(38px) saturate(210%);
+    -webkit-backdrop-filter: blur(38px) saturate(210%);
+    box-shadow: 0 14px 36px rgba(32, 28, 56, 0.08), inset 0 1px 1px rgba(255, 255, 255, 0.92);
+    overflow: hidden;
+  }
+  .device-frame[data-device="tablet"][data-surface="glass"] .inspector {
+    margin: 10px;
+    border-radius: 20px;
+  }
+  .device-frame[data-surface="glass"] .comic-sidebar {
+    margin: 10px 0 12px 12px;
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, 0.76);
+    background: rgba(255, 255, 255, 0.44);
+    backdrop-filter: blur(36px) saturate(205%);
+    -webkit-backdrop-filter: blur(36px) saturate(205%);
+    box-shadow: 0 12px 30px rgba(32, 28, 56, 0.07), inset 0 1px 1px rgba(255, 255, 255, 0.90);
+    overflow: hidden;
+  }
+  .device-frame[data-surface="glass"] .mobile-sheet {
+    background: rgba(255, 255, 255, 0.54);
+    backdrop-filter: blur(38px) saturate(215%);
+    -webkit-backdrop-filter: blur(38px) saturate(215%);
+    border-top: 1px solid rgba(255, 255, 255, 0.85);
+  }
+  .device-frame[data-surface="glass"] .floating-capsule,
+  .device-frame[data-surface="glass"] .recent-strip {
+    background: rgba(255, 255, 255, 0.50);
+    backdrop-filter: blur(36px) saturate(220%);
+    -webkit-backdrop-filter: blur(36px) saturate(220%);
+    border: 1px solid rgba(255, 255, 255, 0.82);
+    box-shadow: 0 12px 32px rgba(28, 24, 52, 0.11), inset 0 1px 1px rgba(255, 255, 255, 0.96);
+  }
+  .device-frame[data-surface="glass"] .card {
+    background: rgba(255, 255, 255, 0.54);
+    border: 1px solid rgba(255, 255, 255, 0.78);
+    box-shadow: 0 4px 14px rgba(28, 24, 52, 0.045), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  }
+  .device-frame[data-surface="glass"] textarea.prompt-box,
+  .device-frame[data-surface="glass"] select.ctrl-select,
+  .device-frame[data-surface="glass"] input.ctrl-input,
+  .device-frame[data-surface="glass"] .ratio-card,
+  .device-frame[data-surface="glass"] .tag-pill {
+    background: rgba(255, 255, 255, 0.52);
+    border-color: rgba(60, 60, 67, 0.11);
+  }
+  .device-frame[data-surface="glass"] .sticky-footer {
+    background: rgba(255, 255, 255, 0.48);
+    backdrop-filter: blur(28px) saturate(200%);
+    -webkit-backdrop-filter: blur(28px) saturate(200%);
+    border-top: 1px solid rgba(255, 255, 255, 0.70);
+  }
+  .device-frame[data-surface="glass"] .mobile-tabbar {
+    background: rgba(255, 255, 255, 0.54);
+    backdrop-filter: blur(36px) saturate(220%);
+    -webkit-backdrop-filter: blur(36px) saturate(220%);
+    border: 1px solid rgba(255, 255, 255, 0.86);
+  }
+
+  /* ===== 4 Distinct Design Directions (Apple Liquid Glass Base × Brand Palettes & Typography) ===== */
+
+  /* Theme 2: Sony / Pro Studio Dark Glass (暗光·极简) */
+  .device-frame[data-theme="sony"] {
+    --ink: #F2F4F8;
+    --ink-soft: #C8CDD8;
+    --muted: #8E95A8;
+    --edge: rgba(255, 255, 255, 0.11);
+    --edge-strong: rgba(255, 255, 255, 0.22);
+    --paper: #1B1D26;
+    --wash: #14161D;
+    --canvas-bg: #101218;
+    --purple: #4D9FFF;
+    --purple-hover: #3B8EF0;
+    --purple-tint: rgba(77, 159, 255, 0.18);
+    --purple-ring: rgba(77, 159, 255, 0.30);
+    --radius-sm: 8px;
+    --radius-md: 12px;
+  }
+  .device-frame[data-theme="sony"][data-surface="glass"] {
+    background:
+      radial-gradient(circle at 20% 20%, rgba(56, 118, 214, 0.34), transparent 44%),
+      radial-gradient(circle at 82% 24%, rgba(124, 92, 230, 0.28), transparent 46%),
+      radial-gradient(circle at 60% 86%, rgba(44, 154, 168, 0.24), transparent 48%),
+      #0D0F15;
+  }
+  .device-frame[data-theme="sony"][data-surface="glass"] .app-topbar,
+  .device-frame[data-theme="sony"][data-surface="glass"] .inspector,
+  .device-frame[data-theme="sony"][data-surface="glass"] .comic-sidebar,
+  .device-frame[data-theme="sony"][data-surface="glass"] .floating-capsule,
+  .device-frame[data-theme="sony"][data-surface="glass"] .recent-strip,
+  .device-frame[data-theme="sony"][data-surface="glass"] .mobile-sheet,
+  .device-frame[data-theme="sony"][data-surface="glass"] .mobile-tabbar {
+    background: rgba(24, 27, 36, 0.54);
+    border-color: rgba(255, 255, 255, 0.14);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+  .device-frame[data-theme="sony"][data-surface="glass"] .card {
+    background: rgba(32, 36, 48, 0.52);
+    border-color: rgba(255, 255, 255, 0.11);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  }
+  .device-frame[data-theme="sony"][data-surface="glass"] textarea.prompt-box,
+  .device-frame[data-theme="sony"][data-surface="glass"] select.ctrl-select,
+  .device-frame[data-theme="sony"][data-surface="glass"] input.ctrl-input,
+  .device-frame[data-theme="sony"][data-surface="glass"] .ratio-card,
+  .device-frame[data-theme="sony"][data-surface="glass"] .tag-pill,
+  .device-frame[data-theme="sony"] .sticky-footer {
+    background: rgba(16, 18, 25, 0.56);
+    border-color: rgba(255, 255, 255, 0.12);
+    color: var(--ink);
+  }
+  .device-frame[data-theme="sony"] .topbar-nav,
+  .device-frame[data-theme="sony"] .seg-light {
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .device-frame[data-theme="sony"] .nav-btn.active,
+  .device-frame[data-theme="sony"] .seg-light button.active {
+    background: rgba(255, 255, 255, 0.16);
+    color: #FFFFFF;
+  }
+  .device-frame[data-theme="sony"] .primary-btn {
+    background: linear-gradient(180deg, #5AA6FF 0%, #3178E6 100%);
+    box-shadow: 0 6px 18px rgba(49, 120, 230, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  }
+  .device-frame[data-theme="sony"] .card-title {
+    letter-spacing: 0.04em;
+    font-size: 12px;
+    text-transform: uppercase;
+  }
+  .device-frame[data-theme="sony"] .field-label strong,
+  .device-frame[data-theme="sony"] .zoom-readout {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  /* Theme 3: MUJI / Kyoto Warm Paper Studio (暖纸·画室) */
+  .device-frame[data-theme="muji"] {
+    --ink: #2C2620;
+    --ink-soft: #594F45;
+    --muted: #877B6E;
+    --edge: rgba(92, 74, 56, 0.13);
+    --edge-strong: rgba(92, 74, 56, 0.24);
+    --paper: #FFFDF9;
+    --wash: #F7F2EA;
+    --canvas-bg: #F3ECE1;
+    --purple: #C65D3B;
+    --purple-hover: #B14E2E;
+    --purple-tint: rgba(198, 93, 59, 0.13);
+    --purple-ring: rgba(198, 93, 59, 0.24);
+    --radius-md: 16px;
+  }
+  .device-frame[data-theme="muji"][data-surface="glass"] {
+    background:
+      radial-gradient(circle at 18% 16%, rgba(237, 206, 156, 0.56), transparent 46%),
+      radial-gradient(circle at 82% 22%, rgba(226, 179, 158, 0.44), transparent 46%),
+      radial-gradient(circle at 65% 86%, rgba(182, 202, 174, 0.38), transparent 48%),
+      #F7F1E7;
+  }
+  .device-frame[data-theme="muji"][data-surface="glass"] .app-topbar,
+  .device-frame[data-theme="muji"][data-surface="glass"] .inspector,
+  .device-frame[data-theme="muji"][data-surface="glass"] .comic-sidebar,
+  .device-frame[data-theme="muji"][data-surface="glass"] .floating-capsule,
+  .device-frame[data-theme="muji"][data-surface="glass"] .recent-strip,
+  .device-frame[data-theme="muji"][data-surface="glass"] .mobile-sheet,
+  .device-frame[data-theme="muji"][data-surface="glass"] .mobile-tabbar {
+    background: rgba(255, 251, 245, 0.56);
+    border-color: rgba(255, 252, 246, 0.86);
+  }
+  .device-frame[data-theme="muji"] .primary-btn {
+    background: linear-gradient(180deg, #D56E4C 0%, #B74F2E 100%);
+    box-shadow: 0 6px 16px rgba(198, 93, 59, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+  }
+  .device-frame[data-theme="muji"] .card-title,
+  .device-frame[data-theme="muji"] .mobile-title {
+    font-family: "Songti SC", "Noto Serif SC", Georgia, serif;
+    font-size: 13.5px;
+    letter-spacing: 0.02em;
+  }
+  .device-frame[data-theme="muji"] .card { padding: 12px 13px; gap: 9px; }
+
+  /* Theme 4: Linear / Raycast Ice-Slate High Density (冰灰·高密) */
+  .device-frame[data-theme="linear"] {
+    --ink: #111827;
+    --ink-soft: #374151;
+    --muted: #6B7280;
+    --edge: rgba(17, 24, 39, 0.09);
+    --edge-strong: rgba(17, 24, 39, 0.17);
+    --paper: #FFFFFF;
+    --wash: #F3F5F9;
+    --canvas-bg: #EDF0F6;
+    --purple: #3B5BFF;
+    --purple-hover: #2C4AE8;
+    --purple-tint: rgba(59, 91, 255, 0.11);
+    --purple-ring: rgba(59, 91, 255, 0.22);
+    --radius-sm: 7px;
+    --radius-md: 10px;
+    --ctrl-h: 29px;
+  }
+  .device-frame[data-theme="linear"][data-surface="glass"] {
+    background:
+      radial-gradient(circle at 14% 14%, rgba(147, 197, 253, 0.42), transparent 44%),
+      radial-gradient(circle at 86% 24%, rgba(196, 181, 253, 0.34), transparent 46%),
+      radial-gradient(circle at 55% 90%, rgba(165, 243, 252, 0.32), transparent 48%),
+      #EEF2F8;
+  }
+  .device-frame[data-theme="linear"] .inspector { width: 312px; }
+  .device-frame[data-theme="linear"] .inspector-scroll { padding: 8px 10px 10px; gap: 7px; }
+  .device-frame[data-theme="linear"] .card { padding: 8px 10px; gap: 6px; border-radius: 10px; }
+  .device-frame[data-theme="linear"] .primary-btn {
+    border-radius: 9px;
+    height: 34px;
+    background: linear-gradient(180deg, #4B69FF 0%, #2F4CE6 100%);
+    box-shadow: 0 5px 14px rgba(59, 91, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+  }
+  .device-frame[data-theme="linear"] .card-title { font-size: 12px; }
+
+  /* macOS Traffic Lights & iOS Dynamic Island / Home Indicator */
+  .mac-lights {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding-right: 8px;
+  }
+  .mac-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.14);
+  }
+  .mac-dot.red { background: #FF5F57; }
+  .mac-dot.yellow { background: #FEBC2E; }
+  .mac-dot.green { background: #28C840; }
+  .device-frame[data-device="mobile"] .mac-lights { display: none; }
+
+  .ios-island {
+    display: none;
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 96px;
+    height: 24px;
+    border-radius: 999px;
+    background: #0F0E14;
+    z-index: 70;
+    pointer-events: none;
+  }
+  .device-frame[data-device="mobile"] .ios-island { display: block; }
+  .device-frame[data-device="mobile"] .app-topbar {
+    padding-top: 30px;
+    height: 76px;
+  }
+
+  .ios-home-bar {
+    display: none;
+    width: 122px;
+    height: 4.5px;
+    border-radius: 99px;
+    background: rgba(29, 29, 31, 0.26);
+    margin: 2px auto 6px;
+    flex-shrink: 0;
+  }
+  .device-frame[data-device="mobile"] .ios-home-bar { display: block; }
+
+  /* ===== Module Annotation Tags ===== */
+  .anno-tag {
+    display: none;
+    position: absolute;
+    z-index: 60;
+    background: #1B1830;
+    color: #FFFFFF;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: 5px;
+    border: 1px solid #8D7FF0;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+    pointer-events: none;
+    letter-spacing: 0.2px;
+    white-space: nowrap;
+  }
+  .device-frame.show-anno .anno-tag { display: inline-flex; align-items: center; }
+
+  /* ===== App Topbar ===== */
+  .app-topbar {
+    position: relative;
+    height: 50px;
+    background: var(--paper);
+    border-bottom: 1px solid var(--edge);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .device-frame[data-device="mobile"] .app-topbar {
+    height: 48px;
+    padding: 0 14px;
+  }
+  .topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 84px;
+  }
+  .topbar-nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: var(--radius-pill);
+    background: rgba(118, 118, 128, 0.10);
+    box-shadow: inset 0 0.5px 1px rgba(0, 0, 0, 0.06);
+  }
+  .device-frame[data-device="mobile"] .topbar-nav { display: none; }
+  .mobile-title {
+    display: none;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+    align-items: center;
+    gap: 8px;
+  }
+  .device-frame[data-device="mobile"] .mobile-title { display: inline-flex; }
+
+  .nav-btn {
+    height: 28px;
+    padding: 0 13px;
+    border-radius: var(--radius-pill);
+    border: none;
+    background: transparent;
+    color: var(--ink-soft);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    white-space: nowrap;
+  }
+  .nav-btn:hover { color: var(--ink); }
+  .nav-btn.active {
+    background: var(--paper);
+    color: var(--purple);
+    font-weight: 600;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.09), 0 0.5px 1px rgba(0, 0, 0, 0.05);
+  }
+
+  .topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .icon-btn {
+    height: var(--ctrl-h);
+    min-width: var(--ctrl-h);
+    padding: 0 9px;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-soft);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+  }
+  .icon-btn:hover { background: var(--wash); color: var(--ink); }
+  .icon-btn.active {
+    background: var(--purple-tint);
+    color: var(--purple);
+    border-color: rgba(104, 88, 220, 0.22);
+    font-weight: 600;
+  }
+  .icon-btn.bordered {
+    border-color: var(--edge);
+    background: var(--paper);
+  }
+  .icon-btn.bordered:hover { border-color: var(--edge-strong); background: var(--wash); }
+  .tablet-drawer-trigger { display: none; }
+  .device-frame[data-device="tablet"] .tablet-drawer-trigger { display: inline-flex; }
+
+  /* ===== Top Sync / Conflict Banner ===== */
+  .sync-banner {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 14px;
+    background: var(--alert-bg);
+    border-bottom: 1px solid var(--alert-edge);
+    color: var(--alert);
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+  .sync-banner.visible { display: flex; }
+  .sync-banner-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .mini-btn {
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid var(--edge-strong);
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .mini-btn:hover { background: var(--wash); }
+  .mini-btn.primary {
+    background: var(--purple);
+    border-color: var(--purple);
+    color: #FFF;
+  }
+  .mini-btn.primary:hover { background: var(--purple-hover); }
+
+  /* ===== Main Workspace Body ===== */
+  .workspace-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    position: relative;
+    overflow: hidden;
+  }
+  .device-frame[data-device="mobile"] .workspace-body {
+    flex-direction: column;
+  }
+
+  /* ===== Left Comic Sidebar ===== */
+  .comic-sidebar {
+    width: 224px;
+    background: var(--paper);
+    border-right: 1px solid var(--edge);
+    display: none;
+    flex-direction: column;
+    flex-shrink: 0;
+    position: relative;
+  }
+  .comic-sidebar.open { display: flex; }
+  .device-frame[data-device="mobile"] .comic-sidebar {
+    width: 100%;
+    height: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--edge);
+  }
+  .sidebar-head {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--edge);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .storyboard-list {
+    padding: 10px;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1;
+  }
+  .device-frame[data-device="mobile"] .storyboard-list {
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 8px 12px;
+  }
+  .story-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px;
+    border-radius: 10px;
+    border: 1px solid var(--edge);
+    background: var(--paper);
+    cursor: pointer;
+    transition: all 0.15s ease;
+    flex-shrink: 0;
+  }
+  .story-item:hover { border-color: var(--edge-strong); background: var(--wash); }
+  .story-item.active {
+    border-color: var(--purple);
+    background: var(--purple-tint);
+  }
+  .story-thumb {
+    width: 44px;
+    height: 54px;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid var(--edge);
+    flex-shrink: 0;
+  }
+  .story-meta { font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
+  .story-meta strong { font-size: 12.5px; color: var(--ink); }
+  .story-meta span { font-size: 11px; color: var(--muted); }
+
+  /* ===== Central Canvas / Content Area ===== */
+  .canvas-stage {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background: var(--canvas-bg);
+    overflow: hidden;
+  }
+  .device-frame[data-surface="glass"] .canvas-stage {
+    background: transparent;
+  }
+  .device-frame[data-device="mobile"] .canvas-stage {
+    flex: 0 0 38%;
+  }
+  .device-frame[data-device="mobile"] .canvas-stage.full-mobile {
+    flex: 1;
+  }
+
+  .canvas-viewport {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    overflow: hidden;
+  }
+  .device-frame[data-device="mobile"] .canvas-viewport {
+    padding: 10px 12px;
+  }
+
+  .art-frame {
+    position: relative;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: var(--shadow-md);
+    border: 1px solid rgba(255,255,255,0.75);
+    transition: transform 0.2s ease;
+    max-width: 100%;
+    max-height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #FFF;
+  }
+  .art-frame svg {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    height: auto;
+  }
+
+  /* Floating Capsule Toolbar */
+  .floating-capsule {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 20;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 6px;
+    border-radius: var(--radius-pill);
+    background: var(--paper);
+    border: 1px solid var(--edge);
+    box-shadow: var(--shadow-capsule);
+  }
+  .device-frame[data-device="mobile"] .floating-capsule {
+    top: 8px;
+    padding: 3px 5px;
+  }
+  .capsule-btn {
+    height: 28px;
+    padding: 0 9px;
+    border-radius: var(--radius-pill);
+    border: none;
+    background: transparent;
+    color: var(--ink-soft);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .capsule-btn:hover { background: var(--wash); color: var(--ink); }
+  .capsule-sep { width: 1px; height: 14px; background: var(--edge); margin: 0 2px; }
+  .zoom-readout {
+    font-size: 11.5px;
+    color: var(--muted);
+    padding: 0 6px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Bottom Recent Image Strip */
+  .recent-strip {
+    position: relative;
+    margin: 0 14px 12px;
+    padding: 8px 10px;
+    border-radius: var(--radius-md);
+    background: var(--paper);
+    border: 1px solid var(--edge);
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .device-frame[data-device="mobile"] .recent-strip {
+    display: none;
+  }
+  .recent-thumbs {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    overflow-x: auto;
+  }
+  .recent-thumb {
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 2px solid transparent;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: all 0.15s ease;
+    background: var(--wash);
+  }
+  .recent-thumb:hover { transform: translateY(-1px); }
+  .recent-thumb.active {
+    border-color: var(--purple);
+    box-shadow: 0 0 0 2px var(--purple-ring);
+  }
+  .recent-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .recent-meta {
+    font-size: 11.5px;
+    color: var(--muted);
+    text-align: right;
+  }
+  .recent-meta strong { display: block; color: var(--ink); font-size: 12px; font-weight: 600; }
+
+  /* ===== Single Right Inspector / Assistant (Desktop & Tablet Drawer) ===== */
+  .inspector-backdrop {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: rgba(25, 23, 38, 0.24);
+    z-index: 25;
+  }
+  .device-frame[data-device="tablet"] .inspector-backdrop.open { display: block; }
+
+  .inspector {
+    position: relative;
+    width: 332px;
+    background: var(--paper);
+    border-left: 1px solid var(--edge);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    z-index: 30;
+  }
+  .inspector.hidden-for-gallery { display: none; }
+  .device-frame[data-device="tablet"] .inspector {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 340px;
+    box-shadow: -12px 0 32px rgba(25, 23, 38, 0.14);
+    transform: translateX(100%);
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .device-frame[data-device="tablet"] .inspector.drawer-open {
+    transform: translateX(0);
+  }
+  .device-frame[data-device="mobile"] .inspector {
+    display: none;
+  }
+
+  /* Mobile Bottom Sheet */
+  .mobile-sheet {
+    display: none;
+    flex: 1;
+    min-height: 0;
+    background: var(--paper);
+    border-top: 1px solid var(--edge);
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -8px 24px rgba(41, 39, 57, 0.08);
+    flex-direction: column;
+    position: relative;
+    overflow: hidden;
+  }
+  .device-frame[data-device="mobile"] .mobile-sheet.active {
+    display: flex;
+  }
+  .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 99px;
+    background: #D8D5E6;
+    margin: 7px auto 4px;
+    flex-shrink: 0;
+  }
+
+  /* Segmented Control */
+  .seg-wrap {
+    padding: 10px 12px 8px;
+    border-bottom: 1px solid var(--edge);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .seg-light {
+    flex: 1;
+    display: flex;
+    background: rgba(118, 118, 128, 0.11);
+    padding: 2.5px;
+    border-radius: 10px;
+    border: none;
+    gap: 2px;
+  }
+  .seg-light button {
+    flex: 1;
+    height: 27px;
+    border: none;
+    background: transparent;
+    border-radius: 8px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .seg-light button.active {
+    background: var(--paper);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1.5px 4px rgba(0, 0, 0, 0.10), 0 0.5px 1px rgba(0, 0, 0, 0.06);
+  }
+  .tab-dot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    margin-left: 3px;
+    border-radius: 999px;
+    background: var(--purple-tint);
+    color: var(--purple);
+    font-size: 10px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .adv-toggle-btn {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 2px 0;
+    cursor: pointer;
+  }
+  .adv-toggle-btn:hover { color: var(--ink); }
+
+  .inspector-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 10px 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .card {
+    background: var(--paper);
+    border: 1px solid var(--edge);
+    border-radius: var(--radius-md);
+    padding: 10px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    position: relative;
+    transition: background-color 0.25s ease, border-color 0.15s ease;
+  }
+  .card.flash {
+    background: var(--purple-tint);
+    border-color: var(--purple);
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .card-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .card-sub {
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  textarea.prompt-box {
+    width: 100%;
+    min-height: 66px;
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+    background: var(--wash);
+    padding: 8px 9px;
+    font: inherit;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--ink);
+    resize: vertical;
+    outline: none;
+  }
+  textarea.prompt-box:focus {
+    border-color: var(--purple);
+    background: var(--paper);
+    box-shadow: 0 0 0 3px var(--purple-ring);
+  }
+  .device-frame[data-device="mobile"] textarea.prompt-box {
+    font-size: 14px;
+    min-height: 58px;
+  }
+
+  /* ===== Bold Tokenized Interactive Prompt Box ===== */
+  .token-editor {
+    min-height: 82px;
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.56);
+    padding: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    align-items: center;
+    gap: 5px;
+    cursor: text;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+  }
+  .token-editor.neg { min-height: 54px; }
+  .token-editor:focus-within {
+    border-color: var(--purple);
+    background: rgba(255, 255, 255, 0.78);
+    box-shadow: 0 0 0 3px var(--purple-ring);
+  }
+  .device-frame[data-theme="sony"] .token-editor {
+    background: rgba(16, 18, 26, 0.54);
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+  .device-frame[data-theme="sony"] .token-editor:focus-within {
+    background: rgba(22, 25, 36, 0.78);
+  }
+  .ptoken {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 26px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(60, 60, 67, 0.10);
+    background: rgba(255, 255, 255, 0.76);
+    color: var(--ink);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    transition: all 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+    max-width: 100%;
+  }
+  .ptoken:hover {
+    border-color: var(--purple);
+    color: var(--purple);
+    transform: translateY(-0.5px);
+  }
+  .ptoken.is-artist {
+    background: var(--purple-tint);
+    border-color: rgba(104, 88, 220, 0.28);
+    color: var(--purple);
+    font-weight: 600;
+  }
+  .ptoken.is-weighted:not(.is-artist) {
+    background: rgba(104, 88, 220, 0.08);
+    border-color: rgba(104, 88, 220, 0.32);
+    color: var(--ink);
+  }
+  .ptoken.is-active {
+    background: var(--purple);
+    border-color: var(--purple);
+    color: #FFFFFF;
+    box-shadow: 0 3px 10px var(--purple-ring);
+  }
+  .device-frame[data-theme="sony"] .ptoken {
+    background: rgba(255, 255, 255, 0.09);
+    border-color: rgba(255, 255, 255, 0.12);
+    color: var(--ink);
+  }
+  .device-frame[data-theme="sony"] .ptoken.is-artist {
+    background: rgba(77, 159, 255, 0.22);
+    border-color: rgba(77, 159, 255, 0.42);
+    color: #93C5FD;
+  }
+  .ptoken-w {
+    font-size: 10.5px;
+    font-weight: 600;
+    opacity: 0.85;
+    font-variant-numeric: tabular-nums;
+    padding: 0 4px;
+    border-radius: 99px;
+    background: rgba(104, 88, 220, 0.12);
+  }
+  .ptoken.is-active .ptoken-w {
+    background: rgba(255, 255, 255, 0.24);
+    color: #FFFFFF;
+  }
+  .device-frame[data-device="mobile"] .ptoken {
+    min-height: 31px;
+    padding: 3px 11px;
+    font-size: 12.5px;
+  }
+  .token-inline-input {
+    flex: 1;
+    min-width: 82px;
+    height: 26px;
+    border: none;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+    padding: 0 4px;
+  }
+  .token-inline-input::placeholder { color: var(--muted); opacity: 0.78; }
+  .wf-del-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 1px solid var(--edge);
+    background: rgba(255, 255, 255, 0.56);
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+  .wf-del-icon:hover { color: #D9383A; border-color: rgba(217, 56, 58, 0.45); background: rgba(217, 56, 58, 0.08); }
+  .device-frame[data-theme="sony"] .wf-del-icon { background: rgba(255, 255, 255, 0.08); }
+
+  /* Artist Weight Chips */
+  .chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .device-frame[data-device="mobile"] .chip-row.scrollable {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+  .artist-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: var(--radius-pill);
+    background: var(--purple-tint);
+    border: 1px solid rgba(104, 88, 220, 0.22);
+    color: var(--purple);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .device-frame[data-device="mobile"] .artist-chip {
+    height: 32px;
+    padding: 0 11px;
+    font-size: 12.5px;
+  }
+  .artist-chip.active {
+    background: var(--purple);
+    color: #FFFFFF;
+  }
+  /* ===== Refined Liquid Glass Artist Weight Popover ===== */
+  .weight-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 75;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 20px 358px 20px 20px;
+    background: rgba(16, 15, 28, 0.10);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.20s ease;
+  }
+  .device-frame[data-device="tablet"] .weight-overlay,
+  .device-frame[data-device="mobile"] .weight-overlay {
+    justify-content: center;
+    align-items: flex-end;
+    padding: 16px 16px 76px;
+  }
+  .weight-overlay.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .weight-float-card {
+    width: min(312px, 100%);
+    padding: 16px;
+    border-radius: 26px;
+    background: rgba(255, 255, 255, 0.66);
+    backdrop-filter: blur(44px) saturate(230%);
+    -webkit-backdrop-filter: blur(44px) saturate(230%);
+    border: 1px solid rgba(255, 255, 255, 0.88);
+    box-shadow:
+      0 26px 60px rgba(24, 20, 48, 0.20),
+      0 4px 14px rgba(24, 20, 48, 0.08),
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.96);
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    transform: scale(0.90) translateY(12px);
+    opacity: 0;
+    transition: transform 0.30s cubic-bezier(0.22, 1.28, 0.36, 1), opacity 0.18s ease;
+  }
+  .weight-overlay.open .weight-float-card {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+  .device-frame[data-surface="solid"] .weight-float-card {
+    background: var(--paper);
+    border-color: var(--edge-strong);
+  }
+  .device-frame[data-theme="sony"] .weight-float-card {
+    background: rgba(24, 27, 38, 0.72);
+    border-color: rgba(255, 255, 255, 0.18);
+    box-shadow: 0 26px 64px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+  .device-frame[data-theme="muji"] .weight-float-card {
+    background: rgba(255, 250, 242, 0.76);
+  }
+  .wf-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .wf-title-col { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .wf-kicker { font-size: 11px; color: var(--muted); font-weight: 500; }
+  .wf-name {
+    font-size: 15.5px;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: -0.02em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .wf-val-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .wf-big-val {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--purple);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.03em;
+    line-height: 1;
+    transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .wf-big-val.pop { transform: scale(1.12); }
+  .wf-reset-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 1px solid var(--edge);
+    background: rgba(255, 255, 255, 0.56);
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+  .wf-reset-icon:hover { color: var(--purple); border-color: var(--purple); transform: rotate(-40deg); }
+  .wf-reset-icon.is-default { opacity: 0.35; pointer-events: none; }
+  .device-frame[data-theme="sony"] .wf-reset-icon { background: rgba(255, 255, 255, 0.08); }
+
+  /* Tactile Scrubber Row: [ - ] [ Thick Control Center Bar ] [ + ] */
+  .wf-scrubber-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .wf-circle-step {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.72);
+    background: rgba(255, 255, 255, 0.58);
+    color: var(--ink);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+    transition: all 0.14s ease;
+  }
+  .wf-circle-step:hover { border-color: var(--purple); color: var(--purple); transform: scale(1.06); }
+  .wf-circle-step:active { transform: scale(0.93); }
+  .device-frame[data-theme="sony"] .wf-circle-step {
+    background: rgba(255, 255, 255, 0.10);
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+
+  .wf-slider-wrap {
+    flex: 1;
+    position: relative;
+    height: 48px;
+    border-radius: 17px;
+    background: rgba(118, 118, 128, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.62);
+    box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.08);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+  }
+  .device-frame[data-theme="sony"] .wf-slider-wrap {
+    background: rgba(255, 255, 255, 0.10);
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+  .wf-slider-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    background: linear-gradient(90deg, var(--purple) 0%, #8E80F5 100%);
+    border-radius: 16px;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding-right: 6px;
+    transition: width 0.05s linear;
+  }
+  .wf-slider-fill::after {
+    content: "";
+    width: 4px;
+    height: 22px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+  }
+  .device-frame[data-theme="sony"] .wf-slider-fill {
+    background: linear-gradient(90deg, #3178E6 0%, #74BAFF 100%);
+  }
+  .device-frame[data-theme="muji"] .wf-slider-fill {
+    background: linear-gradient(90deg, #B74F2E 0%, #E18666 100%);
+  }
+  .device-frame[data-theme="linear"] .wf-slider-fill {
+    background: linear-gradient(90deg, #2F4CE6 0%, #6A82FF 100%);
+  }
+  .wf-ruler {
+    position: absolute;
+    inset: 0;
+    background-image: repeating-linear-gradient(
+      90deg,
+      rgba(29, 29, 31, 0.14) 0px,
+      rgba(29, 29, 31, 0.14) 1px,
+      transparent 1px,
+      transparent 16px
+    );
+    background-position: 10px center;
+    background-size: 100% 10px;
+    background-repeat: no-repeat;
+    pointer-events: none;
+    opacity: 0.55;
+  }
+  .wf-range-native {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: ew-resize;
+    margin: 0;
+  }
+
+  /* Compact Inline Control-Center Capsule Sliders for CFG & Steps */
+  .param-scrubber {
+    position: relative;
+    height: 36px;
+    border-radius: 12px;
+    background: rgba(118, 118, 128, 0.13);
+    border: 1px solid rgba(255, 255, 255, 0.65);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.07);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    user-select: none;
+  }
+  .device-frame[data-theme="sony"] .param-scrubber {
+    background: rgba(255, 255, 255, 0.09);
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+  .device-frame[data-device="mobile"] .param-scrubber {
+    height: 40px;
+    border-radius: 13px;
+  }
+  .param-scrubber-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    background: linear-gradient(90deg, var(--purple) 0%, #8E80F5 100%);
+    border-radius: 11px;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding-right: 4px;
+    transition: width 0.05s linear;
+  }
+  .param-scrubber-fill::after {
+    content: "";
+    width: 3px;
+    height: 16px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.90);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  }
+  .device-frame[data-theme="sony"] .param-scrubber-fill {
+    background: linear-gradient(90deg, #3178E6 0%, #74BAFF 100%);
+  }
+  .device-frame[data-theme="muji"] .param-scrubber-fill {
+    background: linear-gradient(90deg, #B74F2E 0%, #E18666 100%);
+  }
+  .device-frame[data-theme="linear"] .param-scrubber-fill {
+    background: linear-gradient(90deg, #2F4CE6 0%, #6A82FF 100%);
+  }
+  .param-scrubber-meta {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 8px;
+    pointer-events: none;
+  }
+  .param-scrubber-tag,
+  .param-scrubber-val {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.78);
+    color: #1D1D1F;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    font-variant-numeric: tabular-nums;
+  }
+  .device-frame[data-theme="sony"] .param-scrubber-tag,
+  .device-frame[data-theme="sony"] .param-scrubber-val {
+    background: rgba(16, 18, 26, 0.72);
+    color: #F2F4F8;
+  }
+
+  .wf-presets {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .wf-preset-btn {
+    height: 30px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.65);
+    background: rgba(255, 255, 255, 0.48);
+    color: var(--ink-soft);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: all 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .device-frame[data-theme="sony"] .wf-preset-btn {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.12);
+    color: var(--ink);
+  }
+  .wf-preset-btn:hover { border-color: var(--purple); color: var(--purple); }
+  .wf-preset-btn:active { transform: scale(0.95); }
+  .wf-preset-btn.active {
+    background: var(--purple);
+    border-color: var(--purple);
+    color: #FFFFFF;
+    box-shadow: 0 3px 10px var(--purple-ring);
+  }
+
+  .wf-syntax {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: var(--muted);
+    background: rgba(118, 118, 128, 0.09);
+    border-radius: 10px;
+    padding: 6px 10px;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ===== Theme Picker Swatches inside Settings Modal ===== */
+  .theme-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 9px;
+  }
+  .theme-option {
+    border: 1.5px solid var(--edge);
+    border-radius: 14px;
+    padding: 9px;
+    background: var(--wash);
+    cursor: pointer;
+    text-align: left;
+    font: inherit;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    transition: all 0.16s ease;
+  }
+  .theme-option:hover { border-color: var(--purple); transform: translateY(-1px); }
+  .theme-option.active {
+    border-color: var(--purple);
+    background: var(--purple-tint);
+    box-shadow: 0 0 0 2px var(--purple-ring);
+  }
+  .theme-swatch {
+    height: 36px;
+    border-radius: 9px;
+    border: 1px solid rgba(255,255,255,0.6);
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 6px;
+  }
+  .theme-swatch-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.22);
+  }
+  .theme-option strong { font-size: 12.5px; color: var(--ink); display: block; }
+  .theme-option span { font-size: 11px; color: var(--muted); display: block; }
+
+    /* ===== NovelAI V5 / V4.5 Reference Card & iOS Toggle ===== */
+  .ref-item {
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.50);
+    padding: 8px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    transition: border-color 0.16s ease, opacity 0.16s ease;
+  }
+  .ref-item.disabled { opacity: 0.52; }
+  .ref-item.has-warn {
+    border-color: var(--alert-edge);
+    background: var(--alert-bg);
+  }
+  .device-frame[data-theme="sony"] .ref-item {
+    background: rgba(16, 18, 26, 0.52);
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+  .device-frame[data-theme="sony"] .ref-item.has-warn {
+    background: rgba(146, 80, 22, 0.22);
+    border-color: rgba(243, 212, 176, 0.45);
+  }
+  .ref-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ref-thumb {
+    width: 40px;
+    height: 40px;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--edge);
+    flex-shrink: 0;
+  }
+  .ref-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .ref-kind-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .kind-pill {
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 999px;
+    border: 1px solid var(--edge);
+    background: rgba(255, 255, 255, 0.56);
+    color: var(--muted);
+    font: inherit;
+    font-size: 10.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .kind-pill.active {
+    background: var(--purple-tint);
+    border-color: var(--purple);
+    color: var(--purple);
+    font-weight: 600;
+  }
+  .kind-pill.unsupported {
+    opacity: 0.42;
+    text-decoration: line-through;
+  }
+  .device-frame[data-theme="sony"] .kind-pill {
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--ink-soft);
+  }
+  .ref-warn-bar {
+    font-size: 11px;
+    color: var(--alert);
+    background: rgba(243, 212, 176, 0.32);
+    padding: 4px 8px;
+    border-radius: 7px;
+    line-height: 1.4;
+  }
+  .ref-advice-bar {
+    font-size: 11px;
+    color: var(--purple);
+    background: var(--purple-tint);
+    padding: 5px 8px;
+    border-radius: 8px;
+    line-height: 1.4;
+  }
+  /* Apple iOS-style Switch */
+  .ios-switch {
+    position: relative;
+    width: 38px;
+    height: 22px;
+    border-radius: 999px;
+    border: none;
+    background: rgba(120, 120, 128, 0.28);
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+    flex-shrink: 0;
+    padding: 0;
+  }
+  .ios-switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    box-shadow: 0 1.5px 4px rgba(0, 0, 0, 0.22);
+    transition: transform 0.22s cubic-bezier(0.22, 1.28, 0.36, 1);
+  }
+  .ios-switch.on { background: var(--purple); }
+  .ios-switch.on::after { transform: translateX(16px); }
+  .switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11.5px;
+    color: var(--ink-soft);
+  }
+
+  /* ===== Official NovelAI Character Prompts & 5x5 Position Grid ===== */
+  .char-card {
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.50);
+    padding: 8px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .device-frame[data-theme="sony"] .char-card {
+    background: rgba(16, 18, 26, 0.52);
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+  .pos-grid-5x5 {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 3px;
+    width: 90px;
+    padding: 4px;
+    border-radius: 9px;
+    background: rgba(118, 118, 128, 0.12);
+    border: 1px solid var(--edge);
+    flex-shrink: 0;
+  }
+  .pos-cell {
+    height: 14px;
+    border-radius: 3px;
+    border: none;
+    background: rgba(255, 255, 255, 0.58);
+    cursor: pointer;
+    transition: all 0.12s ease;
+  }
+  .pos-cell:hover { background: var(--purple-tint); }
+  .pos-cell.active { background: var(--purple); box-shadow: 0 0 0 1px var(--purple); }
+  .device-frame[data-theme="sony"] .pos-cell { background: rgba(255, 255, 255, 0.10); }
+  .device-frame[data-theme="sony"] .pos-cell.active { background: var(--purple); }
+  .effort-locked {
+    opacity: 0.46;
+    pointer-events: none;
+  }
+  .effort-note {
+    font-size: 11px;
+    color: var(--purple);
+    background: var(--purple-tint);
+    padding: 5px 8px;
+    border-radius: 8px;
+    line-height: 1.4;
+  }
+
+  /* ===== API Relay Compatibility UI ===== */
+  .compat-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 12px;
+    background: rgba(104, 88, 220, 0.07);
+    border: 1px solid rgba(104, 88, 220, 0.16);
+    font-size: 11px;
+    color: var(--ink-2);
+  }
+  .compat-bar.warn {
+    background: rgba(217, 119, 6, 0.09);
+    border-color: rgba(217, 119, 6, 0.24);
+  }
+  .compat-bar-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .compat-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10B981;
+    flex-shrink: 0;
+  }
+  .compat-bar.warn .compat-dot { background: #F59E0B; }
+  .compat-bar strong {
+    color: var(--ink);
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .compat-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    font-size: 11px;
+    line-height: 1.45;
+    background: rgba(104, 88, 220, 0.08);
+    border: 1px solid rgba(104, 88, 220, 0.20);
+    color: var(--ink-2);
+  }
+  .compat-banner.warn {
+    background: rgba(217, 119, 6, 0.10);
+    border-color: rgba(217, 119, 6, 0.28);
+    color: var(--ink);
+  }
+  .profile-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  @media (max-width: 560px) {
+    .profile-grid { grid-template-columns: 1fr; }
+  }
+  .profile-opt {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 10px 11px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.55);
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+  .profile-opt:hover { border-color: rgba(104, 88, 220, 0.35); }
+  .profile-opt.active {
+    background: rgba(104, 88, 220, 0.12);
+    border-color: var(--purple);
+    box-shadow: 0 4px 14px rgba(104, 88, 220, 0.14);
+  }
+  .profile-opt strong { font-size: 12.5px; color: var(--ink); font-weight: 650; }
+  .profile-opt span { font-size: 11px; color: var(--ink-2); line-height: 1.35; }
+  .profile-opt code {
+    font-size: 10px;
+    color: var(--purple);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    margin-top: 2px;
+  }
+  .payload-box {
+    padding: 9px 10px;
+    border-radius: 12px;
+    background: rgba(15, 23, 42, 0.05);
+    border: 1px solid var(--border);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px;
+    line-height: 1.55;
+    color: var(--ink-2);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .payload-box b { color: var(--ink); font-weight: 600; }
+  [data-theme="sony"] .profile-opt { background: rgba(255,255,255,0.06); }
+  [data-theme="sony"] .payload-box { background: rgba(0,0,0,0.28); }
+
+  /* ===== Director Tools Floating Popover & Inpaint Canvas Overlay ===== */
+  .director-popover {
+    position: absolute;
+    top: 56px;
+    left: 50%;
+    transform: translateX(-50%) scale(0.94) translateY(-6px);
+    z-index: 35;
+    width: min(350px, calc(100% - 24px));
+    padding: 12px;
+    border-radius: 20px;
+    background: rgba(255, 255, 255, 0.78);
+    backdrop-filter: blur(40px) saturate(220%);
+    -webkit-backdrop-filter: blur(40px) saturate(220%);
+    border: 1px solid rgba(255, 255, 255, 0.88);
+    box-shadow: 0 20px 50px rgba(24, 20, 48, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 0.24s cubic-bezier(0.22, 1.28, 0.36, 1), opacity 0.16s ease;
+  }
+  .director-popover.open {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateX(-50%) scale(1) translateY(0);
+  }
+  .device-frame[data-theme="sony"] .director-popover {
+    background: rgba(24, 27, 38, 0.82);
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+  .device-frame[data-theme="muji"] .director-popover {
+    background: rgba(255, 250, 242, 0.86);
+  }
+  .director-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .director-btn {
+    padding: 8px 6px;
+    border-radius: 12px;
+    border: 1px solid var(--edge);
+    background: rgba(255, 255, 255, 0.56);
+    color: var(--ink);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    transition: all 0.15s ease;
+  }
+  .director-btn small { font-size: 10px; color: var(--muted); }
+  .director-btn:hover { border-color: var(--purple); color: var(--purple); background: var(--purple-tint); transform: translateY(-1px); }
+  .device-frame[data-theme="sony"] .director-btn { background: rgba(255, 255, 255, 0.08); }
+
+  .inpaint-mask-badge {
+    position: absolute;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: rgba(104, 88, 220, 0.88);
+    color: #FFFFFF;
+    font-size: 11.5px;
+    font-weight: 600;
+    box-shadow: 0 4px 14px rgba(104, 88, 220, 0.35);
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .anlas-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--muted);
+    padding: 0 2px;
+  }
+  .anlas-pill {
+    font-weight: 600;
+    color: var(--purple);
+    background: var(--purple-tint);
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-variant-numeric: tabular-nums;
+  }
+  .anlas-pill.free {
+    color: var(--ok);
+    background: var(--ok-bg);
+  }
+
+  /* Controls & Sliders */
+  .field-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .field-col {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .field-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .field-label strong { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  select.ctrl-select, input.ctrl-input {
+    width: 100%;
+    height: var(--ctrl-h);
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+    background: var(--wash);
+    padding: 0 9px;
+    font: inherit;
+    font-size: 12.5px;
+    color: var(--ink);
+    outline: none;
+  }
+  select.ctrl-select:focus, input.ctrl-input:focus {
+    border-color: var(--purple);
+    background: var(--paper);
+  }
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(118, 118, 128, 0.20);
+    outline: none;
+    cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    border: 0.5px solid rgba(0, 0, 0, 0.12);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18), 0 0.5px 1px rgba(0, 0, 0, 0.10);
+    transition: transform 0.14s ease, box-shadow 0.14s ease;
+  }
+  input[type="range"]::-webkit-slider-thumb:hover {
+    transform: scale(1.08);
+    box-shadow: 0 3px 8px rgba(104, 88, 220, 0.28), 0 0 0 2px var(--purple-ring);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    border: 0.5px solid rgba(0, 0, 0, 0.12);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+  }
+
+  /* Aspect Ratio Cards */
+  .ratio-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .ratio-card {
+    border: 1px solid var(--edge);
+    background: var(--wash);
+    border-radius: 9px;
+    padding: 7px 6px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    font: inherit;
+    color: var(--ink-soft);
+    transition: all 0.15s ease;
+  }
+  .ratio-card:hover { border-color: var(--edge-strong); }
+  .ratio-card.active {
+    background: var(--purple-tint);
+    border-color: var(--purple);
+    color: var(--purple);
+    font-weight: 600;
+  }
+  .ratio-box {
+    border: 1.5px solid currentColor;
+    border-radius: 3px;
+  }
+  .ratio-card span { font-size: 11.5px; }
+  .ratio-card small { font-size: 10px; opacity: 0.78; font-weight: 400; }
+
+  /* Tag Library */
+  .tag-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 25px;
+    padding: 0 8px;
+    border-radius: 7px;
+    border: 1px solid var(--edge);
+    background: var(--wash);
+    color: var(--ink-soft);
+    font: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .tag-pill:hover {
+    border-color: var(--purple);
+    color: var(--purple);
+    background: var(--purple-tint);
+  }
+  .device-frame[data-device="mobile"] .tag-pill {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  /* Sticky Bottom Generate Bar */
+  .sticky-footer {
+    position: relative;
+    padding: 10px 12px;
+    border-top: 1px solid var(--edge);
+    background: var(--paper);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .primary-btn {
+    width: 100%;
+    height: 38px;
+    border-radius: var(--radius-pill);
+    border: none;
+    background: linear-gradient(180deg, #7667E8 0%, #5D4DD3 100%);
+    color: #FFFFFF;
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    box-shadow: 0 6px 16px rgba(104, 88, 220, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+    transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .primary-btn:hover {
+    background: linear-gradient(180deg, #6E5EE4 0%, #5242C6 100%);
+    transform: translateY(-0.5px);
+    box-shadow: 0 8px 20px rgba(104, 88, 220, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.38);
+  }
+  .primary-btn:active { transform: scale(0.985); }
+  .primary-btn:disabled { opacity: 0.6; cursor: wait; }
+  .device-frame[data-device="mobile"] .primary-btn { height: 42px; font-size: 14.5px; }
+
+  /* Assistant View inside Right Inspector / Sheet */
+  .assistant-head {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--edge);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+  .assistant-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .chat-msg {
+    padding: 9px 11px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  .chat-msg.user {
+    background: var(--purple-tint);
+    color: var(--ink);
+    align-self: flex-end;
+    max-width: 90%;
+  }
+  .chat-msg.ai {
+    background: var(--wash);
+    border: 1px solid var(--edge);
+    color: var(--ink);
+  }
+  .proposal-card {
+    margin-top: 7px;
+    padding: 8px 9px;
+    border-radius: 8px;
+    background: var(--paper);
+    border: 1px solid var(--edge-strong);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 11.5px;
+  }
+
+  /* ===== Gallery & Style Views (Full Canvas) ===== */
+  .grid-view {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 14px 16px;
+    gap: 12px;
+    overflow: hidden;
+    position: relative;
+  }
+  .grid-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .gallery-grid {
+    flex: 1;
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    align-content: start;
+    padding-bottom: 8px;
+  }
+  .device-frame[data-device="tablet"] .gallery-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .device-frame[data-device="mobile"] .gallery-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .gallery-card {
+    background: var(--paper);
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+    overflow: hidden;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    display: flex;
+    flex-direction: column;
+  }
+  .gallery-card:hover {
+    border-color: var(--purple);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-sm);
+  }
+  .gallery-thumb {
+    aspect-ratio: 4 / 3;
+    background: var(--wash);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .gallery-thumb svg { width: 100%; height: 100%; object-fit: cover; }
+  .gallery-meta {
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .gallery-meta strong { font-size: 12.5px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gallery-meta span { font-size: 11px; color: var(--muted); }
+
+  /* Style Preset Cards */
+  .style-grid {
+    flex: 1;
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    align-content: start;
+  }
+  .device-frame[data-device="mobile"] .style-grid {
+    grid-template-columns: 1fr;
+  }
+  .style-card {
+    background: var(--paper);
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .style-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    background: var(--wash);
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+    padding: 7px 9px;
+    color: var(--ink-soft);
+    line-height: 1.45;
+  }
+
+  /* ===== Mobile Floating Liquid-Glass Tab Bar ===== */
+  .mobile-tabbar-wrap {
+    display: none;
+    padding: 6px 14px 4px;
+    background: transparent;
+    flex-direction: column;
+    flex-shrink: 0;
+  }
+  .device-frame[data-device="mobile"] .mobile-tabbar-wrap { display: flex; }
+  .mobile-tabbar {
+    display: flex;
+    height: 54px;
+    background: var(--paper);
+    border: 1px solid rgba(255, 255, 255, 0.88);
+    border-radius: 28px;
+    padding: 4px 6px;
+    align-items: center;
+    justify-content: space-around;
+    box-shadow: var(--shadow-capsule);
+    position: relative;
+  }
+  .tab-item {
+    flex: 1;
+    height: 44px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 10.5px;
+    font-weight: 500;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border-radius: 22px;
+    transition: all 0.16s ease;
+  }
+  .tab-item.active {
+    color: var(--purple);
+    background: var(--purple-tint);
+    font-weight: 600;
+  }
+
+  /* ===== Modal & Toast ===== */
+  .modal-overlay {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: rgba(24, 22, 36, 0.42);
+    z-index: 80;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal-box {
+    width: min(450px, 100%);
+    background: rgba(255, 255, 255, 0.84);
+    backdrop-filter: blur(40px) saturate(215%);
+    -webkit-backdrop-filter: blur(40px) saturate(215%);
+    border-radius: 22px;
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    box-shadow: 0 24px 60px rgba(24, 20, 48, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .device-frame[data-theme="sony"] .modal-box {
+    background: rgba(24, 27, 38, 0.86);
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+  .device-frame[data-theme="muji"] .modal-box {
+    background: rgba(255, 250, 242, 0.88);
+  }
+  .modal-head {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--edge);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .modal-body {
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 12.5px;
+  }
+  .toast {
+    position: absolute;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%) translateY(14px);
+    background: #232036;
+    color: #FFFFFF;
+    font-size: 12px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    box-shadow: var(--shadow-md);
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.2s ease;
+    z-index: 90;
+    white-space: nowrap;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media (max-width: 820px) {
+    .review-brand span.review-badge { display: none; }
+    .stage { padding: 8px; }
+  }
+</style>
+</head>
+<body>
+
+  <!-- Prototype Review Harness -->
+  <header class="review-bar">
+    <div class="review-left">
+      <div class="review-brand">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" stroke="#A9BED9" stroke-width="3.2" stroke-dasharray="12 45" stroke-dashoffset="0"/>
+          <circle cx="12" cy="12" r="9" stroke="#DFB4CA" stroke-width="3.2" stroke-dasharray="12 45" stroke-dashoffset="-11.3"/>
+          <circle cx="12" cy="12" r="9" stroke="#EDCE9C" stroke-width="3.2" stroke-dasharray="12 45" stroke-dashoffset="-22.6"/>
+          <circle cx="12" cy="12" r="9" stroke="#ACC6AD" stroke-width="3.2" stroke-dasharray="12 45" stroke-dashoffset="-33.9"/>
+          <circle cx="12" cy="12" r="9" stroke="#6858DC" stroke-width="3.2" stroke-dasharray="11 45" stroke-dashoffset="-45.2"/>
+        </svg>
+        <span>绘格多端 UI 原型</span>
+        <span class="review-badge">NSH · 审阅稿</span>
+      </div>
+    </div>
+
+    <div class="review-center">
+      <div class="seg-dark" role="group" aria-label="设备视图切换">
+        <button id="dev-desktop" class="active" type="button">桌面 1240</button>
+        <button id="dev-tablet" type="button">平板 820</button>
+        <button id="dev-mobile" type="button">手机 390</button>
+      </div>
+    </div>
+
+    <div class="review-right">
+      <button id="btn-anno" class="toggle-pill" type="button">显示区域编号</button>
+      <button id="btn-conflict" class="toggle-pill" type="button">模拟同步冲突</button>
+    </div>
+  </header>
+
+  <!-- Main Stage -->
+  <main class="stage">
+    <div id="device-frame" class="device-frame" data-device="desktop" data-surface="glass">
+      <div class="ios-island" aria-hidden="true"></div>
+
+      <!-- App Topbar (A1) -->
+      <div class="app-topbar">
+        <span class="anno-tag" style="top:4px; left:6px;">A1 顶栏导航</span>
+        <div class="topbar-left">
+          <div class="mobile-title" id="mobile-ws-title">插画工作台</div>
+        </div>
+        <div class="topbar-nav" id="desktop-nav">
+          <button class="nav-btn active" data-ws="illustration" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+            插画
+          </button>
+          <button class="nav-btn" data-ws="comic" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="18" height="8" rx="1.5"/></svg>
+            漫画
+          </button>
+          <button class="nav-btn" data-ws="style" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a9 9 0 1 0 9 9c0-.9-.7-1.5-1.5-1.5H16a2 2 0 0 1-2-2V5c0-1.1-.9-2-2-2z"/></svg>
+            风格
+          </button>
+          <button class="nav-btn" data-ws="assets" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+            资产
+          </button>
+        </div>
+
+
+        <div class="topbar-actions">
+          <button id="btn-tablet-drawer" class="icon-btn bordered tablet-drawer-trigger" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+            参数面板
+          </button>
+          <button id="btn-assistant" class="icon-btn bordered" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            创作助手
+          </button>
+          <button id="btn-theme-quick" class="icon-btn" type="button" title="外观与主题">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r="0.5" fill="currentColor"/><circle cx="17.5" cy="10.5" r="0.5" fill="currentColor"/><circle cx="8.5" cy="7.5" r="0.5" fill="currentColor"/><circle cx="6.5" cy="12.5" r="0.5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+          </button>
+          <button id="btn-settings" class="icon-btn" type="button" title="配置设置">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Unified Sync / Conflict Banner (A2) -->
+      <div id="sync-banner" class="sync-banner">
+        <span class="anno-tag" style="top:4px; left:120px;">A2 冲突轻横幅</span>
+        <span>外部进程更新了正向提示词（版本 #42），当前两边都有修改。</span>
+        <div class="sync-banner-actions">
+          <button id="btn-keep-mine" class="mini-btn" type="button">保留我的</button>
+          <button id="btn-use-ext" class="mini-btn primary" type="button">采用外部版本</button>
+        </div>
+      </div>
+
+      <!-- Workspace Body -->
+      <div class="workspace-body">
+
+        <!-- Left Comic Sidebar (Comic mode only) -->
+        <aside id="comic-sidebar" class="comic-sidebar">
+          <span class="anno-tag" style="top:6px; right:6px;">B0 分镜树</span>
+          <div class="sidebar-head">
+            <span>第一幕 · 雨夜站台</span>
+            <button id="btn-add-shot" class="mini-btn" type="button">+ 分镜</button>
+          </div>
+          <div id="storyboard-list" class="storyboard-list"></div>
+        </aside>
+
+        <!-- Central Canvas / Multi-View Stage (B1) -->
+        <section id="canvas-stage" class="canvas-stage">
+          <span class="anno-tag" style="top:8px; left:8px;">B1 主画布 / 内容区</span>
+
+          <!-- Illustration & Comic Canvas -->
+          <div id="canvas-mode-wrap" style="display:flex; flex-direction:column; flex:1; min-height:0; position:relative;">
+            <div class="floating-capsule" id="floating-capsule">
+              <span class="anno-tag" style="top:-18px; left:0;">B2 悬浮工具条</span>
+              <button class="capsule-btn" id="btn-zoom-out" type="button" title="缩小">−</button>
+              <span class="zoom-readout" id="zoom-readout">100%</span>
+              <button class="capsule-btn" id="btn-zoom-in" type="button" title="放大">+</button>
+              <span class="capsule-sep"></span>
+              <button class="capsule-btn" id="btn-fit" type="button">适应窗口</button>
+              <button class="capsule-btn" id="btn-compare" type="button">对比</button>
+              <span class="capsule-sep"></span>
+              <button class="capsule-btn" id="btn-director" type="button" style="color:var(--purple); font-weight:600;">Director 工具</button>
+            </div>
+
+            <!-- Official NovelAI Director Tools & Enhance/Upscale Floating Popover -->
+            <div id="director-popover" class="director-popover" aria-hidden="true">
+              <div class="card-head">
+                <span class="card-title">NovelAI Director &amp; 精修工具</span>
+                <button id="btn-close-director" class="mini-btn" type="button">收起</button>
+              </div>
+              <div class="director-grid">
+                <button class="director-btn" data-director="去背景 (Remove BG)" type="button"><span>去背景</span><small>Remove BG</small></button>
+                <button class="director-btn" data-director="提取线稿 (Line Art)" type="button"><span>提取线稿</span><small>Line Art</small></button>
+                <button class="director-btn" data-director="转为草图 (Sketch)" type="button"><span>转草图</span><small>Sketch</small></button>
+                <button class="director-btn" data-director="智能上色 (Colorize)" type="button"><span>智能上色</span><small>Colorize</small></button>
+                <button class="director-btn" data-director="表情微调 (Emotion)" type="button"><span>表情微调</span><small>Emotion</small></button>
+                <button class="director-btn" data-director="去杂物 (Declutter)" type="button"><span>去杂物</span><small>Declutter</small></button>
+              </div>
+              <div class="field-row">
+                <button class="mini-btn primary" style="flex:1; height:30px;" data-director="画质精修 (Enhance 1.5×)" type="button">Enhance 精修</button>
+                <button class="mini-btn" style="flex:1; height:30px;" data-director="4× 超分辨率 (Upscale)" type="button">Upscale 4×</button>
+              </div>
+            </div>
+
+            <div class="canvas-viewport">
+              <div id="art-frame" class="art-frame"></div>
+            </div>
+
+            <!-- Recent Images Strip (B3) -->
+            <div id="recent-strip" class="recent-strip">
+              <span class="anno-tag" style="top:-16px; left:8px;">B3 最近图片条</span>
+              <div id="recent-thumbs" class="recent-thumbs"></div>
+              <div class="recent-info">
+                <div class="recent-meta">
+                  <strong id="active-art-name">twilight_station_01.png</strong>
+                  <span id="active-art-meta">NovelAI V5 · 832×1216</span>
+                </div>
+                <button id="btn-apply-params" class="mini-btn primary" type="button">套用参数</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Style Lab View -->
+          <div id="style-mode-wrap" class="grid-view" style="display:none;">
+            <div class="grid-toolbar">
+              <div class="seg-light" style="max-width:240px;">
+                <button id="style-v5" class="active" type="button">NovelAI 5</button>
+                <button id="style-v45" type="button">NovelAI 4.5</button>
+              </div>
+              <input id="style-search" class="ctrl-input" style="max-width:220px;" placeholder="筛选画师串风格…" />
+            </div>
+            <div id="style-grid" class="style-grid"></div>
+          </div>
+
+          <!-- Asset Gallery View (D1) -->
+          <div id="assets-mode-wrap" class="grid-view" style="display:none;">
+            <span class="anno-tag" style="top:8px; right:10px;">D1 自适应多列图库</span>
+            <div class="grid-toolbar">
+              <div class="seg-light" style="max-width:210px;">
+                <button id="gal-outputs" class="active" type="button">生成出图</button>
+                <button id="gal-materials" type="button">参考素材</button>
+              </div>
+              <input id="gal-search" class="ctrl-input" style="max-width:220px;" placeholder="搜索文件名或标签…" />
+            </div>
+            <div id="gallery-grid" class="gallery-grid"></div>
+          </div>
+        </section>
+
+        <!-- Tablet Drawer Backdrop -->
+        <div id="inspector-backdrop" class="inspector-backdrop"></div>
+
+        <!-- Desktop / Tablet Single Right Panel (C1) -->
+        <aside id="inspector" class="inspector">
+          <span class="anno-tag" style="top:6px; right:6px;">C1 单右栏（同位切换）</span>
+          <div id="desktop-panel-mount" style="display:flex; flex-direction:column; flex:1; min-height:0;"></div>
+        </aside>
+
+        <!-- Mobile Bottom Sheet (M1) -->
+        <section id="mobile-sheet" class="mobile-sheet active">
+          <span class="anno-tag" style="top:6px; right:8px;">M1 手机抽屉面板</span>
+          <div class="sheet-handle"></div>
+          <div id="mobile-panel-mount" style="display:flex; flex-direction:column; flex:1; min-height:0;"></div>
+        </section>
+
+      </div>
+
+      <!-- Mobile Bottom Tab Bar (M2) -->
+      <div class="mobile-tabbar-wrap">
+      <nav class="mobile-tabbar" id="mobile-nav">
+        <span class="anno-tag" style="top:-16px; left:10px;">M2 手机底栏</span>
+        <button class="tab-item active" data-ws="illustration" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+          插画
+        </button>
+        <button class="tab-item" data-ws="comic" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="18" height="8" rx="1.5"/></svg>
+          漫画
+        </button>
+        <button class="tab-item" data-ws="style" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a9 9 0 1 0 9 9c0-.9-.7-1.5-1.5-1.5H16a2 2 0 0 1-2-2V5c0-1.1-.9-2-2-2z"/></svg>
+          风格
+        </button>
+        <button class="tab-item" data-ws="assets" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          资产
+        </button>
+      </nav>
+      <div class="ios-home-bar" aria-hidden="true"></div>
+      </div>
+
+      <!-- Floating Animated Artist Weight Popover -->
+      <div id="weight-overlay" class="weight-overlay" aria-hidden="true">
+        <div id="weight-float-card" class="weight-float-card" role="dialog" aria-label="画师权重调节">
+          <div class="wf-head">
+            <div class="wf-title-col">
+              <span id="wf-kicker" class="wf-kicker">提示词权重</span>
+              <span id="wf-name" class="wf-name">ask_(askzy)</span>
+            </div>
+            <div class="wf-val-group">
+              <span id="wf-big-val" class="wf-big-val">1.15×</span>
+              <button id="wf-reset" class="wf-reset-icon" type="button" title="恢复 1.00×">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+              </button>
+              <button id="wf-delete" class="wf-del-icon" type="button" title="移除此词">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="wf-scrubber-row">
+            <button id="wf-minus" class="wf-circle-step" type="button" title="−0.05">−</button>
+            <div class="wf-slider-wrap">
+              <div class="wf-ruler" aria-hidden="true"></div>
+              <div id="wf-slider-fill" class="wf-slider-fill" style="width:50%;"></div>
+              <input id="wf-range" class="wf-range-native" type="range" min="0.5" max="1.8" step="0.05" value="1.15" aria-label="画师权重滑块" />
+            </div>
+            <button id="wf-plus" class="wf-circle-step" type="button" title="+0.05">+</button>
+          </div>
+
+          <div class="wf-presets" id="wf-presets">
+            <button class="wf-preset-btn" data-wpreset="0.70" type="button">0.70×</button>
+            <button class="wf-preset-btn" data-wpreset="1.00" type="button">1.00×</button>
+            <button class="wf-preset-btn" data-wpreset="1.25" type="button">1.25×</button>
+            <button class="wf-preset-btn" data-wpreset="1.50" type="button">1.50×</button>
+          </div>
+
+          <div id="wf-syntax" class="wf-syntax">1.15::artist:ask_(askzy)::</div>
+        </div>
+      </div>
+
+      <!-- Preview / Settings Modal -->
+      <div id="modal-overlay" class="modal-overlay">
+        <div class="modal-box">
+          <div class="modal-head">
+            <span id="modal-title">预览</span>
+            <button id="modal-close" class="mini-btn" type="button">关闭</button>
+          </div>
+          <div id="modal-body" class="modal-body"></div>
+        </div>
+      </div>
+
+      <div id="toast" class="toast"></div>
+    </div>
+  </main>
+
+<script>
+(function () {
+  // ===== Stylized Vector Artworks (self-contained, zero external URLs) =====
+  let svgUid = 0;
+  function makeArtSVG(variant, w, h) {
+    const gid = "g-" + variant + "-" + (++svgUid);
+    const palettes = {
+      twilight: { sky1: "#2A2454", sky2: "#7E6BC4", sky3: "#F0B6C9", accent: "#FFE1B5", dark: "#1E1A36" },
+      snow:     { sky1: "#4C6A92", sky2: "#A9BED9", sky3: "#F4EEE5", accent: "#FFFFFF", dark: "#2A384D" },
+      cafe:     { sky1: "#58425B", sky2: "#C78E9B", sky3: "#EDCE9C", accent: "#FFF4DC", dark: "#2F2233" },
+      forest:   { sky1: "#2C4D46", sky2: "#7BA592", sky3: "#DCE9D5", accent: "#F4EEE5", dark: "#1B302C" }
+    };
+    const p = palettes[variant] || palettes.twilight;
+    return `<svg width="${w}" height="${h}" viewBox="0 0 400 520" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${p.sky1}"/>
+          <stop offset="58%" stop-color="${p.sky2}"/>
+          <stop offset="100%" stop-color="${p.sky3}"/>
+        </linearGradient>
+      </defs>
+      <rect width="400" height="520" fill="url(#${gid})"/>
+      <circle cx="290" cy="135" r="46" fill="${p.accent}" opacity="0.88"/>
+      <path d="M0 330 Q110 275 210 315 T400 295 L400 520 L0 520 Z" fill="${p.dark}" opacity="0.45"/>
+      <path d="M0 390 Q150 350 280 395 T400 375 L400 520 L0 520 Z" fill="${p.dark}" opacity="0.82"/>
+      <rect x="42" y="340" width="6" height="180" fill="${p.dark}"/>
+      <line x1="0" y1="365" x2="400" y2="325" stroke="${p.accent}" stroke-width="1.5" opacity="0.5"/>
+      <circle cx="176" cy="285" r="24" fill="${p.dark}"/>
+      <path d="M142 420 C145 340 205 340 212 420 L225 520 L128 520 Z" fill="${p.dark}"/>
+      <path d="M150 278 Q176 250 205 282 Q212 318 196 338 L156 332 Z" fill="${p.dark}"/>
+      <circle cx="105" cy="96" r="2.2" fill="#FFF" opacity="0.8"/>
+      <circle cx="148" cy="64" r="1.6" fill="#FFF" opacity="0.7"/>
+      <circle cx="220" cy="82" r="2" fill="#FFF" opacity="0.75"/>
+    </svg>`;
+  }
+
+  // ===== Application State =====
+  const state = {
+    device: "desktop",
+    surface: "glass",
+    theme: "apple",
+    showAnno: false,
+    workspace: "illustration",
+    inspectorTab: "prompt", // prompt | refs | params | props | assistant
+    advSamplingOpen: false,
+    assistantOpen: false,
+    tabletDrawerOpen: false,
+    conflictVisible: false,
+    zoom: 100,
+    compareMode: false,
+    generating: false,
+    activeArtId: "art-1",
+    model: "NovelAI V5 Full",
+    apiProfile: "official", // "official" | "langbai" | "yesnai"
+    apiCaps: {
+      minimalPayload: true,
+      strictSchemaFilter: true,
+      quoteBeforeGenerate: true
+    },
+    genMode: "t2i", // "t2i" | "i2i" | "inpaint"
+    imgStrength: 0.70,
+    imgNoise: 0.00,
+    focusedInpaint: true,
+    effort: "high", // "high" | "medium" (official V5 Full feature)
+    qualityMode: "standard", // V5: "standard" | "light" | "off"; V4.5: "standard" | "off"
+    complexityTag: "none", // V5 only: "none" | "low" | "medium" | "high" | "ultra"
+    noiseSchedule: "karras", // "karras" | "exponential" | "polyexponential"
+    varietyPlus: false,
+    batchCount: 1, // 1..4
+    directorOpen: false,
+    cfg: 5.0,
+    cfgRescale: 0.0,
+    ucPreset: "heavy", // "heavy" | "light" | "none"
+    sampler: "Euler Ancestral",
+    ratio: "832x1216",
+    steps: 28,
+    seed: "39481024",
+    vibeNormalize: true,
+    characters: [
+      { id: "ch-1", positive: "girl, silver hair, school cardigan, smiling", negative: "hat", customPos: false, gx: 2, gy: 2 }
+    ],
+    positive: "1.15::artist:ask_(askzy)::, 0.95::artist:ciloranko::, 0.80::artist:mika_pikazo::, 1girl, solo, twilight train platform, soft wind, school cardigan, painterly light, cinematic sky",
+    negative: "lowres, bad anatomy, watermark, extra fingers, text",
+    promptRawMode: false,
+    activeToken: null,
+    refMode: "precise", // "precise" | "vibe" (mutually exclusive per huige-core)
+    preciseRefs: [
+      { id: "ref-1", name: "角色立绘_01.png", variant: "twilight", kind: "character", strength: 0.85, fidelity: 0.70, preferSameOutfit: false, enabled: true },
+      { id: "ref-2", name: "校服参考_02.png", variant: "cafe", kind: "outfit", strength: 0.75, fidelity: 0.65, preferSameOutfit: false, enabled: true }
+    ],
+    vibeRefs: [
+      { id: "vibe-1", name: "傍晚色调氛围.png", variant: "snow", strength: 0.60, infoExtracted: 0.80, enabled: true }
+    ],
+    tagFilter: "all",
+    tagZh: false,
+    tagSearch: "",
+    galleryTab: "outputs",
+    gallerySearch: "",
+    styleVersion: "5",
+    styleSearch: "",
+    activeShotId: "shot-1",
+    shots: [
+      { id: "shot-1", code: "01", title: "站台远景", variant: "twilight", note: "傍晚逆光，电车刚进站，人物站在黄线后抬头看天空。" },
+      { id: "shot-2", code: "02", title: "风吹发丝特写", variant: "snow", note: "中近景，侧脸微风，突出冷暖光对比与眼神反光。" },
+      { id: "shot-3", code: "03", title: "咖啡馆窗边", variant: "cafe", note: "室内暖光，玻璃倒影与桌上的素描本。" }
+    ],
+    artworks: [
+      { id: "art-1", name: "twilight_station_01.png", variant: "twilight", type: "outputs", model: "NovelAI V5 Full", ratio: "832x1216", cfg: 5.0, steps: 28, seed: "39481024", positive: "1.15::artist:ask_(askzy)::, 0.95::artist:ciloranko::, 0.80::artist:mika_pikazo::, 1girl, solo, twilight train platform, soft wind, school cardigan, painterly light, cinematic sky" },
+      { id: "art-2", name: "snow_ridge_sketch.png", variant: "snow", type: "outputs", model: "NovelAI V5 Full", ratio: "1216x832", cfg: 5.5, steps: 30, seed: "88210419", positive: "1girl, snowy mountain ridge, clear winter sky, scarf fluttering, crisp light novel coloring" },
+      { id: "art-3", name: "warm_cafe_window.png", variant: "cafe", type: "materials", model: "NovelAI V4.5 Full", ratio: "1024x1024", cfg: 4.5, steps: 24, seed: "12093411", positive: "cozy window seat cafe, late afternoon sunlight, sketchbook on wooden table, warm pastel" },
+      { id: "art-4", name: "misty_forest_path.png", variant: "forest", type: "materials", model: "NovelAI V4.5 Full", ratio: "832x1216", cfg: 5.0, steps: 28, seed: "66310982", positive: "quiet forest shrine path, dappled sunlight, soft atmospheric haze, detailed foliage" }
+    ],
+    tags: [
+      { en: "backlighting", zh: "逆光", cat: "general" },
+      { en: "wind lift", zh: "风吹衣摆", cat: "general" },
+      { en: "artist:vofan", zh: "VOFAN（光影）", cat: "artist" },
+      { en: "school cardigan", zh: "针织开衫", cat: "character" },
+      { en: "dappled sunlight", zh: "斑驳阳光", cat: "general" },
+      { en: "looking afar", zh: "远望", cat: "character" },
+      { en: "rim light", zh: "轮廓光", cat: "general" },
+      { en: "artist:wlop", zh: "WLOP（厚涂）", cat: "artist" }
+    ],
+    styles: [
+      { id: "st-1", ver: "5", title: "清透轻小说薄涂", desc: "适配 NovelAI 5，通透肤色与细腻渐变，适合日系插画立绘。", code: "1.15::artist:ask_(askzy)::, 0.9::artist:ciloranko::, airy translucent shading" },
+      { id: "st-2", ver: "5", title: "剧场版光影氛围", desc: "强化环境体积光与冷暖反差，适合大场景构图。", code: "1.1::artist:vofan::, volumetric haze, cinematic rim lighting, expansive sky" },
+      { id: "st-3", ver: "4.5", title: "复古 90s 赛璐璐", desc: "适配 NovelAI 4.5，柔和胶片颗粒与手绘线稿质感。", code: "retro 1990s anime, subtle film grain, hand-inked lineart, muted pastel" },
+      { id: "st-4", ver: "4.5", title: "厚涂光影插画", desc: "适配 NovelAI 4.5，丰富笔触与高对比边缘光。", code: "1.1::artist:wlop::, textured brushwork, dramatic rim light, rich depth" }
+    ],
+    chat: [
+      { role: "user", text: "帮我把画面调成傍晚微风的感觉，主体更突出一点。" },
+      { role: "ai", text: "我整理了一组适配 NovelAI 5 的光影与构图补充词，点击下方可直接写入正向提示词。", proposal: "golden hour backlighting, gentle wind, shallow depth of field, warm rim light on hair" }
+    ]
+  };
+
+  // ===== Helpers =====
+  const $ = (id) => document.getElementById(id);
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2000);
+  }
+
+  const API_PROFILES = {
+    official: {
+      name: "NovelAI 官方",
+      short: "官方直连",
+      baseUrl: "https://image.novelai.net",
+      tokenPrefix: "pst-...",
+      endpoint: "POST /ai/generate-image",
+      quoteEndpoint: null,
+      unit: "Anlas",
+      desc: "全模型与 V5 Effort、精准参考、Vibe、Director 工具完整开放"
+    },
+    langbai: {
+      name: "Langbai 中转",
+      short: "Langbai",
+      baseUrl: "https://nai.langbai.cc",
+      tokenPrefix: "lb_nai_...",
+      endpoint: "POST /ai/generate-image",
+      quoteEndpoint: "POST /ai/generate-image/request-price",
+      unit: "点",
+      desc: "原生透传；单次 1 张，V5 不支持 Vibe，V5 Medium 为独立模型"
+    },
+    yesnai: {
+      name: "YesNovelAI",
+      short: "YesNAI",
+      baseUrl: "https://nai.rinko.ai",
+      tokenPrefix: "ynai-...",
+      endpoint: "POST /native/ai/generate-image",
+      quoteEndpoint: "POST /ai/generate-image/quote",
+      unit: "Gems",
+      desc: "原生 /native 严格校验；V5 仅免费标准文生图（≤28步/单张），V4.5 全功能"
+    }
+  };
+
+  function getModelApiId() {
+    const isInpaint = state.genMode === "inpaint";
+    if (state.model === "NovelAI V5 Full") {
+      if (state.apiProfile === "langbai" && state.effort === "medium") {
+        return isInpaint ? "nai-diffusion-5-full-medium-inpainting" : "nai-diffusion-5-full-medium";
+      }
+      return isInpaint ? "nai-diffusion-5-full-inpainting" : "nai-diffusion-5-full";
+    }
+    if (state.model === "NovelAI V5 Curated") return "nai-diffusion-5-curated";
+    if (state.model === "NovelAI V4.5 Full") return isInpaint ? "nai-diffusion-4-5-full-inpainting" : "nai-diffusion-4-5-full";
+    return isInpaint ? "nai-diffusion-4-5-curated-inpainting" : "nai-diffusion-4-5-curated";
+  }
+
+  function getBackendRules() {
+    const isV5 = state.model.startsWith("NovelAI V5");
+    const isV5Full = state.model === "NovelAI V5 Full";
+    const isV5Med = isV5Full && state.effort === "medium";
+    const isInpaint = state.genMode === "inpaint";
+
+    if (state.apiProfile === "langbai") {
+      return {
+        maxSamples: 1,
+        maxSteps: isV5Med ? 14 : 50,
+        allowEdits: true,
+        allowPreciseRef: !(isV5 && (isInpaint || isV5Med)),
+        allowVibe: !isV5 && !isInpaint,
+        allowDirector: true,
+        allowEffort: isV5Full,
+        effortLabel: "映射至 V5 Medium 独立模型 (固定14步)",
+        refReason: (isV5 && isInpaint) ? "Langbai 的 V5 局部重绘暂未开放精准参考"
+          : (isV5Med ? "Langbai 的 V5 Medium 模型暂未开放精准参考" : ""),
+        vibeReason: isV5 ? "Langbai 仅 V4.5 Full / Curated 支持 Vibe（V5 全系不支持）"
+          : (isInpaint ? "Langbai 的局部重绘模型不支持 Vibe" : ""),
+        editsReason: ""
+      };
+    }
+    if (state.apiProfile === "yesnai") {
+      return {
+        maxSamples: isV5 ? 1 : 4,
+        maxSteps: isV5 ? 28 : 50,
+        allowEdits: !isV5,
+        allowPreciseRef: !isV5,
+        allowVibe: !isV5,
+        allowDirector: true,
+        allowEffort: false,
+        effortLabel: "文档未开放 Effort 参数",
+        refReason: isV5 ? "YesNAI 的 V5 目前仅开放免费标准文生图（≤28步/单张），精准参考请切 V4.5" : "",
+        vibeReason: isV5 ? "YesNAI 的 V5 目前仅开放免费标准文生图，Vibe 请切 V4.5" : "",
+        editsReason: isV5 ? "YesNAI 的 V5 目前仅开放免费标准文生图，图生图/重绘请切 V4.5" : ""
+      };
+    }
+    return {
+      maxSamples: 4,
+      maxSteps: isV5Med ? 14 : 50,
+      allowEdits: true,
+      allowPreciseRef: true,
+      allowVibe: true,
+      allowDirector: true,
+      allowEffort: isV5Full,
+      effortLabel: "V5 Full 官方 Effort 档位",
+      refReason: "",
+      vibeReason: "",
+      editsReason: ""
+    };
+  }
+
+  function applyApiProfile(profileId) {
+    if (!API_PROFILES[profileId]) return;
+    state.apiProfile = profileId;
+    const rules = getBackendRules();
+    if (!rules.allowEdits && state.genMode !== "t2i") state.genMode = "t2i";
+    if (state.steps > rules.maxSteps) state.steps = rules.maxSteps;
+    if (state.batchCount > rules.maxSamples) state.batchCount = rules.maxSamples;
+  }
+
+  function getEffectivePayloadSummary() {
+    const p = API_PROFILES[state.apiProfile] || API_PROFILES.official;
+    const rules = getBackendRules();
+    const activeRefs = state.refMode === "precise"
+      ? state.preciseRefs.filter(r => r.enabled).length
+      : state.vibeRefs.filter(r => r.enabled).length;
+    const omitted = [];
+    if (state.apiProfile === "yesnai" && state.apiCaps.strictSchemaFilter) {
+      omitted.push("未知/别名字段(controlnet/vibes)");
+    }
+    if (!rules.allowEffort && state.model === "NovelAI V5 Full") omitted.push("effort");
+    if (!rules.allowPreciseRef && state.refMode === "precise" && activeRefs > 0) omitted.push("director_reference_*");
+    if (!rules.allowVibe && state.refMode === "vibe" && activeRefs > 0) omitted.push("reference_image_multiple");
+    if (state.apiCaps.minimalPayload && activeRefs === 0) omitted.push("未启用参考字段");
+    return {
+      profile: p,
+      modelId: getModelApiId(),
+      batchMode: state.apiProfile === "langbai"
+        ? "单次 n_samples = 1（并发 1 / 最多排队 3）"
+        : (state.apiProfile === "yesnai" && state.model.startsWith("NovelAI V5")
+          ? "V5 免费标准单张（n_samples = 1, ≤28 步）"
+          : `n_samples = ${state.batchCount}`),
+      quoteNote: p.quoteEndpoint ? `支持 ${p.quoteEndpoint}（0 扣费询价）` : "客户端本地估算 Anlas",
+      omitted: omitted.length ? omitted.join("、") : "无（完整原生发包）"
+    };
+  }
+
+  function getActiveArt() {
+    return state.artworks.find(a => a.id === state.activeArtId) || state.artworks[0];
+  }
+
+  function getActiveShot() {
+    return state.shots.find(s => s.id === state.activeShotId) || state.shots[0];
+  }
+
+  function parsePromptTokens(text) {
+    return text
+      .split(/[,，\n]+/)
+      .map(s => s.trim())
+      .filter(Boolean)
+      .map(raw => {
+        const m = raw.match(/^(?:(\d+(?:\.\d+)?)::)?(.+?)(?:::)?$/);
+        let weight = 1.0;
+        let core = raw;
+        if (m) {
+          if (m[1]) weight = Math.round(Math.max(0.5, Math.min(1.8, parseFloat(m[1]))) * 100) / 100;
+          core = m[2].trim();
+        }
+        const isArtist = /^artist:/i.test(core);
+        const label = isArtist ? core.replace(/^artist:/i, "").trim() : core;
+        return { raw, core, label, isArtist, weight };
+      });
+  }
+
+  function formatPromptToken(tok) {
+    return Math.abs(tok.weight - 1.0) < 0.005
+      ? tok.core
+      : `${tok.weight.toFixed(2)}::${tok.core}::`;
+  }
+
+  function serializePromptTokens(tokens) {
+    return tokens.map(formatPromptToken).join(", ");
+  }
+
+  function updatePromptToken(field, index, nextWeight) {
+    const tokens = parsePromptTokens(state[field]);
+    if (!tokens[index]) return null;
+    tokens[index].weight = Math.round(Math.max(0.5, Math.min(1.8, nextWeight)) * 100) / 100;
+    state[field] = serializePromptTokens(tokens);
+    return tokens[index];
+  }
+
+  function deletePromptToken(field, index) {
+    const tokens = parsePromptTokens(state[field]);
+    if (!tokens[index]) return;
+    tokens.splice(index, 1);
+    state[field] = serializePromptTokens(tokens);
+  }
+
+  function appendPromptInput(field, rawInput) {
+    const incoming = parsePromptTokens(rawInput);
+    if (!incoming.length) return;
+    const existing = parsePromptTokens(state[field]);
+    incoming.forEach(tok => {
+      if (tok.isArtist && field === "positive") existing.unshift(tok);
+      else existing.push(tok);
+    });
+    state[field] = serializePromptTokens(existing);
+  }
+
+  // ===== Render Panel Content (shared cleanly between Desktop/Tablet Inspector & Mobile Sheet) =====
+  function buildInspectorHTML() {
+    const isMobile = state.device === "mobile";
+
+    // Comic Workspace right panel
+    if (state.workspace === "comic" && !state.assistantOpen) {
+      const shot = getActiveShot();
+      return `
+        <div class="seg-wrap">
+          <div class="card-title">分镜 ${shot.code} · ${shot.title}</div>
+        </div>
+        <div class="inspector-scroll">
+          <div class="card">
+            <div class="card-head"><span class="card-title">画面与镜头备注</span><span class="card-sub">本地自动保存</span></div>
+            <textarea id="shot-note-input" class="prompt-box" style="min-height:110px;">${shot.note}</textarea>
+            <div class="field-row" style="justify-content:flex-end;">
+              <button id="btn-save-shot" class="mini-btn primary" type="button">保存分镜备注</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><span class="card-title">对白气泡（快速定位）</span></div>
+            <div class="card-sub">当前分镜包含 1 个独立文字框，支持方向微调与 4K 导出。</div>
+            <div class="field-row">
+              <button class="mini-btn" data-nudge="上移" type="button">上移</button>
+              <button class="mini-btn" data-nudge="下移" type="button">下移</button>
+              <button class="mini-btn" data-nudge="导出 4K" type="button">导出 4K PNG</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // Assistant View (replaces inspector in-place!)
+    if (state.assistantOpen || (isMobile && state.inspectorTab === "assistant")) {
+      return `
+        <div class="assistant-head">
+          <div class="assistant-head-row">
+            <span class="card-title">创作助手</span>
+            ${!isMobile ? `<button id="btn-close-assistant" class="mini-btn" type="button">返回工作栏</button>` : ""}
+          </div>
+          <span class="card-sub">当前对象：插画工作台 · ${state.model}</span>
+        </div>
+        <div class="inspector-scroll">
+          ${state.chat.map((m, idx) => `
+            <div class="chat-msg ${m.role}">
+              <div>${m.text}</div>
+              ${m.proposal ? `
+                <div class="proposal-card">
+                  <div style="color:var(--ink-soft);">${m.proposal}</div>
+                  <div class="field-row" style="justify-content:flex-end;">
+                    <button class="mini-btn primary" data-apply-proposal="${idx}" type="button">写入正向提示词</button>
+                  </div>
+                </div>
+              ` : ""}
+            </div>
+          `).join("")}
+        </div>
+        <div class="sticky-footer">
+          <div class="field-row">
+            <input id="chat-input" class="ctrl-input" placeholder="输入画面调整需求，如：改成雨夜霓虹…" />
+            <button id="btn-send-chat" class="mini-btn primary" style="height:var(--ctrl-h); padding:0 12px;" type="button">发送</button>
+          </div>
+        </div>
+      `;
+    }
+
+    // Illustration Inspector (Generate / Props)
+    const activeArt = getActiveArt();
+    const filteredTags = state.tags.filter(t => {
+      const catOk = state.tagFilter === "all" || t.cat === state.tagFilter;
+      const q = state.tagSearch.trim().toLowerCase();
+      const qOk = !q || t.en.toLowerCase().includes(q) || t.zh.includes(q);
+      return catOk && qOk;
+    });
+
+    const activeRefCount = (state.refMode === "precise"
+      ? state.preciseRefs.filter(r => r.enabled).length
+      : state.vibeRefs.filter(v => v.enabled).length) + state.characters.length;
+
+    const tabButtons = isMobile
+      ? `<button data-tab="prompt" class="${state.inspectorTab === "prompt" ? "active" : ""}" type="button">提示词</button>
+         <button data-tab="refs" class="${state.inspectorTab === "refs" ? "active" : ""}" type="button">角色${activeRefCount ? `<span class="tab-dot">${activeRefCount}</span>` : ""}</button>
+         <button data-tab="params" class="${state.inspectorTab === "params" ? "active" : ""}" type="button">参数</button>
+         <button data-tab="assistant" class="${state.inspectorTab === "assistant" ? "active" : ""}" type="button">助手</button>`
+      : `<button data-tab="prompt" class="${state.inspectorTab === "prompt" ? "active" : ""}" type="button">提示词</button>
+         <button data-tab="refs" class="${state.inspectorTab === "refs" ? "active" : ""}" type="button">角色${activeRefCount ? `<span class="tab-dot">${activeRefCount}</span>` : ""}</button>
+         <button data-tab="params" class="${state.inspectorTab === "params" ? "active" : ""}" type="button">参数</button>
+         <button data-tab="props" class="${state.inspectorTab === "props" ? "active" : ""}" type="button">属性</button>`;
+
+    let bodyHTML = "";
+    if (state.inspectorTab === "props") {
+      bodyHTML = `
+        <div class="card">
+          <div class="card-head"><span class="card-title">当前图像属性</span></div>
+          <div class="field-label"><span>文件名</span><strong>${activeArt.name}</strong></div>
+          <div class="field-label"><span>原始分辨率</span><strong>${activeArt.ratio.replace("x", " × ")}</strong></div>
+          <div class="field-label"><span>生成模型</span><strong>${activeArt.model}</strong></div>
+          <div class="field-label"><span>CFG / Steps</span><strong>${activeArt.cfg} / ${activeArt.steps}</strong></div>
+          <div class="field-label"><span>Seed</span><strong>${activeArt.seed}</strong></div>
+          <button id="btn-props-apply" class="mini-btn primary" style="margin-top:4px; height:32px;" type="button">套用此图参数到工作台</button>
+        </div>
+        ${(() => {
+          const ps = getEffectivePayloadSummary();
+          return `
+            <div class="card">
+              <div class="card-head">
+                <span class="card-title">当前接口发包预览</span>
+                <button id="btn-props-compat" class="mini-btn" type="button">兼容设置</button>
+              </div>
+              <div class="payload-box">
+                <div><b>接入站：</b>${ps.profile.name} (${ps.profile.baseUrl})</div>
+                <div><b>鉴权头：</b>Authorization: Bearer ${ps.profile.tokenPrefix}</div>
+                <div><b>端点：</b>${ps.profile.endpoint}</div>
+                <div><b>模型 ID：</b>${ps.modelId}</div>
+                <div><b>出图策略：</b>${ps.batchMode}</div>
+                <div><b>询价机制：</b>${ps.quoteNote}</div>
+                <div><b>严格过滤：</b>${ps.omitted}</div>
+              </div>
+            </div>
+          `;
+        })()}
+      `;
+    } else if (state.inspectorTab === "prompt") {
+      bodyHTML = `
+        <!-- Bold Tokenized Prompt Card (C2) -->
+        <div class="card" id="prompt-card">
+          <span class="anno-tag" style="top:-12px; right:8px;">C2 全词可点调权框</span>
+          <div class="card-head">
+            <span class="card-title">正向提示词</span>
+            <div class="field-row" style="gap:6px;">
+              <span class="card-sub">点任意词滑调权重</span>
+              <button id="btn-prompt-mode" class="mini-btn ${state.promptRawMode ? "primary" : ""}" type="button">${state.promptRawMode ? "切回胶囊" : "源码"}</button>
+            </div>
+          </div>
+
+          ${state.promptRawMode ? `
+            <textarea id="pos-input" class="prompt-box" style="min-height:96px;" placeholder="输入画面、角色和风格…">${state.positive}</textarea>
+          ` : `
+            <div class="token-editor" data-token-box="positive">
+              ${parsePromptTokens(state.positive).map((tok, idx) => {
+                const isAct = state.activeToken && state.activeToken.field === "positive" && state.activeToken.index === idx;
+                const showW = tok.isArtist || Math.abs(tok.weight - 1.0) >= 0.01;
+                return `<button class="ptoken ${tok.isArtist ? "is-artist" : ""} ${showW ? "is-weighted" : ""} ${isAct ? "is-active" : ""}" data-tok-field="positive" data-tok-idx="${idx}" type="button">
+                  <span>${tok.label}</span>
+                  ${showW ? `<span class="ptoken-w">${tok.weight.toFixed(2)}×</span>` : ""}
+                </button>`;
+              }).join("")}
+              <input id="pos-token-add" class="token-inline-input" placeholder="+ 输入词条回车添加…" />
+            </div>
+          `}
+
+          <div class="card-head" style="margin-top:2px;">
+            <span class="card-title">负向提示词（UC）</span>
+            <div class="field-row" style="gap:3px;">
+              ${[["heavy","Heavy"],["light","Light"],["none","无"]].map(([k, lbl]) => `
+                <button class="mini-btn ${state.ucPreset === k ? "primary" : ""}" data-ucpreset="${k}" style="height:22px; padding:0 7px; font-size:10.5px;" type="button">${lbl}</button>
+              `).join("")}
+            </div>
+          </div>
+          ${(state.model === "NovelAI V5 Full" && state.effort === "medium") ? `<div class="effort-note">V5 Medium 模式不支持自定义负向词与 UC 预设，可直接在正向词用负权重（如 -1.0::hat::）排除元素。</div>` : ""}
+
+          ${state.promptRawMode ? `
+            <textarea id="neg-input" class="prompt-box" style="min-height:54px;" placeholder="排除的内容…">${state.negative}</textarea>
+          ` : `
+            <div class="token-editor neg ${(state.model === "NovelAI V5 Full" && state.effort === "medium") ? "effort-locked" : ""}" data-token-box="negative">
+              ${parsePromptTokens(state.negative).map((tok, idx) => {
+                const isAct = state.activeToken && state.activeToken.field === "negative" && state.activeToken.index === idx;
+                const showW = Math.abs(tok.weight - 1.0) >= 0.01;
+                return `<button class="ptoken ${showW ? "is-weighted" : ""} ${isAct ? "is-active" : ""}" data-tok-field="negative" data-tok-idx="${idx}" type="button">
+                  <span>${tok.label}</span>
+                  ${showW ? `<span class="ptoken-w">${tok.weight.toFixed(2)}×</span>` : ""}
+                </button>`;
+              }).join("")}
+              <input id="neg-token-add" class="token-inline-input" placeholder="+ 添加排除词…" />
+            </div>
+          `}
+        </div>
+
+        <!-- Tag Dictionary Card (right underneath Prompts for zero-scroll tag picking!) -->
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">标签词库</span>
+            <button id="btn-tag-zh" class="mini-btn ${state.tagZh ? "primary" : ""}" type="button">中文</button>
+          </div>
+          <input id="tag-search" class="ctrl-input" value="${state.tagSearch}" placeholder="搜索标签（中文 / 英文）…" />
+          <div class="chip-row">
+            ${[["all","全部"],["artist","画师"],["character","角色"],["general","通用"]].map(([k, lbl]) => `
+              <button class="mini-btn ${state.tagFilter === k ? "primary" : ""}" data-tagcat="${k}" type="button">${lbl}</button>
+            `).join("")}
+          </div>
+          <div class="chip-row">
+            ${filteredTags.map(t => `
+              <button class="tag-pill" data-add-tag="${t.en}" type="button" title="${t.zh}">${state.tagZh ? t.zh : t.en}</button>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    } else if (state.inspectorTab === "refs") {
+      bodyHTML = `
+        <!-- Official Multi-Character Prompts Card -->
+        <div class="card" id="char-prompts-card">
+          <div class="card-head">
+            <span class="card-title">多角色提示词</span>
+            <button id="btn-add-char" class="mini-btn" type="button">+ 角色</button>
+          </div>
+          <div class="card-sub">${state.model.startsWith("NovelAI V5") ? "V5 支持最多 22 名角色独立词条与站位" : "V4.5 支持独立角色词条与 5×5 自定义站位网格"}</div>
+          ${state.characters.map((ch, idx) => `
+            <div class="char-card">
+              <div class="card-head">
+                <span style="font-size:12px; font-weight:600; color:var(--ink);">角色 ${idx + 1}</span>
+                <div class="field-row" style="gap:6px;">
+                  <span style="font-size:11px; color:var(--muted);">${ch.customPos ? `(${(ch.gx * 0.2 + 0.1).toFixed(1)}, ${(ch.gy * 0.2 + 0.1).toFixed(1)})` : "AI 自动站位"}</span>
+                  <button class="ios-switch ${ch.customPos ? "on" : ""}" data-char-pos-toggle="${ch.id}" type="button" title="自定义站位"></button>
+                  <button class="mini-btn" data-char-del="${ch.id}" style="height:22px; padding:0 6px;" type="button">×</button>
+                </div>
+              </div>
+              <div class="field-row" style="align-items:flex-start;">
+                <div class="field-col" style="gap:5px;">
+                  <input class="ctrl-input" data-char-pos-txt="${ch.id}" value="${ch.positive}" placeholder="角色外观、服装与动作…" />
+                  <input class="ctrl-input" data-char-neg-txt="${ch.id}" value="${ch.negative}" placeholder="该角色排除词（可选）…" style="height:28px; font-size:11.5px;" />
+                </div>
+                ${ch.customPos ? `
+                  <div class="pos-grid-5x5" title="点选角色在画面中的 5×5 站位">
+                    ${Array.from({ length: 25 }, (_, i) => {
+                      const gx = i % 5, gy = Math.floor(i / 5);
+                      return `<button class="pos-cell ${ch.gx === gx && ch.gy === gy ? "active" : ""}" data-char-cell="${ch.id}:${gx}:${gy}" type="button"></button>`;
+                    }).join("")}
+                  </div>
+                ` : ""}
+              </div>
+            </div>
+          `).join("")}
+        </div>
+
+        <!-- NovelAI Model-Specific Reference Card -->
+        <div class="card" id="ref-card">
+          <div class="card-head">
+            <span class="card-title">参考图 · ${state.model.startsWith("NovelAI V5") ? "V5" : "V4.5"}</span>
+            <button id="btn-add-ref" class="mini-btn" type="button">+ 添加</button>
+          </div>
+          ${(() => {
+            const rules = getBackendRules();
+            const isV5 = state.model.startsWith("NovelAI V5");
+            if (state.refMode === "precise" && !rules.allowPreciseRef) {
+              return `<div class="compat-banner warn"><span>${rules.refReason}</span><button id="btn-switch-v45" class="mini-btn primary" type="button">切 V4.5</button></div>`;
+            }
+            if (state.refMode === "vibe" && !rules.allowVibe) {
+              return `<div class="compat-banner warn"><span>${rules.vibeReason}</span><button id="btn-switch-v45" class="mini-btn primary" type="button">切 V4.5</button></div>`;
+            }
+            if (state.apiProfile === "langbai") {
+              const tip = state.refMode === "precise"
+                ? (isV5 ? "Langbai 精准参考：V5 +60 点/张（支持角色/画风/服装）" : "Langbai 精准参考：V4.5 +8 点/张")
+                : "Langbai Vibe：仅 V4.5 支持，+10 点/张（/encode-vibe 编码 0 点可缓存）";
+              return `<div class="compat-banner"><span>${tip}</span></div>`;
+            }
+            if (state.apiProfile === "yesnai" && !isV5) {
+              return `<div class="compat-banner"><span>YesNAI V4.5 原生支持精确参考与最多 16 张 Vibe（额外计费，可 /quote 询价）</span></div>`;
+            }
+            return "";
+          })()}
+          <div class="seg-light">
+            <button data-refmode="precise" class="${state.refMode === "precise" ? "active" : ""}" type="button">精确参考</button>
+            <button data-refmode="vibe" class="${state.refMode === "vibe" ? "active" : ""}" type="button">Vibe Transfer</button>
+          </div>
+
+          ${state.refMode === "precise" ? (() => {
+            const isV5 = state.model.startsWith("NovelAI V5");
+            const enabledChars = state.preciseRefs.filter(r => r.enabled && (r.kind === "character" || r.kind === "character_and_style")).length;
+            const kindLabels = [
+              ["character", "角色"],
+              ["style", "画风"],
+              ["character_and_style", "角色+画风"],
+              ["outfit", "服装"]
+            ];
+            return `
+              ${(isV5 && state.genMode === "inpaint" && state.preciseRefs.some(r => r.enabled)) ? `<div class="ref-warn-bar">官方规则：精确参考与局部重绘（Inpaint）组合目前仅适用于 NovelAI V4.5</div>` : ""}
+              ${enabledChars > 1 ? `<div class="ref-advice-bar">已启用 ${enabledChars} 张角色参考，出图将融合多角色特征</div>` : ""}
+              ${state.preciseRefs.length === 0 ? `<div class="card-sub">点右上角「+ 添加」加入角色、画风或服装参考。</div>` : ""}
+              ${state.preciseRefs.map((r, idx) => {
+                const outfitConflict = !isV5 && r.kind === "outfit" && r.enabled;
+                const showOutfitToggle = isV5 && (r.kind === "character" || r.kind === "character_and_style");
+                const showFidelity = !isV5 && r.kind !== "outfit";
+                return `
+                  <div class="ref-item ${r.enabled ? "" : "disabled"} ${outfitConflict ? "has-warn" : ""}">
+                    <div class="ref-top">
+                      <div class="ref-thumb">${makeArtSVG(r.variant, 40, 40)}</div>
+                      <div class="ref-info">
+                        <div class="card-head">
+                          <span style="font-size:12px; font-weight:600; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${r.name}</span>
+                          <div class="field-row" style="gap:5px;">
+                            <button class="ios-switch ${r.enabled ? "on" : ""}" data-ref-toggle="${r.id}" type="button" title="启用/停用"></button>
+                            <button class="mini-btn" data-ref-del="${r.id}" style="height:22px; padding:0 6px;" type="button" title="删除">×</button>
+                          </div>
+                        </div>
+                        <div class="ref-kind-row">
+                          ${kindLabels.map(([k, lbl]) => `
+                            <button class="kind-pill ${r.kind === k ? "active" : ""} ${!isV5 && k === "outfit" ? "unsupported" : ""}" data-ref-kind="${r.id}:${k}" type="button">${lbl}</button>
+                          `).join("")}
+                        </div>
+                      </div>
+                    </div>
+                    ${outfitConflict ? `<div class="ref-warn-bar">第 ${idx + 1} 张「服装」参考仅适用于 V5（已保留设置）</div>` : ""}
+                    <div class="param-scrubber" style="height:32px;">
+                      <div class="wf-ruler" aria-hidden="true"></div>
+                      <div id="ref-str-fill-${r.id}" class="param-scrubber-fill" style="width:${(((r.strength + 1) / 2) * 100).toFixed(0)}%;"></div>
+                      <div class="param-scrubber-meta">
+                        <span class="param-scrubber-tag">参考强度 (-1~1)</span>
+                        <span id="ref-str-val-${r.id}" class="param-scrubber-val">${r.strength.toFixed(2)}</span>
+                      </div>
+                      <input class="wf-range-native" data-ref-str="${r.id}" type="range" min="-1" max="1" step="0.05" value="${r.strength}" aria-label="参考强度" />
+                    </div>
+                    ${showOutfitToggle ? `
+                      <div class="switch-row">
+                        <span>保持同款服装（V5）</span>
+                        <button class="ios-switch ${r.preferSameOutfit ? "on" : ""}" data-ref-outfit="${r.id}" type="button" aria-label="保持同款服装"></button>
+                      </div>
+                    ` : ""}
+                    ${showFidelity ? `
+                      <div class="param-scrubber" style="height:32px;">
+                        <div class="wf-ruler" aria-hidden="true"></div>
+                        <div id="ref-fid-fill-${r.id}" class="param-scrubber-fill" style="width:${(r.fidelity * 100).toFixed(0)}%;"></div>
+                        <div class="param-scrubber-meta">
+                          <span class="param-scrubber-tag">保真度 Fidelity</span>
+                          <span id="ref-fid-val-${r.id}" class="param-scrubber-val">${r.fidelity.toFixed(2)}</span>
+                        </div>
+                        <input class="wf-range-native" data-ref-fid="${r.id}" type="range" min="0" max="1" step="0.05" value="${r.fidelity}" aria-label="保真度" />
+                      </div>
+                    ` : ""}
+                  </div>
+                `;
+              }).join("")}
+            `;
+          })() : `
+            <div class="switch-row">
+              <span>自动归一化强度（Normalize）</span>
+              <button id="btn-vibe-norm" class="ios-switch ${state.vibeNormalize ? "on" : ""}" type="button" aria-label="自动归一化强度"></button>
+            </div>
+            <div class="card-sub">与精确参考互斥，最多 16 张，超过 4 张每张 +2 Anlas。</div>
+            ${state.vibeRefs.map(v => `
+              <div class="ref-item ${v.enabled ? "" : "disabled"}">
+                <div class="ref-top">
+                  <div class="ref-thumb">${makeArtSVG(v.variant, 40, 40)}</div>
+                  <div class="ref-info">
+                    <div class="card-head">
+                      <span style="font-size:12px; font-weight:600; color:var(--ink);">${v.name}</span>
+                      <div class="field-row" style="gap:5px;">
+                        <button class="ios-switch ${v.enabled ? "on" : ""}" data-vibe-toggle="${v.id}" type="button"></button>
+                        <button class="mini-btn" data-vibe-del="${v.id}" style="height:22px; padding:0 6px;" type="button">×</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="param-scrubber" style="height:32px;">
+                  <div class="wf-ruler" aria-hidden="true"></div>
+                  <div id="vibe-str-fill-${v.id}" class="param-scrubber-fill" style="width:${(v.strength * 100).toFixed(0)}%;"></div>
+                  <div class="param-scrubber-meta">
+                    <span class="param-scrubber-tag">参考强度</span>
+                    <span id="vibe-str-val-${v.id}" class="param-scrubber-val">${v.strength.toFixed(2)}</span>
+                  </div>
+                  <input class="wf-range-native" data-vibe-str="${v.id}" type="range" min="0" max="1" step="0.05" value="${v.strength}" aria-label="Vibe 强度" />
+                </div>
+                <div class="param-scrubber" style="height:32px;">
+                  <div class="wf-ruler" aria-hidden="true"></div>
+                  <div id="vibe-info-fill-${v.id}" class="param-scrubber-fill" style="width:${(v.infoExtracted * 100).toFixed(0)}%;"></div>
+                  <div class="param-scrubber-meta">
+                    <span class="param-scrubber-tag">信息提取</span>
+                    <span id="vibe-info-val-${v.id}" class="param-scrubber-val">${v.infoExtracted.toFixed(2)}</span>
+                  </div>
+                  <input class="wf-range-native" data-vibe-info="${v.id}" type="range" min="0" max="1" step="0.05" value="${v.infoExtracted}" aria-label="信息提取" />
+                </div>
+              </div>
+            `).join("")}
+          `}
+        </div>
+      `;
+    } else {
+      // params tab: clean, single-screen Model & Parameters + collapsible Advanced Sampling
+      const isMed = state.model === "NovelAI V5 Full" && state.effort === "medium";
+      const effSteps = isMed ? 14 : state.steps;
+      const effSampler = isMed ? "Euler Ancestral" : state.sampler;
+      const curProfile = API_PROFILES[state.apiProfile] || API_PROFILES.official;
+      const rules = getBackendRules();
+      const isRelayWarn = (state.apiProfile === "yesnai" && state.model.startsWith("NovelAI V5"));
+      bodyHTML = `
+        <div class="card">
+          <div class="compat-bar ${isRelayWarn ? "warn" : ""}">
+            <div class="compat-bar-left">
+              <span class="compat-dot"></span>
+              <strong>${curProfile.name}</strong>
+              <span style="opacity:0.75;">· ${curProfile.tokenPrefix}</span>
+            </div>
+            <button class="mini-btn" data-open-api-compat type="button" style="height:22px; padding:0 8px;">切换站</button>
+          </div>
+          ${isRelayWarn ? `<div class="compat-banner warn"><span>YesNAI 的 V5 仅开放免费标准文生图（≤28 步 / 单张），高阶功能请切 V4.5</span><button id="btn-switch-v45" class="mini-btn primary" type="button">切 V4.5</button></div>` : ""}
+
+          <div class="seg-light">
+            <button data-genmode="t2i" class="${state.genMode === "t2i" ? "active" : ""}" type="button">文生图</button>
+            <button data-genmode="i2i" class="${state.genMode === "i2i" ? "active" : ""}" style="${!rules.allowEdits ? "opacity:0.45;" : ""}" type="button">图生图${!rules.allowEdits ? " · V4.5" : ""}</button>
+            <button data-genmode="inpaint" class="${state.genMode === "inpaint" ? "active" : ""}" style="${!rules.allowEdits ? "opacity:0.45;" : ""}" type="button">局部重绘${!rules.allowEdits ? " · V4.5" : ""}</button>
+          </div>
+
+          <select id="model-select" class="ctrl-select">
+            <option value="NovelAI V5 Full" ${state.model === "NovelAI V5 Full" ? "selected" : ""}>NovelAI Diffusion V5 Full</option>
+            <option value="NovelAI V5 Curated" ${state.model === "NovelAI V5 Curated" ? "selected" : ""}>NovelAI Diffusion V5 Curated</option>
+            <option value="NovelAI V4.5 Full" ${state.model === "NovelAI V4.5 Full" ? "selected" : ""}>NovelAI Diffusion V4.5 Full</option>
+            <option value="NovelAI V4.5 Curated" ${state.model === "NovelAI V4.5 Curated" ? "selected" : ""}>NovelAI Diffusion V4.5 Curated</option>
+          </select>
+
+          ${state.genMode !== "t2i" ? `
+            <div class="param-scrubber" style="height:32px;">
+              <div class="wf-ruler" aria-hidden="true"></div>
+              <div id="i2i-str-fill" class="param-scrubber-fill" style="width:${(state.imgStrength * 100).toFixed(0)}%;"></div>
+              <div class="param-scrubber-meta">
+                <span class="param-scrubber-tag">${state.genMode === "inpaint" ? "重绘强度" : "图生图强度"}</span>
+                <span id="i2i-str-val" class="param-scrubber-val">${state.imgStrength.toFixed(2)}</span>
+              </div>
+              <input id="i2i-str-slider" class="wf-range-native" type="range" min="0.05" max="1" step="0.05" value="${state.imgStrength}" aria-label="图生图强度" />
+            </div>
+            ${state.genMode === "i2i" ? `
+              <div class="param-scrubber" style="height:32px;">
+                <div class="wf-ruler" aria-hidden="true"></div>
+                <div id="i2i-noise-fill" class="param-scrubber-fill" style="width:${(state.imgNoise * 100).toFixed(0)}%;"></div>
+                <div class="param-scrubber-meta">
+                  <span class="param-scrubber-tag">噪点 Noise</span>
+                  <span id="i2i-noise-val" class="param-scrubber-val">${state.imgNoise.toFixed(2)}</span>
+                </div>
+                <input id="i2i-noise-slider" class="wf-range-native" type="range" min="0" max="0.99" step="0.05" value="${state.imgNoise}" aria-label="噪点" />
+              </div>
+            ` : `
+              <div class="switch-row">
+                <span>局部放大重绘（Focused）</span>
+                <button id="btn-focused-inpaint" class="ios-switch ${state.focusedInpaint ? "on" : ""}" type="button"></button>
+              </div>
+            `}
+          ` : ""}
+
+          ${state.model === "NovelAI V5 Full" ? `
+            <div class="switch-row" style="${!rules.allowEffort ? "opacity:0.5;" : ""}">
+              <span>Effort 档位${state.apiProfile === "langbai" ? "（切 V5 Medium 模型）" : (!rules.allowEffort ? "（YesNAI 未开放）" : "（V5 Full）")}</span>
+              <div class="seg-light" style="max-width:136px;">
+                <button data-effort="high" class="${state.effort === "high" ? "active" : ""}" type="button">High</button>
+                <button data-effort="medium" class="${state.effort === "medium" ? "active" : ""}" type="button">Medium</button>
+              </div>
+            </div>
+          ` : ""}
+
+          <div class="ratio-grid">
+            <button class="ratio-card ${state.ratio === "832x1216" ? "active" : ""}" data-ratio="832x1216" type="button">
+              <div class="ratio-box" style="width:14px; height:20px;"></div>
+              <span>竖幅</span><small>832×1216</small>
+            </button>
+            <button class="ratio-card ${state.ratio === "1024x1024" ? "active" : ""}" data-ratio="1024x1024" type="button">
+              <div class="ratio-box" style="width:17px; height:17px;"></div>
+              <span>方形</span><small>1024×1024</small>
+            </button>
+            <button class="ratio-card ${state.ratio === "1216x832" ? "active" : ""}" data-ratio="1216x832" type="button">
+              <div class="ratio-box" style="width:20px; height:14px;"></div>
+              <span>横幅</span><small>1216×832</small>
+            </button>
+          </div>
+
+          <div class="field-row">
+            <div class="field-col">
+              <div class="param-scrubber">
+                <div class="wf-ruler" aria-hidden="true"></div>
+                <div id="cfg-fill" class="param-scrubber-fill" style="width:${(((state.cfg - 1) / 11) * 100).toFixed(1)}%;"></div>
+                <div class="param-scrubber-meta">
+                  <span class="param-scrubber-tag">CFG</span>
+                  <span id="cfg-val" class="param-scrubber-val">${state.cfg.toFixed(1)}</span>
+                </div>
+                <input id="cfg-slider" class="wf-range-native" type="range" min="1" max="12" step="0.5" value="${state.cfg}" aria-label="CFG" />
+              </div>
+            </div>
+            <div class="field-col ${isMed ? "effort-locked" : ""}">
+              <div class="param-scrubber">
+                <div class="wf-ruler" aria-hidden="true"></div>
+                <div id="steps-fill" class="param-scrubber-fill" style="width:${(((effSteps - 12) / 38) * 100).toFixed(1)}%;"></div>
+                <div class="param-scrubber-meta">
+                  <span class="param-scrubber-tag">步数</span>
+                  <span id="steps-val" class="param-scrubber-val">${effSteps}</span>
+                </div>
+                <input id="steps-slider" class="wf-range-native" type="range" min="12" max="50" step="1" value="${effSteps}" aria-label="步数" />
+              </div>
+            </div>
+          </div>
+
+          <div class="switch-row">
+            <span>自动质量词</span>
+            <div class="seg-light" style="max-width:156px;">
+              ${state.model.startsWith("NovelAI V5") ? `
+                <button data-qmode="standard" class="${state.qualityMode === "standard" ? "active" : ""}" type="button">标准</button>
+                <button data-qmode="light" class="${state.qualityMode === "light" ? "active" : ""}" type="button">轻度</button>
+                <button data-qmode="off" class="${state.qualityMode === "off" ? "active" : ""}" type="button">关</button>
+              ` : `
+                <button data-qmode="standard" class="${state.qualityMode !== "off" ? "active" : ""}" type="button">开启</button>
+                <button data-qmode="off" class="${state.qualityMode === "off" ? "active" : ""}" type="button">关闭</button>
+              `}
+            </div>
+          </div>
+
+          ${state.model.startsWith("NovelAI V5") ? `
+            <div class="switch-row">
+              <span>复杂度（V5）</span>
+              <div class="field-row" style="gap:3px;">
+                ${[["none","无"],["low","低"],["medium","中"],["high","高"],["ultra","极高"]].map(([k, lbl]) => `
+                  <button class="mini-btn ${state.complexityTag === k ? "primary" : ""}" data-cmplx="${k}" style="height:22px; padding:0 6px; font-size:10.5px;" type="button">${lbl}</button>
+                `).join("")}
+              </div>
+            </div>
+          ` : ""}
+
+          <div class="switch-row">
+            <span>出图数量${rules.maxSamples === 1 ? (state.apiProfile === "langbai" ? "（单次限 1 张）" : "（V5 限单张）") : ""}</span>
+            <div class="seg-light" style="max-width:140px;">
+              ${[1, 2, 3, 4].map(n => `
+                <button data-batch="${n}" class="${state.batchCount === n ? "active" : ""}" type="button">${n}张</button>
+              `).join("")}
+            </div>
+          </div>
+        </div>
+
+        <!-- Collapsible Advanced Sampling Card -->
+        <div class="card">
+          <button id="btn-adv-toggle" class="adv-toggle-btn" type="button">
+            <span>高级采样（采样器 · Rescale · Seed · Variety+）</span>
+            <span>${state.advSamplingOpen ? "收起 ▴" : "展开 ▾"}</span>
+          </button>
+          ${state.advSamplingOpen ? `
+            <div class="field-row" style="margin-top:4px;">
+              <div class="field-col ${isMed ? "effort-locked" : ""}">
+                <select id="sampler-select" class="ctrl-select" style="height:32px;" title="采样器">
+                  <option value="Euler Ancestral" ${effSampler === "Euler Ancestral" ? "selected" : ""}>Euler Ancestral</option>
+                  <option value="DPM++ 2M SDE" ${effSampler === "DPM++ 2M SDE" ? "selected" : ""}>DPM++ 2M SDE</option>
+                  <option value="DDIM" ${effSampler === "DDIM" ? "selected" : ""}>DDIM</option>
+                </select>
+              </div>
+              <div class="field-col" style="max-width:116px;">
+                <input id="seed-input" class="ctrl-input" style="height:32px;" value="${state.seed}" placeholder="Seed 随机" title="Seed" />
+              </div>
+            </div>
+            <div class="param-scrubber ${isMed ? "effort-locked" : ""}" style="height:32px;">
+              <div class="wf-ruler" aria-hidden="true"></div>
+              <div id="rescale-fill" class="param-scrubber-fill" style="width:${(state.cfgRescale * 100).toFixed(0)}%;"></div>
+              <div class="param-scrubber-meta">
+                <span class="param-scrubber-tag">CFG Rescale</span>
+                <span id="rescale-val" class="param-scrubber-val">${state.cfgRescale.toFixed(2)}</span>
+              </div>
+              <input id="rescale-slider" class="wf-range-native" type="range" min="0" max="1" step="0.05" value="${state.cfgRescale}" aria-label="CFG Rescale" />
+            </div>
+            <div class="field-row">
+              <div class="field-col">
+                <select id="schedule-select" class="ctrl-select" style="height:32px;" title="Noise Schedule">
+                  <option value="karras" ${state.noiseSchedule === "karras" ? "selected" : ""}>Schedule: Karras</option>
+                  <option value="exponential" ${state.noiseSchedule === "exponential" ? "selected" : ""}>Schedule: Exponential</option>
+                  <option value="polyexponential" ${state.noiseSchedule === "polyexponential" ? "selected" : ""}>Schedule: Polyexponential</option>
+                </select>
+              </div>
+              <div class="field-row" style="gap:6px; flex-shrink:0;">
+                <span style="font-size:11.5px; color:var(--ink-soft);">Variety+</span>
+                <button id="btn-variety" class="ios-switch ${state.varietyPlus ? "on" : ""}" type="button" title="skip_cfg_above_sigma"></button>
+              </div>
+            </div>
+          ` : ""}
+        </div>
+      `;
+    }
+
+    return `
+      <div class="seg-wrap">
+        <div class="seg-light">${tabButtons}</div>
+      </div>
+      <div class="inspector-scroll">${bodyHTML}</div>
+      <div class="sticky-footer">
+        <span class="anno-tag" style="top:-16px; left:8px;">C3 吸底生成栏</span>
+        ${(() => {
+          const isMed = state.model === "NovelAI V5 Full" && state.effort === "medium";
+          const effSteps = isMed ? 14 : state.steps;
+          const activePrecise = state.refMode === "precise" ? state.preciseRefs.filter(r => r.enabled).length : 0;
+          const activeVibes = state.refMode === "vibe" ? state.vibeRefs.filter(v => v.enabled).length : 0;
+          const extraVibeCost = Math.max(0, activeVibes - 4) * 2;
+          const isOpusFree = effSteps <= 28 && state.batchCount === 1 && activePrecise === 0 && extraVibeCost === 0;
+          const estAnlas = isOpusFree ? 0 : (Math.ceil(effSteps / 28 * 17) * state.batchCount + activePrecise * 5 + extraVibeCost);
+          const rulesF = getBackendRules();
+          const showSteps = Math.min(effSteps, rulesF.maxSteps);
+          const showBatch = Math.min(state.batchCount, rulesF.maxSamples);
+          let pillFree = estAnlas === 0;
+          let pillText = estAnlas === 0 ? "Opus 0 Anlas" : "约 " + estAnlas + " Anlas";
+          if (state.apiProfile === "langbai") {
+            const isV5F = state.model.startsWith("NovelAI V5");
+            const basePts = isMed ? 20 : (isV5F ? 35 : 10);
+            const refPts = state.refMode === "precise" && rulesF.allowPreciseRef ? activePrecise * (isV5F ? 60 : 8) : 0;
+            const vibePts = state.refMode === "vibe" && rulesF.allowVibe ? activeVibes * 10 : 0;
+            pillFree = false;
+            pillText = `Langbai 约 ${basePts + refPts + vibePts} 点`;
+          } else if (state.apiProfile === "yesnai") {
+            const isYesFree = state.genMode === "t2i" && showSteps <= 28 && showBatch === 1 && activePrecise === 0 && activeVibes === 0 && ["832x1216","1216x832","1024x1024"].includes(state.ratio);
+            pillFree = isYesFree;
+            pillText = isYesFree ? "YesNAI 0 Gems (免费)" : "YesNAI /quote 报价";
+          }
+          return `<div class="anlas-row">
+            <span>${API_PROFILES[state.apiProfile].short} · ${state.genMode === "t2i" ? "文生图" : state.genMode === "i2i" ? "图生图" : "局部重绘"} · ${showBatch} 张 · ${showSteps} 步</span>
+            <span class="anlas-pill ${pillFree ? "free" : ""}">${pillText}</span>
+          </div>`;
+        })()}
+        <button id="btn-generate" class="primary-btn" type="button" ${state.generating ? "disabled" : ""}>
+          ${state.generating ? "正在生成本地预览…" : (state.genMode === "inpaint" ? "局部重绘图像" : "生成图像")}
+        </button>
+      </div>
+    `;
+  }
+
+  // ===== Main Render =====
+  function render() {
+    const frame = $("device-frame");
+    frame.dataset.device = state.device;
+    frame.dataset.surface = state.surface;
+    frame.dataset.theme = state.theme;
+    frame.classList.toggle("show-anno", state.showAnno);
+
+    // Review bar active states
+    ["desktop","tablet","mobile"].forEach(d => $("dev-" + d).classList.toggle("active", state.device === d));
+
+    $("btn-anno").classList.toggle("active", state.showAnno);
+    $("btn-conflict").classList.toggle("active", state.conflictVisible);
+    $("sync-banner").classList.toggle("visible", state.conflictVisible);
+
+    // Nav active states
+    document.querySelectorAll("#desktop-nav .nav-btn, #mobile-nav .tab-item").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.ws === state.workspace);
+    });
+    const wsTitles = { illustration: "插画工作台", comic: "漫画分镜", style: "风格实验室", assets: "资产中心" };
+    $("mobile-ws-title").textContent = wsTitles[state.workspace];
+    $("btn-assistant").classList.toggle("active", state.assistantOpen);
+
+    // Workspace view visibility
+    const isCanvasWs = state.workspace === "illustration" || state.workspace === "comic";
+    $("comic-sidebar").classList.toggle("open", state.workspace === "comic");
+    $("canvas-mode-wrap").style.display = isCanvasWs ? "flex" : "none";
+    $("style-mode-wrap").style.display = state.workspace === "style" ? "flex" : "none";
+    $("assets-mode-wrap").style.display = state.workspace === "assets" ? "flex" : "none";
+    $("recent-strip").style.display = (state.workspace === "illustration" && state.device !== "mobile") ? "flex" : "none";
+
+    // Full-width gallery/style when assistant is closed
+    const showSidePanel = isCanvasWs || state.assistantOpen;
+    $("inspector").classList.toggle("hidden-for-gallery", !showSidePanel);
+    $("inspector").classList.toggle("drawer-open", state.tabletDrawerOpen && showSidePanel);
+    $("inspector-backdrop").classList.toggle("open", state.tabletDrawerOpen && showSidePanel);
+    $("mobile-sheet").classList.toggle("active", state.device === "mobile" && showSidePanel);
+    $("canvas-stage").classList.toggle("full-mobile", !showSidePanel);
+
+    // Render Artwork on Canvas
+    const activeArt = getActiveArt();
+    const activeShot = getActiveShot();
+    const artVariant = state.workspace === "comic" ? activeShot.variant : activeArt.variant;
+    const sizeScale = state.device === "mobile" ? 0.44 : 0.72;
+    const baseW = Math.round(400 * sizeScale);
+    const baseH = Math.round(520 * sizeScale);
+    $("art-frame").innerHTML = makeArtSVG(artVariant, baseW, baseH) + (state.workspace === "illustration" && state.genMode === "inpaint" ? `<div class="inpaint-mask-badge">局部重绘蒙版已激活 · ${state.focusedInpaint ? "Focused 放大重绘" : "全图重绘"}</div>` : "");
+    $("director-popover").classList.toggle("open", state.directorOpen && isCanvasWs);
+    $("btn-director").style.opacity = "1";
+    $("art-frame").style.transform = `scale(${state.zoom / 100})`;
+    $("art-frame").style.filter = state.compareMode ? "saturate(0.2) contrast(1.08)" : "none";
+    $("zoom-readout").textContent = state.zoom + "%";
+
+    // Render Recent Strip
+    $("recent-thumbs").innerHTML = state.artworks.map(a => `
+      <div class="recent-thumb ${a.id === state.activeArtId ? "active" : ""}" data-art="${a.id}" title="${a.name}">
+        ${makeArtSVG(a.variant, 44, 44)}
+      </div>
+    `).join("");
+    $("active-art-name").textContent = activeArt.name;
+    $("active-art-meta").textContent = `${activeArt.model} · ${activeArt.ratio.replace("x", "×")}`;
+
+    // Render Comic Storyboard List
+    $("storyboard-list").innerHTML = state.shots.map(s => `
+      <div class="story-item ${s.id === state.activeShotId ? "active" : ""}" data-shot="${s.id}">
+        <div class="story-thumb">${makeArtSVG(s.variant, 44, 54)}</div>
+        <div class="story-meta">
+          <strong>分镜 ${s.code}</strong>
+          <span>${s.title}</span>
+        </div>
+      </div>
+    `).join("");
+
+    // Render Style Grid
+    $("style-v5").classList.toggle("active", state.styleVersion === "5");
+    $("style-v45").classList.toggle("active", state.styleVersion === "4.5");
+    const stQ = state.styleSearch.trim().toLowerCase();
+    const styles = state.styles.filter(s => s.ver === state.styleVersion && (!stQ || s.title.toLowerCase().includes(stQ) || s.code.toLowerCase().includes(stQ)));
+    $("style-grid").innerHTML = styles.map(s => `
+      <div class="style-card">
+        <div class="card-head">
+          <span class="card-title">${s.title}</span>
+          <span class="card-sub">NovelAI ${s.ver}</span>
+        </div>
+        <div class="card-sub">${s.desc}</div>
+        <div class="style-code">${s.code}</div>
+        <div class="field-row" style="justify-content:flex-end;">
+          <button class="mini-btn primary" data-use-style="${s.id}" type="button">套用到插画</button>
+        </div>
+      </div>
+    `).join("");
+
+    // Render Gallery Grid
+    $("gal-outputs").classList.toggle("active", state.galleryTab === "outputs");
+    $("gal-materials").classList.toggle("active", state.galleryTab === "materials");
+    const gQ = state.gallerySearch.trim().toLowerCase();
+    const galItems = state.artworks.filter(a => a.type === state.galleryTab && (!gQ || a.name.toLowerCase().includes(gQ) || a.positive.toLowerCase().includes(gQ)));
+    $("gallery-grid").innerHTML = galItems.map(a => `
+      <div class="gallery-card" data-preview-art="${a.id}">
+        <div class="gallery-thumb">${makeArtSVG(a.variant, 240, 180)}</div>
+        <div class="gallery-meta">
+          <strong>${a.name}</strong>
+          <span>${a.model} · ${a.ratio.replace("x", "×")}</span>
+        </div>
+      </div>
+    `).join("");
+
+    // Mount Shared Inspector Panel into Desktop or Mobile Container (preserve scroll position!)
+    const activeMount = state.device === "mobile" ? $("mobile-panel-mount") : $("desktop-panel-mount");
+    const otherMount = state.device === "mobile" ? $("desktop-panel-mount") : $("mobile-panel-mount");
+    const prevScrollEl = activeMount.querySelector(".inspector-scroll");
+    const prevScrollTop = prevScrollEl ? prevScrollEl.scrollTop : 0;
+    const panelHTML = buildInspectorHTML();
+    otherMount.innerHTML = "";
+    activeMount.innerHTML = panelHTML;
+    const nextScrollEl = activeMount.querySelector(".inspector-scroll");
+    if (nextScrollEl && prevScrollTop > 0) nextScrollEl.scrollTop = prevScrollTop;
+    bindDynamicPanelEvents();
+    syncWeightPopover();
+  }
+
+  function syncWeightPopover(animateVal) {
+    const overlay = $("weight-overlay");
+    if (!state.activeToken) {
+      overlay.classList.remove("open");
+      overlay.setAttribute("aria-hidden", "true");
+      return;
+    }
+    const { field, index } = state.activeToken;
+    const tokens = parsePromptTokens(state[field]);
+    const tok = tokens[index];
+    if (!tok) {
+      state.activeToken = null;
+      overlay.classList.remove("open");
+      overlay.setAttribute("aria-hidden", "true");
+      return;
+    }
+    overlay.classList.add("open");
+    overlay.setAttribute("aria-hidden", "false");
+    $("wf-kicker").textContent = tok.isArtist ? "画师权重" : (field === "positive" ? "正向提示词权重" : "负向提示词权重");
+    $("wf-name").textContent = tok.label;
+    const valEl = $("wf-big-val");
+    valEl.textContent = tok.weight.toFixed(2) + "×";
+    if (animateVal) {
+      valEl.classList.remove("pop");
+      void valEl.offsetWidth;
+      valEl.classList.add("pop");
+      setTimeout(() => valEl.classList.remove("pop"), 150);
+    }
+    const pct = Math.max(0, Math.min(100, ((tok.weight - 0.5) / (1.8 - 0.5)) * 100));
+    $("wf-slider-fill").style.width = pct.toFixed(1) + "%";
+    $("wf-range").value = String(tok.weight);
+    $("wf-syntax").textContent = formatPromptToken(tok);
+    $("wf-reset").classList.toggle("is-default", Math.abs(tok.weight - 1.0) < 0.01);
+    document.querySelectorAll("#wf-presets .wf-preset-btn").forEach(b => {
+      b.classList.toggle("active", Math.abs(parseFloat(b.dataset.wpreset) - tok.weight) < 0.01);
+    });
+    const pill = document.querySelector(`[data-tok-field="${field}"][data-tok-idx="${index}"]`);
+    if (pill) {
+      const showW = tok.isArtist || Math.abs(tok.weight - 1.0) >= 0.01;
+      pill.classList.toggle("is-weighted", showW);
+      let badge = pill.querySelector(".ptoken-w");
+      if (showW) {
+        if (!badge) {
+          badge = document.createElement("span");
+          badge.className = "ptoken-w";
+          pill.appendChild(badge);
+        }
+        badge.textContent = tok.weight.toFixed(2) + "×";
+      } else if (badge) {
+        badge.remove();
+      }
+    }
+  }
+
+  function bindDynamicPanelEvents() {
+    const root = state.device === "mobile" ? $("mobile-panel-mount") : $("desktop-panel-mount");
+    if (!root) return;
+
+    root.querySelectorAll("[data-tab]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.inspectorTab = btn.dataset.tab;
+        if (state.device === "mobile") {
+          state.assistantOpen = (state.inspectorTab === "assistant");
+        }
+        const sc = root.querySelector(".inspector-scroll");
+        if (sc) sc.scrollTop = 0;
+        render();
+      });
+    });
+    const advBtn = root.querySelector("#btn-adv-toggle");
+    if (advBtn) advBtn.addEventListener("click", () => { state.advSamplingOpen = !state.advSamplingOpen; render(); });
+
+    const closeAss = root.querySelector("#btn-close-assistant");
+    if (closeAss) closeAss.addEventListener("click", () => { state.assistantOpen = false; render(); });
+
+    const modeBtn = root.querySelector("#btn-prompt-mode");
+    if (modeBtn) modeBtn.addEventListener("click", () => {
+      state.promptRawMode = !state.promptRawMode;
+      state.activeToken = null;
+      render();
+    });
+
+    const posInput = root.querySelector("#pos-input");
+    if (posInput) posInput.addEventListener("input", (e) => { state.positive = e.target.value; });
+
+    const negInput = root.querySelector("#neg-input");
+    if (negInput) negInput.addEventListener("input", (e) => { state.negative = e.target.value; });
+
+    root.querySelectorAll("[data-tok-field]").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const field = btn.dataset.tokField;
+        const index = parseInt(btn.dataset.tokIdx, 10);
+        const same = state.activeToken && state.activeToken.field === field && state.activeToken.index === index;
+        state.activeToken = same ? null : { field, index };
+        render();
+      });
+    });
+
+    [["pos-token-add", "positive"], ["neg-token-add", "negative"]].forEach(([inputId, field]) => {
+      const inp = root.querySelector("#" + inputId);
+      if (!inp) return;
+      const commit = (refocus) => {
+        const v = inp.value.trim();
+        if (!v) return;
+        appendPromptInput(field, v);
+        render();
+        if (refocus) {
+          const nextInp = (state.device === "mobile" ? $("mobile-panel-mount") : $("desktop-panel-mount")).querySelector("#" + inputId);
+          if (nextInp) nextInp.focus();
+        }
+      };
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === "," || e.key === "，") {
+          e.preventDefault();
+          commit(true);
+        } else if (e.key === "Backspace" && !inp.value) {
+          const toks = parsePromptTokens(state[field]);
+          if (toks.length) {
+            deletePromptToken(field, toks.length - 1);
+            render();
+            const nextInp = (state.device === "mobile" ? $("mobile-panel-mount") : $("desktop-panel-mount")).querySelector("#" + inputId);
+            if (nextInp) nextInp.focus();
+          }
+        }
+      });
+      inp.addEventListener("blur", () => commit(false));
+    });
+
+    const modelSel = root.querySelector("#model-select");
+    if (modelSel) modelSel.addEventListener("change", (e) => {
+      state.model = e.target.value;
+      if (state.model !== "NovelAI V5 Full") state.effort = "high";
+      render();
+      showToast("已切换模型：" + state.model);
+    });
+
+    root.querySelectorAll("[data-ucpreset]").forEach(btn => {
+      btn.addEventListener("click", () => { state.ucPreset = btn.dataset.ucpreset; render(); });
+    });
+    root.querySelectorAll("[data-genmode]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const nextMode = btn.dataset.genmode;
+        const rules = getBackendRules();
+        if (nextMode !== "t2i" && !rules.allowEdits) {
+          showToast(rules.editsReason || "当前模型在该站点不支持此模式");
+          return;
+        }
+        state.genMode = nextMode;
+        render();
+      });
+    });
+    root.querySelectorAll("[data-open-api-compat]").forEach(btn => {
+      btn.addEventListener("click", () => openSettingsModal("api"));
+    });
+    const propsCompat = root.querySelector("#btn-props-compat");
+    if (propsCompat) propsCompat.addEventListener("click", () => openSettingsModal("api"));
+    root.querySelectorAll("#btn-switch-v45").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.model = "NovelAI V4.5 Full";
+        render();
+        showToast("已切换至 NovelAI V4.5 Full（支持全套参考与编辑）");
+      });
+    });
+    const i2iStr = root.querySelector("#i2i-str-slider");
+    if (i2iStr) i2iStr.addEventListener("input", (e) => {
+      state.imgStrength = parseFloat(e.target.value);
+      const v = root.querySelector("#i2i-str-val"), f = root.querySelector("#i2i-str-fill");
+      if (v) v.textContent = state.imgStrength.toFixed(2);
+      if (f) f.style.width = (state.imgStrength * 100).toFixed(0) + "%";
+    });
+    const i2iNoise = root.querySelector("#i2i-noise-slider");
+    if (i2iNoise) i2iNoise.addEventListener("input", (e) => {
+      state.imgNoise = parseFloat(e.target.value);
+      const v = root.querySelector("#i2i-noise-val"), f = root.querySelector("#i2i-noise-fill");
+      if (v) v.textContent = state.imgNoise.toFixed(2);
+      if (f) f.style.width = (state.imgNoise * 100).toFixed(0) + "%";
+    });
+    const focInp = root.querySelector("#btn-focused-inpaint");
+    if (focInp) focInp.addEventListener("click", () => { state.focusedInpaint = !state.focusedInpaint; render(); });
+    root.querySelectorAll("[data-qmode]").forEach(btn => {
+      btn.addEventListener("click", () => { state.qualityMode = btn.dataset.qmode; render(); });
+    });
+    root.querySelectorAll("[data-cmplx]").forEach(btn => {
+      btn.addEventListener("click", () => { state.complexityTag = btn.dataset.cmplx; render(); });
+    });
+    const schedSel = root.querySelector("#schedule-select");
+    if (schedSel) schedSel.addEventListener("change", (e) => { state.noiseSchedule = e.target.value; });
+    const varBtn = root.querySelector("#btn-variety");
+    if (varBtn) varBtn.addEventListener("click", () => { state.varietyPlus = !state.varietyPlus; render(); });
+    root.querySelectorAll("[data-batch]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const n = parseInt(btn.dataset.batch, 10);
+        const rules = getBackendRules();
+        if (n > rules.maxSamples) {
+          showToast(state.apiProfile === "langbai" ? "Langbai 单次请求仅支持 1 张（多张需队列依次发包）" : "YesNAI 的 V5 免费标准渲染仅支持单张");
+          state.batchCount = 1;
+        } else {
+          state.batchCount = n;
+        }
+        render();
+      });
+    });
+    root.querySelectorAll("[data-effort]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.effort = btn.dataset.effort;
+        render();
+        showToast(state.effort === "medium" ? "已切为 V5 Medium（14 步 · Euler Ancestral）" : "已切回 V5 High 全功能模式");
+      });
+    });
+    const rescaleSlider = root.querySelector("#rescale-slider");
+    if (rescaleSlider) rescaleSlider.addEventListener("input", (e) => {
+      state.cfgRescale = parseFloat(e.target.value);
+      const val = root.querySelector("#rescale-val");
+      const fill = root.querySelector("#rescale-fill");
+      if (val) val.textContent = state.cfgRescale.toFixed(2);
+      if (fill) fill.style.width = (state.cfgRescale * 100).toFixed(0) + "%";
+    });
+    const vibeNorm = root.querySelector("#btn-vibe-norm");
+    if (vibeNorm) vibeNorm.addEventListener("click", () => { state.vibeNormalize = !state.vibeNormalize; render(); });
+
+    // Multi-Character Prompts Bindings
+    const addCharBtn = root.querySelector("#btn-add-char");
+    if (addCharBtn) addCharBtn.addEventListener("click", () => {
+      state.characters.push({
+        id: "ch-" + Date.now(),
+        positive: "boy, dark coat, standing beside",
+        negative: "",
+        customPos: false,
+        gx: 3,
+        gy: 2
+      });
+      render();
+    });
+    root.querySelectorAll("[data-char-del]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.characters = state.characters.filter(c => c.id !== btn.dataset.charDel);
+        render();
+      });
+    });
+    root.querySelectorAll("[data-char-pos-toggle]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const ch = state.characters.find(c => c.id === btn.dataset.charPosToggle);
+        if (ch) { ch.customPos = !ch.customPos; render(); }
+      });
+    });
+    root.querySelectorAll("[data-char-cell]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const [id, gx, gy] = btn.dataset.charCell.split(":");
+        const ch = state.characters.find(c => c.id === id);
+        if (ch) { ch.gx = parseInt(gx, 10); ch.gy = parseInt(gy, 10); render(); }
+      });
+    });
+    root.querySelectorAll("[data-char-pos-txt]").forEach(inp => {
+      inp.addEventListener("input", (e) => {
+        const ch = state.characters.find(c => c.id === inp.dataset.charPosTxt);
+        if (ch) ch.positive = e.target.value;
+      });
+    });
+    root.querySelectorAll("[data-char-neg-txt]").forEach(inp => {
+      inp.addEventListener("input", (e) => {
+        const ch = state.characters.find(c => c.id === inp.dataset.charNegTxt);
+        if (ch) ch.negative = e.target.value;
+      });
+    });
+
+    // Reference Card Bindings (Precise Reference & Vibe Transfer)
+    root.querySelectorAll("[data-refmode]").forEach(btn => {
+      btn.addEventListener("click", () => { state.refMode = btn.dataset.refmode; render(); });
+    });
+    const addRefBtn = root.querySelector("#btn-add-ref");
+    if (addRefBtn) addRefBtn.addEventListener("click", () => {
+      const variants = ["twilight", "snow", "cafe", "forest"];
+      if (state.refMode === "precise") {
+        const n = state.preciseRefs.length + 1;
+        state.preciseRefs.push({
+          id: "ref-" + Date.now(),
+          name: `角色参考_0${n}.png`,
+          variant: variants[n % variants.length],
+          kind: "character",
+          strength: 0.80,
+          fidelity: 0.70,
+          preferSameOutfit: false,
+          enabled: true
+        });
+      } else if (state.vibeRefs.length < 16) {
+        const n = state.vibeRefs.length + 1;
+        state.vibeRefs.push({
+          id: "vibe-" + Date.now(),
+          name: `氛围参考_0${n}.png`,
+          variant: variants[n % variants.length],
+          strength: 0.60,
+          infoExtracted: 0.80,
+          enabled: true
+        });
+      }
+      render();
+    });
+    root.querySelectorAll("[data-ref-toggle]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const r = state.preciseRefs.find(x => x.id === btn.dataset.refToggle);
+        if (r) { r.enabled = !r.enabled; render(); }
+      });
+    });
+    root.querySelectorAll("[data-ref-del]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.preciseRefs = state.preciseRefs.filter(x => x.id !== btn.dataset.refDel);
+        render();
+      });
+    });
+    root.querySelectorAll("[data-ref-kind]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const [id, kind] = btn.dataset.refKind.split(":");
+        const r = state.preciseRefs.find(x => x.id === id);
+        if (r) {
+          r.kind = kind;
+          if (kind === "character_and_style") r.preferSameOutfit = true;
+          else if (kind === "character") r.preferSameOutfit = false;
+          render();
+        }
+      });
+    });
+    root.querySelectorAll("[data-ref-outfit]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const r = state.preciseRefs.find(x => x.id === btn.dataset.refOutfit);
+        if (r) { r.preferSameOutfit = !r.preferSameOutfit; render(); }
+      });
+    });
+    root.querySelectorAll("[data-ref-str]").forEach(inp => {
+      inp.addEventListener("input", (e) => {
+        const r = state.preciseRefs.find(x => x.id === inp.dataset.refStr);
+        if (!r) return;
+        r.strength = parseFloat(e.target.value);
+        const val = root.querySelector("#ref-str-val-" + r.id);
+        const fill = root.querySelector("#ref-str-fill-" + r.id);
+        if (val) val.textContent = r.strength.toFixed(2);
+        if (fill) fill.style.width = (((r.strength + 1) / 2) * 100).toFixed(0) + "%";
+      });
+    });
+    root.querySelectorAll("[data-ref-fid]").forEach(inp => {
+      inp.addEventListener("input", (e) => {
+        const r = state.preciseRefs.find(x => x.id === inp.dataset.refFid);
+        if (!r) return;
+        r.fidelity = parseFloat(e.target.value);
+        const val = root.querySelector("#ref-fid-val-" + r.id);
+        const fill = root.querySelector("#ref-fid-fill-" + r.id);
+        if (val) val.textContent = r.fidelity.toFixed(2);
+        if (fill) fill.style.width = (r.fidelity * 100).toFixed(0) + "%";
+      });
+    });
+    root.querySelectorAll("[data-vibe-toggle]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const v = state.vibeRefs.find(x => x.id === btn.dataset.vibeToggle);
+        if (v) { v.enabled = !v.enabled; render(); }
+      });
+    });
+    root.querySelectorAll("[data-vibe-del]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.vibeRefs = state.vibeRefs.filter(x => x.id !== btn.dataset.vibeDel);
+        render();
+      });
+    });
+    root.querySelectorAll("[data-vibe-str]").forEach(inp => {
+      inp.addEventListener("input", (e) => {
+        const v = state.vibeRefs.find(x => x.id === inp.dataset.vibeStr);
+        if (!v) return;
+        v.strength = parseFloat(e.target.value);
+        const val = root.querySelector("#vibe-str-val-" + v.id);
+        const fill = root.querySelector("#vibe-str-fill-" + v.id);
+        if (val) val.textContent = v.strength.toFixed(2);
+        if (fill) fill.style.width = (v.strength * 100).toFixed(0) + "%";
+      });
+    });
+    root.querySelectorAll("[data-vibe-info]").forEach(inp => {
+      inp.addEventListener("input", (e) => {
+        const v = state.vibeRefs.find(x => x.id === inp.dataset.vibeInfo);
+        if (!v) return;
+        v.infoExtracted = parseFloat(e.target.value);
+        const val = root.querySelector("#vibe-info-val-" + v.id);
+        const fill = root.querySelector("#vibe-info-fill-" + v.id);
+        if (val) val.textContent = v.infoExtracted.toFixed(2);
+        if (fill) fill.style.width = (v.infoExtracted * 100).toFixed(0) + "%";
+      });
+    });
+
+    const cfgSlider = root.querySelector("#cfg-slider");
+    if (cfgSlider) cfgSlider.addEventListener("input", (e) => {
+      state.cfg = parseFloat(e.target.value);
+      const val = root.querySelector("#cfg-val");
+      const fill = root.querySelector("#cfg-fill");
+      if (val) val.textContent = state.cfg.toFixed(1);
+      if (fill) fill.style.width = (((state.cfg - 1) / 11) * 100).toFixed(1) + "%";
+    });
+
+    const samplerSel = root.querySelector("#sampler-select");
+    if (samplerSel) samplerSel.addEventListener("change", (e) => { state.sampler = e.target.value; });
+
+    root.querySelectorAll("[data-ratio]").forEach(btn => {
+      btn.addEventListener("click", () => { state.ratio = btn.dataset.ratio; render(); });
+    });
+
+    const stepsSlider = root.querySelector("#steps-slider");
+    if (stepsSlider) stepsSlider.addEventListener("input", (e) => {
+      state.steps = parseInt(e.target.value, 10);
+      const val = root.querySelector("#steps-val");
+      const fill = root.querySelector("#steps-fill");
+      if (val) val.textContent = String(state.steps);
+      if (fill) fill.style.width = (((state.steps - 12) / 38) * 100).toFixed(1) + "%";
+    });
+
+    const seedInput = root.querySelector("#seed-input");
+    if (seedInput) seedInput.addEventListener("input", (e) => { state.seed = e.target.value; });
+
+    const tagZh = root.querySelector("#btn-tag-zh");
+    if (tagZh) tagZh.addEventListener("click", () => { state.tagZh = !state.tagZh; render(); });
+
+    const tagSearch = root.querySelector("#tag-search");
+    if (tagSearch) tagSearch.addEventListener("input", (e) => {
+      state.tagSearch = e.target.value;
+      render();
+      const next = (state.device === "mobile" ? $("mobile-panel-mount") : $("desktop-panel-mount")).querySelector("#tag-search");
+      if (next) { next.focus(); next.setSelectionRange(next.value.length, next.value.length); }
+    });
+
+    root.querySelectorAll("[data-tagcat]").forEach(btn => {
+      btn.addEventListener("click", () => { state.tagFilter = btn.dataset.tagcat; render(); });
+    });
+
+    root.querySelectorAll("[data-add-tag]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const tag = btn.dataset.addTag;
+        if (!state.positive.toLowerCase().includes(tag.toLowerCase())) {
+          if (tag.startsWith("artist:")) {
+            state.positive = tag + ", " + state.positive.trim().replace(/^,\s*/, "");
+          } else {
+            state.positive = state.positive.trim().replace(/,\s*$/, "") + ", " + tag;
+          }
+        }
+        render();
+        showToast("已加入标签：" + tag);
+      });
+    });
+
+    const genBtn = root.querySelector("#btn-generate");
+    if (genBtn) genBtn.addEventListener("click", () => {
+      state.generating = true;
+      render();
+      setTimeout(() => {
+        const variants = ["twilight", "snow", "cafe", "forest"];
+        const nextVar = variants[state.artworks.length % variants.length];
+        const newId = "art-" + (state.artworks.length + 1);
+        state.artworks.unshift({
+          id: newId,
+          name: `huige_gen_${String(state.artworks.length + 1).padStart(2, "0")}.png`,
+          variant: nextVar,
+          type: "outputs",
+          model: state.model,
+          ratio: state.ratio,
+          cfg: state.cfg,
+          steps: state.steps,
+          seed: state.seed || String(Math.floor(10000000 + Math.random() * 89999999)),
+          positive: state.positive
+        });
+        state.activeArtId = newId;
+        state.generating = false;
+        render();
+        showToast("已生成并加入最近图片与出图库");
+      }, 650);
+    });
+
+    const propsApply = root.querySelector("#btn-props-apply");
+    if (propsApply) propsApply.addEventListener("click", () => applyArtParams(getActiveArt()));
+
+    root.querySelectorAll("[data-apply-proposal]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const msg = state.chat[parseInt(btn.dataset.applyProposal, 10)];
+        if (msg && msg.proposal) {
+          state.positive = state.positive.trim().replace(/,\s*$/, "") + ", " + msg.proposal;
+          state.assistantOpen = false;
+          state.inspectorTab = "prompt";
+          render();
+          const card = document.querySelector("#prompt-card");
+          if (card) { card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 800); }
+          showToast("已将助手提案写入正向提示词");
+        }
+      });
+    });
+
+    const sendChat = root.querySelector("#btn-send-chat");
+    const chatInput = root.querySelector("#chat-input");
+    if (sendChat && chatInput) {
+      const submitChat = () => {
+        const txt = chatInput.value.trim();
+        if (!txt) return;
+        state.chat.push({ role: "user", text: txt });
+        state.chat.push({ role: "ai", text: "已按你的要求整理出新的提示词片段：", proposal: "neon reflections, light rain, atmospheric perspective, crisp lineart" });
+        render();
+      };
+      sendChat.addEventListener("click", submitChat);
+      chatInput.addEventListener("keydown", (e) => { if (e.key === "Enter") submitChat(); });
+    }
+
+    const saveShot = root.querySelector("#btn-save-shot");
+    const shotNote = root.querySelector("#shot-note-input");
+    if (saveShot && shotNote) {
+      saveShot.addEventListener("click", () => {
+        getActiveShot().note = shotNote.value;
+        showToast("分镜备注已保存到本地");
+      });
+    }
+    root.querySelectorAll("[data-nudge]").forEach(btn => {
+      btn.addEventListener("click", () => showToast("已执行：" + btn.dataset.nudge));
+    });
+  }
+
+  function applyArtParams(art) {
+    state.model = art.model;
+    state.ratio = art.ratio;
+    state.cfg = art.cfg;
+    state.steps = art.steps;
+    state.seed = art.seed;
+    state.positive = art.positive;
+    state.workspace = "illustration";
+    state.assistantOpen = false;
+    state.inspectorTab = "prompt";
+    render();
+    showToast("已套用 " + art.name + " 的全部参数");
+  }
+
+  function openModal(title, bodyHTML, onMount) {
+    $("modal-title").textContent = title;
+    $("modal-body").innerHTML = bodyHTML;
+    $("modal-overlay").classList.add("open");
+    if (onMount) onMount($("modal-body"));
+  }
+
+  // ===== Static Event Bindings =====
+  ["desktop","tablet","mobile"].forEach(d => {
+    $("dev-" + d).addEventListener("click", () => {
+      state.device = d;
+      state.tabletDrawerOpen = false;
+      render();
+    });
+  });
+
+  $("btn-anno").addEventListener("click", () => { state.showAnno = !state.showAnno; render(); });
+  $("btn-conflict").addEventListener("click", () => { state.conflictVisible = !state.conflictVisible; render(); });
+
+  $("btn-keep-mine").addEventListener("click", () => { state.conflictVisible = false; render(); showToast("已保留本地草稿"); });
+  $("btn-use-ext").addEventListener("click", () => {
+    state.conflictVisible = false;
+    state.positive = "1girl, solo, rainy night station, neon reflection, painterly lighting";
+    render();
+    showToast("已采用外部版本 #42");
+  });
+
+  document.querySelectorAll("#desktop-nav .nav-btn, #mobile-nav .tab-item").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.workspace = btn.dataset.ws;
+      if (state.workspace === "assets" || state.workspace === "style") state.assistantOpen = false;
+      render();
+    });
+  });
+
+  $("btn-assistant").addEventListener("click", () => {
+    state.assistantOpen = !state.assistantOpen;
+    if (state.device === "tablet" && state.assistantOpen) state.tabletDrawerOpen = true;
+    if (state.device === "mobile") state.inspectorTab = state.assistantOpen ? "assistant" : "prompt";
+    render();
+  });
+
+  $("btn-tablet-drawer").addEventListener("click", () => { state.tabletDrawerOpen = !state.tabletDrawerOpen; render(); });
+  $("inspector-backdrop").addEventListener("click", () => { state.tabletDrawerOpen = false; render(); });
+
+  $("btn-zoom-in").addEventListener("click", () => { state.zoom = Math.min(160, state.zoom + 15); render(); });
+  $("btn-zoom-out").addEventListener("click", () => { state.zoom = Math.max(60, state.zoom - 15); render(); });
+  $("btn-fit").addEventListener("click", () => { state.zoom = 100; render(); });
+  $("btn-compare").addEventListener("click", () => { state.compareMode = !state.compareMode; render(); showToast(state.compareMode ? "开启灰阶对比视图" : "已恢复原彩视图"); });
+  $("btn-director").addEventListener("click", () => { state.directorOpen = !state.directorOpen; render(); });
+  $("btn-close-director").addEventListener("click", () => { state.directorOpen = false; render(); });
+  document.querySelectorAll("[data-director]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.directorOpen = false;
+      render();
+      showToast("已触发 " + btn.dataset.director);
+    });
+  });
+
+  $("recent-thumbs").addEventListener("click", (e) => {
+    const thumb = e.target.closest("[data-art]");
+    if (thumb) { state.activeArtId = thumb.dataset.art; render(); }
+  });
+  $("btn-apply-params").addEventListener("click", () => applyArtParams(getActiveArt()));
+
+  $("storyboard-list").addEventListener("click", (e) => {
+    const item = e.target.closest("[data-shot]");
+    if (item) { state.activeShotId = item.dataset.shot; render(); }
+  });
+  $("btn-add-shot").addEventListener("click", () => {
+    const n = state.shots.length + 1;
+    const id = "shot-" + n;
+    state.shots.push({ id, code: String(n).padStart(2, "0"), title: "新建分镜 " + n, variant: "forest", note: "在这里填写画面、镜头或对白备注。" });
+    state.activeShotId = id;
+    render();
+    showToast("已新建分镜 " + String(n).padStart(2, "0"));
+  });
+
+  $("style-v5").addEventListener("click", () => { state.styleVersion = "5"; render(); });
+  $("style-v45").addEventListener("click", () => { state.styleVersion = "4.5"; render(); });
+  $("style-search").addEventListener("input", (e) => { state.styleSearch = e.target.value; render(); });
+  $("style-grid").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-use-style]");
+    if (!btn) return;
+    const st = state.styles.find(x => x.id === btn.dataset.useStyle);
+    if (st) {
+      state.positive = st.code + ", " + state.positive;
+        state.workspace = "illustration";
+      render();
+      showToast("已套用风格：" + st.title);
+    }
+  });
+
+  $("gal-outputs").addEventListener("click", () => { state.galleryTab = "outputs"; render(); });
+  $("gal-materials").addEventListener("click", () => { state.galleryTab = "materials"; render(); });
+  $("gal-search").addEventListener("input", (e) => { state.gallerySearch = e.target.value; render(); });
+  $("gallery-grid").addEventListener("click", (e) => {
+    const card = e.target.closest("[data-preview-art]");
+    if (!card) return;
+    const art = state.artworks.find(a => a.id === card.dataset.previewArt);
+    if (!art) return;
+    openModal(art.name, `
+      <div style="border-radius:10px; overflow:hidden; border:1px solid var(--edge); display:flex; justify-content:center; background:var(--wash);">
+        ${makeArtSVG(art.variant, 240, 260)}
+      </div>
+      <div class="field-label"><span>模型 / 分辨率</span><strong>${art.model} · ${art.ratio.replace("x","×")}</strong></div>
+      <div style="font-size:11.5px; color:var(--muted); line-height:1.5;">${art.positive}</div>
+      <div class="field-row" style="justify-content:flex-end;">
+        <button id="m-open-illu" class="mini-btn" type="button">在插画中打开</button>
+        <button id="m-apply" class="mini-btn primary" type="button">套用参数</button>
+      </div>
+    `, (body) => {
+      body.querySelector("#m-open-illu").addEventListener("click", () => {
+        state.activeArtId = art.id;
+        state.workspace = "illustration";
+        $("modal-overlay").classList.remove("open");
+        render();
+      });
+      body.querySelector("#m-apply").addEventListener("click", () => {
+        $("modal-overlay").classList.remove("open");
+        applyArtParams(art);
+      });
+    });
+  });
+
+  function openSettingsModal(focusTab) {
+    const themes = [
+      { id: "apple",  name: "57色 · 薰衣草", desc: "苹果液态玻璃 · 柔和色环", bg: "linear-gradient(135deg,#E2E9F5,#F2DFEA,#EAE7FA)", dot: "#6858DC" },
+      { id: "sony",   name: "暗光 · 极简",   desc: "暗室琉璃 · 等宽数据排版", bg: "linear-gradient(135deg,#121828,#1F2538,#142530)", dot: "#4D9FFF" },
+      { id: "muji",   name: "暖纸 · 画室",   desc: "米白磨砂 · 衬线画册气质", bg: "linear-gradient(135deg,#F6EAD6,#F1DDD3,#EAECE2)", dot: "#C65D3B" },
+      { id: "linear", name: "冰灰 · 高密",   desc: "冷灰高密度 · 极客效率流", bg: "linear-gradient(135deg,#E3EEFC,#ECE8FB,#E2F4F8)", dot: "#3B5BFF" }
+    ];
+    const modalTitle = focusTab === "theme" ? "外观与主题" : (focusTab === "api" ? "接口兼容（官方 / Langbai / YesNAI）" : "配置设置");
+    const capToggles = [
+      ["minimalPayload", "按需精简发包（未启用功能不发送空字段）"],
+      ["strictSchemaFilter", "YesNAI /native 严格校验（剔除未知与别名字段）"],
+      ["quoteBeforeGenerate", "生图前自动调用中转询价端点（0 扣费预估）"]
+    ];
+    const curP = API_PROFILES[state.apiProfile];
+    const apiSection = `
+      <div class="field-col" style="gap:8px;">
+        <div class="field-label"><span>仅兼容以下 3 个生图接口</span><strong>实时适配规则与计费</strong></div>
+        <div class="profile-grid">
+          ${Object.entries(API_PROFILES).map(([id, p]) => `
+            <button class="profile-opt ${state.apiProfile === id ? "active" : ""}" data-pick-profile="${id}" type="button">
+              <strong>${p.name}</strong>
+              <span>${p.desc}</span>
+              <code>${p.tokenPrefix} · ${p.unit}</code>
+            </button>
+          `).join("")}
+        </div>
+      </div>
+      <div class="field-col" style="gap:4px;">
+        <div class="field-label"><span>当前站点地址与鉴权</span><strong>${curP.endpoint}</strong></div>
+        <input class="ctrl-input" value="${curP.baseUrl}" readonly />
+      </div>
+      <div class="field-col" style="gap:6px;">
+        <div class="field-label"><span>发包保护</span><strong>适配官方与两家中转校验</strong></div>
+        ${capToggles.map(([key, label]) => `
+          <div class="switch-row">
+            <span style="font-size:12px;">${label}</span>
+            <button class="ios-switch ${state.apiCaps[key] ? "on" : ""}" data-cap-toggle="${key}" type="button" aria-label="${label}"></button>
+          </div>
+        `).join("")}
+      </div>
+    `;
+    const themeSection = `
+      <div class="field-col" style="gap:8px;">
+        <div class="field-label"><span>界面主题（配色与排版）</span><strong>实时生效</strong></div>
+        <div class="theme-grid">
+          ${themes.map(t => `
+            <button class="theme-option ${state.theme === t.id ? "active" : ""}" data-pick-theme="${t.id}" type="button">
+              <div class="theme-swatch" style="background:${t.bg};"><span class="theme-swatch-dot" style="background:${t.dot};"></span></div>
+              <div><strong>${t.name}</strong><span>${t.desc}</span></div>
+            </button>
+          `).join("")}
+        </div>
+      </div>
+    `;
+    openModal(modalTitle, `
+      ${focusTab === "api" ? apiSection : themeSection}
+      ${focusTab === "all" ? apiSection : ""}
+      ${focusTab === "all" ? `
+        <div class="field-col">
+          <div class="field-label"><span>对话助手模型</span></div>
+          <input class="ctrl-input" value="huige-local-agent" />
+        </div>
+      ` : ""}
+      <div class="card-sub">三家均支持 Director 工具（/augment-image）与独立放大（/upscale）；切换站点后，「参数 / 角色 / 属性」与底部点数估算会立即按各站规则联动。</div>
+    `, (body) => {
+      body.querySelectorAll("[data-pick-theme]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.theme = btn.dataset.pickTheme;
+          render();
+          openSettingsModal(focusTab);
+        });
+      });
+      body.querySelectorAll("[data-pick-profile]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          applyApiProfile(btn.dataset.pickProfile);
+          render();
+          openSettingsModal(focusTab);
+          showToast("已切换接口：" + API_PROFILES[state.apiProfile].name);
+        });
+      });
+      body.querySelectorAll("[data-cap-toggle]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const k = btn.dataset.capToggle;
+          state.apiCaps[k] = !state.apiCaps[k];
+          render();
+          openSettingsModal(focusTab);
+        });
+      });
+    });
+  }
+  $("btn-settings").addEventListener("click", () => openSettingsModal("all"));
+  $("btn-theme-quick").addEventListener("click", () => openSettingsModal("theme"));
+
+  $("modal-close").addEventListener("click", () => $("modal-overlay").classList.remove("open"));
+  $("modal-overlay").addEventListener("click", (e) => { if (e.target === $("modal-overlay")) $("modal-overlay").classList.remove("open"); });
+
+  // Floating Weight Popover: click anywhere outside or press Esc to close
+  $("weight-overlay").addEventListener("click", (e) => {
+    if (e.target === $("weight-overlay")) {
+      state.activeToken = null;
+      render();
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && state.activeToken) {
+      state.activeToken = null;
+      render();
+    }
+  });
+  function setActiveTokenWeight(nextVal, animateVal) {
+    if (!state.activeToken) return;
+    updatePromptToken(state.activeToken.field, state.activeToken.index, nextVal);
+    syncWeightPopover(animateVal);
+  }
+  $("wf-range").addEventListener("input", (e) => setActiveTokenWeight(parseFloat(e.target.value), false));
+  $("wf-minus").addEventListener("click", () => {
+    if (!state.activeToken) return;
+    const tok = parsePromptTokens(state[state.activeToken.field])[state.activeToken.index];
+    if (tok) setActiveTokenWeight(tok.weight - 0.05, true);
+  });
+  $("wf-plus").addEventListener("click", () => {
+    if (!state.activeToken) return;
+    const tok = parsePromptTokens(state[state.activeToken.field])[state.activeToken.index];
+    if (tok) setActiveTokenWeight(tok.weight + 0.05, true);
+  });
+  $("wf-reset").addEventListener("click", () => {
+    setActiveTokenWeight(1.0, true);
+    showToast("已恢复默认权重 1.00×");
+  });
+  $("wf-delete").addEventListener("click", () => {
+    if (!state.activeToken) return;
+    deletePromptToken(state.activeToken.field, state.activeToken.index);
+    state.activeToken = null;
+    render();
+    showToast("已移除该提示词");
+  });
+  document.querySelectorAll("#wf-presets .wf-preset-btn").forEach(btn => {
+    btn.addEventListener("click", () => setActiveTokenWeight(parseFloat(btn.dataset.wpreset), true));
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

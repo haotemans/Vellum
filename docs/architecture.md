@@ -1,15 +1,16 @@
 # 绘格工程骨架
 
-保留 GPUI 原型。Cargo workspace 统一用根目录锁文件。当前不是全量拆分，已落地的边界是：
+桌面端已全线迁移至 Longbridge Native Shell 工作台（`apps/workbench`，底层由 NSH 的 GPUI 渲染），独立的根 `huige-gpui-poc` 已移除，参见 [迁移 ADR](adr/0005-native-shell-workbench.md) 与 [HUIGE32 执行表](huige32/EXECUTION.md)。根目录 `Cargo.toml` 为纯 Cargo virtual workspace，统一管理核心 Rust crate 与 CLI。
 
 | 包 | 已实现的职责 |
 | --- | --- |
-| 根目录 `huige-gpui-poc` | 桌面 UI/CLI 入口、交互与界面组装，调用 Core 和 Agent |
+| `apps/workbench` | Longbridge Native Shell（TSX/Signals + Rust `ext/huige-native` 原生模块）桌面工作台，调用同一份 Core 和 Agent |
+| `apps/cli` / `huige-cli` | 无 GUI 的独立命令入口，复用 Core 的项目、素材、标签和审批逻辑；不依赖桌面框架或 API Provider |
 | `huige-core` | 项目状态、存储、分镜提案校验、应用与撤销；不依赖 HTTP 客户端 |
 | `huige-agent` | 管理多轮对话上下文，按工作区限制工具，返回文字回复或待审批提案 |
 | `huige-provider` | 不依赖其他绘格 crate；兼容 Chat Completions 的 HTTPS 传输、鉴权、超时和响应校验 |
 
-依赖方向：应用 → Core／Agent；Agent → Core／Provider。画布、渲染、存储 crate、通用 Agent Runtime、Skills 引擎及其他工作区仍未独立，不建空壳占位。
+依赖方向：NSH 桌面工作台（`apps/workbench/ext/huige-native`） → Core／Agent；CLI → Core；Agent → Core／Provider。CLI 不链接桌面框架。画布、渲染、存储 crate、通用 Agent Runtime、Skills 引擎及其他工作区仍未独立，不建空壳占位。
 
 - 四个工作空间：插画、漫画、风格实验室、资产中心。
 - 本地数据，无账号、云同步、遥测。在线生图及 Agent API 仅发送必要数据。资产中心的图片原件、缩略图和元数据按条目本地存储，GUI 与 CLI 通过同一个 Core 图库接口读写。
@@ -19,4 +20,4 @@
 - 推理进程隔离；原生后端框架和 GPU 调度需实测。
 - Core 不调用 API；创作 Agent 单幕规划使用 Provider 的文本 API。生图与本地推理适配未接入。
 
-测试：`cargo test --locked -p huige-core -p huige-agent -p huige-provider`。Windows CI 另从 Actions 下载便携产物，运行 `--data-dir` 验证包内数据目录；这不等于 GUI 实机验收。
+测试：`cargo test --locked -p huige-core -p huige-agent -p huige-provider -p huige-cli`。Windows CI 另从 Actions 下载便携产物，运行两个 EXE 的 `--data-dir` 及独立 CLI 的 `agent snapshot` 验证包内数据目录；这不等于 GUI 实机验收。

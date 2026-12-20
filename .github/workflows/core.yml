@@ -9,4 +9,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --locked -p huige-core -p huige-agent -p huige-provider
+      - run: cargo test --locked --workspace
+      - run: cargo test --locked --manifest-path apps/workbench/ext/huige-native/Cargo.toml

@@ -1,0 +1,18 @@
+# Rust / Cargo build outputs
+/target/
+/apps/workbench/ext/huige-native/target/
+
+# Native Shell generated cache & build outputs
+/apps/workbench/.nsh/
+
+# Local release / CI download artifacts
+/dist/
+/dist-ci/
+/assets/app.rc
+/assets/huige.ico
+/assets/huige.res
+
+# Local editor / assistant state
+/.workbuddy/
+.DS_Store
+Thumbs.db

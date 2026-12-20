@@ -3,78 +3,129 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, feat/huige32-m2-nsh]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  test-nsh:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify download isolation and failure recovery
+        shell: pwsh
+        run: ./scripts/test-download-dist.ps1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            apps/workbench/ext/huige-native -> apps/workbench/ext/huige-native/target
+      - name: Install Longbridge NSH v0.9.0
+        shell: pwsh
+        run: |
+          $env:NSH_VERSION = 'v0.9.0'
+          $env:NSH_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'nsh'
+          irm https://github.com/longbridge/nsh/releases/download/v0.9.0/install.ps1 | iex
+          "$env:NSH_INSTALL_DIR\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Run NSH workbench tests
+        shell: pwsh
+        run: |
+          Push-Location apps/workbench
+          nsh test -j 1
+          if ($LASTEXITCODE -ne 0) { throw 'nsh test failed' }
+          Pop-Location
   build:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            apps/workbench/ext/huige-native -> apps/workbench/ext/huige-native/target
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: python -m pip install pillow==11.3.0
-      - shell: pwsh
+      - name: Install Longbridge NSH v0.9.0
+        shell: pwsh
+        run: |
+          $env:NSH_VERSION = 'v0.9.0'
+          $env:NSH_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'nsh'
+          irm https://github.com/longbridge/nsh/releases/download/v0.9.0/install.ps1 | iex
+          "$env:NSH_INSTALL_DIR\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Generate icon
+        shell: pwsh
         run: |
           python scripts/build-icon.py
           if ($LASTEXITCODE -ne 0) { throw 'Icon generation failed' }
-          $rc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter rc.exe -Recurse | Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object FullName -Descending | Select-Object -First 1
-          if (!$rc) { throw 'Windows SDK resource compiler not found' }
-          Set-Content -Path assets/app.rc -Value '1 ICON "huige.ico"' -Encoding ascii
-          Push-Location assets
-          & $rc.FullName /nologo /fo huige.res app.rc
-          if ($LASTEXITCODE -ne 0) { throw 'Resource compilation failed' }
-          Pop-Location
-          $res = (Resolve-Path assets/huige.res).Path
-          cargo rustc --release --locked -- -C "link-arg=$res"
-          if ($LASTEXITCODE -ne 0) { throw 'Rust build failed' }
-      - shell: pwsh
+      - name: Package NSH Windows app
+        shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist
-          Copy-Item target/release/huige-gpui-poc.exe dist/huige.exe
-      - uses: actions/upload-artifact@v4
-        with:
-          name: huige-windows-x64
-          path: dist/huige.exe
-          if-no-files-found: error
-      - name: Stage and smoke-test Windows portable bundle
+          $nshOut = Join-Path $PWD 'dist/nsh-win'
+          New-Item -ItemType Directory -Force $nshOut | Out-Null
+          Push-Location apps/workbench
+          nsh package --target windows --out $nshOut
+          if ($LASTEXITCODE -ne 0) { throw 'nsh package failed' }
+          Pop-Location
+          Write-Host '--- NSH Windows package layout ---'
+          Get-ChildItem -Recurse dist/nsh-win | Select-Object FullName, Length
+      - name: Build huige-cli
+        shell: pwsh
+        run: |
+          cargo build --release --locked -p huige-cli
+          if ($LASTEXITCODE -ne 0) { throw 'CLI build failed' }
+      - name: Stage Windows x64 dist and portable bundle
         shell: pwsh
         env:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
+          $exe = Get-ChildItem -Path 'dist/nsh-win' -Recurse -Filter '*.exe' |
+            Where-Object { $_.Name -notmatch 'setup' } |
+            Select-Object -First 1
+          if (-not $exe) { throw 'No packaged NSH executable found under dist/nsh-win' }
+          $appDir = $exe.Directory.FullName
+
+          $app = Join-Path $PWD 'dist/app'
+          New-Item -ItemType Directory -Force $app | Out-Null
+          Copy-Item -Path "$appDir/*" -Destination $app -Recurse -Force
+          Copy-Item target/release/huige-cli.exe "$app/huige-cli.exe"
+          Set-Content -LiteralPath "$app/VERSION.txt" -Value @("Source: $env:SOURCE_SHA", "Build: $(git rev-parse HEAD)", "Actions run: $env:GITHUB_RUN_ID") -Encoding ascii
+
           $pack = Join-Path $PWD 'dist/portable'
           New-Item -ItemType Directory -Force "$pack/data", "$pack/examples" | Out-Null
-          Copy-Item dist/huige.exe "$pack/huige.exe"
+          Copy-Item -Path "$app/*" -Destination $pack -Recurse -Force
           Copy-Item scripts/portable/Start-Huige.cmd "$pack/Start-Huige.cmd"
           Copy-Item scripts/portable/Install-Tags.cmd "$pack/Install-Tags.cmd"
           Copy-Item docs/windows-portable.txt "$pack/README.txt"
           Copy-Item assets/page.svg "$pack/examples/comic-sample.svg"
-          Copy-Item vendor/xattr/LICENSE-MIT, vendor/xattr/LICENSE-APACHE "$pack/"
           Set-Content -LiteralPath "$pack/portable.flag" -Value 'Huige portable mode' -Encoding ascii
           Set-Content -LiteralPath "$pack/data/README.txt" -Value 'Huige portable data. Keep this directory when upgrading.' -Encoding ascii
-          Set-Content -LiteralPath "$pack/VERSION.txt" -Value @("Source: $env:SOURCE_SHA", "Build: $(git rev-parse HEAD)", "Actions run: $env:GITHUB_RUN_ID") -Encoding ascii
           $moved = Join-Path $env:RUNNER_TEMP 'Huige Portable Smoke'
           Copy-Item -Path $pack -Destination $moved -Recurse
-          $actual = & "$moved/huige.exe" --data-dir
-          if ($LASTEXITCODE -ne 0 -or $actual -ne (Join-Path $moved 'data')) {
-            throw "Moved portable copy returned the wrong data directory: $actual"
+          $cliActual = & "$moved/huige-cli.exe" --data-dir
+          if ($LASTEXITCODE -ne 0 -or $cliActual -ne (Join-Path $moved 'data')) {
+            throw "Moved portable CLI returned the wrong data directory: $cliActual"
           }
           Remove-Item -LiteralPath "$moved/portable.flag"
-          $regular = & "$moved/huige.exe" --data-dir
-          if ($LASTEXITCODE -ne 0 -or $regular -ne (Join-Path $env:LOCALAPPDATA 'Huige')) {
-            throw "EXE without a marker returned the wrong data directory: $regular"
+          $cliRegular = & "$moved/huige-cli.exe" --data-dir
+          if ($LASTEXITCODE -ne 0 -or $cliRegular -ne (Join-Path $env:LOCALAPPDATA 'Huige')) {
+            throw "CLI without a marker returned the wrong data directory: $cliRegular"
           }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: huige-windows-x64
+          path: dist/app/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: huige-windows-portable-x64
           path: dist/portable/
           if-no-files-found: error
   verify-portable:
-    needs: build
+    needs: [build, test-nsh]
     runs-on: windows-2022
     steps:
       - uses: actions/download-artifact@v4
@@ -85,8 +136,16 @@ jobs:
         shell: pwsh
         run: |
           $app = (Resolve-Path 'portable-check/huige.exe').Path
+          if (-not (Test-Path $app)) { throw 'Missing huige.exe in portable package' }
           $expected = Join-Path (Split-Path $app -Parent) 'data'
-          $actual = & $app --data-dir
-          if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) {
-            throw "Downloaded portable bundle did not use its own data directory: $actual"
+          $cli = (Resolve-Path 'portable-check/huige-cli.exe').Path
+          $cliDir = & $cli --data-dir
+          if ($LASTEXITCODE -ne 0 -or $cliDir -ne $expected) {
+            throw "Downloaded CLI resolved unexpected data directory: $cliDir"
+          }
+          $json = & $cli agent snapshot
+          if ($LASTEXITCODE -ne 0) { throw 'Downloaded CLI could not read the portable studio' }
+          $snapshot = $json | ConvertFrom-Json
+          if ($snapshot.version -ne 0 -or $null -eq $snapshot.board) {
+            throw 'Downloaded CLI returned an invalid initial snapshot'
           }
