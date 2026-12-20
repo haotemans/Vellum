@@ -2,22 +2,27 @@
 
 桌面端已全线迁移至 Longbridge Native Shell（`apps/workbench`，NSH v0.9.0，底层 GPUI 渲染），不再保留旧版独立 `huige-gpui-poc`。
 
-## 下载可执行文件到 `dist/`
+## 下载到独立目录
 
 1. 从 [Windows EXE 工作流](https://github.com/haotemans/huige/actions/workflows/windows-build.yml) 选择目标提交的成功运行，核对提交 SHA 与运行编号。
-2. 下载 `huige-windows-x64` 解压到仓库 `dist/` 目录（保留 `Huige.exe` 同级的 `nsh/` 运行时资源目录，同时包含 `huige-cli.exe` 与 `VERSION.txt`），双击 `dist/Huige.exe` 启动。
+2. 下载 `huige-windows-x64` 并完整解压到一个新目录（保留 `Huige.exe` 同级的 `nsh/`、`huige-cli.exe`、`VERSION.txt`），双击 `Huige.exe` 启动。
 
-已登录 GitHub CLI 时，可直接运行脚本或命令拉取到 `dist/`：
+已登录 GitHub CLI 时：
 
 ```powershell
-# 拉取当前分支最近一次成功的 Windows EXE 到 dist/
+# 当前分支最近一次成功构建
 .\scripts\download-dist.ps1
 
-# 或指定 Actions 运行编号精确下载
+# 指定 Actions 运行编号
 .\scripts\download-dist.ps1 -RunId <RunId>
+
+# 下载同一运行的便携版
+.\scripts\download-dist.ps1 -RunId <RunId> -Portable
 ```
 
-> 默认模式数据保存在 `%LOCALAPPDATA%\Huige`。如需便携隔离模式，可下载 `huige-windows-portable-x64` 完整解压运行（含 `portable.flag`、`data/`、`Start-Huige.cmd`、`Install-Tags.cmd`）。
+脚本先下载到独立临时目录，校验包内容和运行编号后，才放到 `dist/<产物名>-<运行编号>/`。已有同名目录会报错，不覆盖、不更新旧目录。失败也不会清空 `dist/`。
+
+默认模式数据保存在 `%LOCALAPPDATA%\Huige`。便携版在 `portable.flag` 同级的 `data/` 保存数据。先关闭旧版并备份；新版本另行解压，不将空 `data/` 覆盖到旧目录。
 
 ## 从源码构建与测试
 
@@ -45,7 +50,7 @@ Pop-Location
 
 记录对应的提交 SHA、Actions 运行编号、Windows 版本、显示缩放与实际结果：
 
-- 双击 `dist/Huige.exe`，核对应用图标、窗口标题「绘格」及四大工作空间（插画、漫画、风格实验室、资产中心）切换。
+- 双击独立解压目录里的 `Huige.exe`，核对应用图标、窗口标题「绘格」及四大工作空间（插画、漫画、风格实验室、资产中心）切换。
 - 检查顶栏「主题」切换（四套 Apple Liquid Glass 主题）、「工作栏」四分页（参数 / 角色 / 发包 / 助手）及 NovelAI 官方 / Langbai / YesNovelAI 接口切换与限制提示。
 - 在正向提示词输入并点击词条权重条，核对 `weight::tag::` 实时写回、自动保存、微软拼音输入法组合及跨进程（`huige-cli.exe`）同步与撤销。
 - 核对不同窗口尺寸与 100% / 150% DPI 缩放下的滚动、布局与关闭未保存确认。

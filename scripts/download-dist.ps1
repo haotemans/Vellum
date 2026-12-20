@@ -1,32 +1,70 @@
+[CmdletBinding()]
 param(
   [string]$Branch = '',
-  [string]$RunId = ''
+  [ValidatePattern('^[0-9]+$')]
+  [string]$RunId,
+  [switch]$Portable
 )
 
 $ErrorActionPreference = 'Stop'
-Set-Location (Join-Path $PSScriptRoot '..')
+$repo = 'haotemans/huige'
+$root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$artifact = if ($Portable) { 'huige-windows-portable-x64' } else { 'huige-windows-x64' }
 
 if (-not $RunId) {
   if (-not $Branch) {
-    $Branch = (git rev-parse --abbrev-ref HEAD).Trim()
+    $Branch = git -C $root rev-parse --abbrev-ref HEAD
+    if ($LASTEXITCODE -ne 0 -or -not $Branch) {
+      throw 'Cannot determine the current branch. Pass -RunId explicitly.'
+    }
+    $Branch = $Branch.Trim()
+    if ($Branch -eq 'HEAD') { throw 'Detached HEAD. Pass -RunId explicitly.' }
   }
-  $RunId = gh run list -R haotemans/huige --workflow windows-build.yml --branch $Branch --status success --limit 1 --json databaseId --jq '.[0].databaseId'
-  if ($LASTEXITCODE -ne 0 -or !$RunId) {
-    throw "No successful Windows EXE build found for branch '$Branch'. Run 'gh auth login' or pass -RunId."
+  $RunId = gh run list -R $repo --workflow windows-build.yml "--branch=$Branch" --status success --limit 1 --json databaseId --jq '.[0].databaseId'
+  if ($LASTEXITCODE -ne 0 -or $RunId -notmatch '^[0-9]+$') {
+    throw "No successful Windows EXE build found for branch '$Branch'. Check GitHub CLI login or pass -RunId."
   }
 }
 
-if (Test-Path dist) {
-  Remove-Item -Recurse -Force dist
+$dist = Join-Path $root 'dist'
+[void][IO.Directory]::CreateDirectory($dist)
+if ((Get-Item -LiteralPath $dist -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+  throw "Refusing to use a linked output directory: $dist"
 }
-New-Item -ItemType Directory -Force dist | Out-Null
-
-gh run download $RunId -R haotemans/huige -n huige-windows-x64 -D dist
-if ($LASTEXITCODE -ne 0) {
-  throw "Failed to download huige-windows-x64 from run $RunId"
+$target = Join-Path $dist "$artifact-$RunId"
+if (Test-Path -LiteralPath $target) {
+  throw "Already exists; nothing was changed: $target"
 }
 
-Write-Host "EXE: $(Join-Path (Get-Location) 'dist\Huige.exe')"
-if (Test-Path 'dist\VERSION.txt') {
-  Get-Content 'dist\VERSION.txt'
+# Download to a new sibling directory. Never write into an earlier extraction.
+$stage = Join-Path $dist ('.download-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $stage | Out-Null
+try {
+  gh run download $RunId -R $repo -n $artifact -D $stage
+  if ($LASTEXITCODE -ne 0) { throw "Failed to download $artifact from run $RunId." }
+
+  $required = @('Huige.exe', 'huige-cli.exe', 'VERSION.txt', 'nsh/app.json', 'nsh/bundle.nshc')
+  if ($Portable) { $required += @('portable.flag', 'Start-Huige.cmd', 'Install-Tags.cmd', 'data/README.txt') }
+  foreach ($name in $required) {
+    $file = Join-Path $stage $name
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or
+        (Get-Item -LiteralPath $file).Length -eq 0) {
+      throw "Artifact is incomplete: $name"
+    }
+  }
+  $version = Get-Content -LiteralPath (Join-Path $stage 'VERSION.txt')
+  if ($version -cnotcontains "Actions run: $RunId" -or
+      -not ($version -cmatch '^Source: [0-9a-f]{40}$')) {
+    throw 'Artifact VERSION.txt does not match the requested Actions run.'
+  }
+
+  # Directory.Move on the same volume fails if another download already won.
+  [IO.Directory]::Move($stage, $target)
+  Write-Host "EXE: $(Join-Path $target 'Huige.exe')"
+  $version | Write-Host
+} finally {
+  # Only the temporary directory created above is eligible for cleanup.
+  if (Test-Path -LiteralPath $stage) {
+    Remove-Item -LiteralPath $stage -Recurse -Force
+  }
 }

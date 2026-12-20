@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, feat/huige32-m2-nsh]
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,6 +12,9 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+      - name: Verify download isolation and failure recovery
+        shell: pwsh
+        run: ./scripts/test-download-dist.ps1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
