@@ -74,30 +74,32 @@ jobs:
         run: |
           cargo build --release --locked -p huige-cli
           if ($LASTEXITCODE -ne 0) { throw 'CLI build failed' }
-      - name: Stage and smoke-test Windows portable bundle
+      - name: Stage Windows x64 dist and portable bundle
         shell: pwsh
         env:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          $pack = Join-Path $PWD 'dist/portable'
-          New-Item -ItemType Directory -Force "$pack/data", "$pack/examples" | Out-Null
           $exe = Get-ChildItem -Path 'dist/nsh-win' -Recurse -Filter '*.exe' |
             Where-Object { $_.Name -notmatch 'setup' } |
             Select-Object -First 1
           if (-not $exe) { throw 'No packaged NSH executable found under dist/nsh-win' }
           $appDir = $exe.Directory.FullName
-          Copy-Item -Path "$appDir/*" -Destination $pack -Recurse -Force
-          if ($exe.Name -ne 'huige.exe' -and (Test-Path (Join-Path $pack $exe.Name))) {
-            Rename-Item -LiteralPath (Join-Path $pack $exe.Name) -NewName 'huige.exe' -Force
-          }
-          Copy-Item target/release/huige-cli.exe "$pack/huige-cli.exe"
+
+          $app = Join-Path $PWD 'dist/app'
+          New-Item -ItemType Directory -Force $app | Out-Null
+          Copy-Item -Path "$appDir/*" -Destination $app -Recurse -Force
+          Copy-Item target/release/huige-cli.exe "$app/huige-cli.exe"
+          Set-Content -LiteralPath "$app/VERSION.txt" -Value @("Source: $env:SOURCE_SHA", "Build: $(git rev-parse HEAD)", "Actions run: $env:GITHUB_RUN_ID") -Encoding ascii
+
+          $pack = Join-Path $PWD 'dist/portable'
+          New-Item -ItemType Directory -Force "$pack/data", "$pack/examples" | Out-Null
+          Copy-Item -Path "$app/*" -Destination $pack -Recurse -Force
           Copy-Item scripts/portable/Start-Huige.cmd "$pack/Start-Huige.cmd"
           Copy-Item scripts/portable/Install-Tags.cmd "$pack/Install-Tags.cmd"
           Copy-Item docs/windows-portable.txt "$pack/README.txt"
           Copy-Item assets/page.svg "$pack/examples/comic-sample.svg"
           Set-Content -LiteralPath "$pack/portable.flag" -Value 'Huige portable mode' -Encoding ascii
           Set-Content -LiteralPath "$pack/data/README.txt" -Value 'Huige portable data. Keep this directory when upgrading.' -Encoding ascii
-          Set-Content -LiteralPath "$pack/VERSION.txt" -Value @("Source: $env:SOURCE_SHA", "Build: $(git rev-parse HEAD)", "Actions run: $env:GITHUB_RUN_ID") -Encoding ascii
           $moved = Join-Path $env:RUNNER_TEMP 'Huige Portable Smoke'
           Copy-Item -Path $pack -Destination $moved -Recurse
           $cliActual = & "$moved/huige-cli.exe" --data-dir
@@ -109,6 +111,11 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $cliRegular -ne (Join-Path $env:LOCALAPPDATA 'Huige')) {
             throw "CLI without a marker returned the wrong data directory: $cliRegular"
           }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: huige-windows-x64
+          path: dist/app/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: huige-windows-portable-x64

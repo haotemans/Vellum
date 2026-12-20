@@ -27,7 +27,7 @@
 - [离线标签词库](tag-engine.md)
 - [本地图库](gallery.md)
 - [ADR 0002 · 本地 SQLite 标签词库](adr/0002-tag-catalog.md)
-- [GPUI 工作空间](design/workspace.md)
+- [旧版 GPUI 工作空间设计（历史归档）](design/workspace.md)
 - [创作 Agent：分镜提案](agent/scene-planner.md)
 - [内置 Skills](agent/skills.md)
 - [Agent Tools](agent/tools.md)
