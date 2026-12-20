@@ -8,12 +8,40 @@ on:
 permissions:
   contents: read
 jobs:
+  test-nsh:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            apps/workbench/ext/huige-native -> apps/workbench/ext/huige-native/target
+      - name: Install Longbridge NSH v0.9.0
+        shell: pwsh
+        run: |
+          $env:NSH_VERSION = 'v0.9.0'
+          $env:NSH_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'nsh'
+          irm https://github.com/longbridge/nsh/releases/download/v0.9.0/install.ps1 | iex
+          "$env:NSH_INSTALL_DIR\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Run NSH workbench tests
+        shell: pwsh
+        run: |
+          Push-Location apps/workbench
+          nsh test -j 1
+          if ($LASTEXITCODE -ne 0) { throw 'nsh test failed' }
+          Pop-Location
   build:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            apps/workbench/ext/huige-native -> apps/workbench/ext/huige-native/target
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -25,27 +53,27 @@ jobs:
           $env:NSH_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'nsh'
           irm https://github.com/longbridge/nsh/releases/download/v0.9.0/install.ps1 | iex
           "$env:NSH_INSTALL_DIR\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-      - name: Build icon, test NSH workbench, and package Windows binaries
+      - name: Generate icon
         shell: pwsh
         run: |
           python scripts/build-icon.py
           if ($LASTEXITCODE -ne 0) { throw 'Icon generation failed' }
-          cargo test --locked --manifest-path apps/workbench/ext/huige-native/Cargo.toml
-          if ($LASTEXITCODE -ne 0) { throw 'huige-native tests failed' }
-          Push-Location apps/workbench
-          nsh build
-          if ($LASTEXITCODE -ne 0) { throw 'nsh build failed' }
-          nsh test -j 1
-          if ($LASTEXITCODE -ne 0) { throw 'nsh test failed' }
-          $nshOut = Join-Path (Resolve-Path '../..').Path 'dist/nsh-win'
+      - name: Package NSH Windows app
+        shell: pwsh
+        run: |
+          $nshOut = Join-Path $PWD 'dist/nsh-win'
           New-Item -ItemType Directory -Force $nshOut | Out-Null
+          Push-Location apps/workbench
           nsh package --target windows --out $nshOut
           if ($LASTEXITCODE -ne 0) { throw 'nsh package failed' }
           Pop-Location
-          cargo build --release --locked -p huige-cli
-          if ($LASTEXITCODE -ne 0) { throw 'CLI build failed' }
           Write-Host '--- NSH Windows package layout ---'
           Get-ChildItem -Recurse dist/nsh-win | Select-Object FullName, Length
+      - name: Build huige-cli
+        shell: pwsh
+        run: |
+          cargo build --release --locked -p huige-cli
+          if ($LASTEXITCODE -ne 0) { throw 'CLI build failed' }
       - name: Stage and smoke-test Windows portable bundle
         shell: pwsh
         env:
@@ -87,7 +115,7 @@ jobs:
           path: dist/portable/
           if-no-files-found: error
   verify-portable:
-    needs: build
+    needs: [build, test-nsh]
     runs-on: windows-2022
     steps:
       - uses: actions/download-artifact@v4
