@@ -21,7 +21,7 @@ import {
 import { Catalog, type Section } from "./Shelf";
 import { ArtSwatch, sampleWorks, type ArtVariant, type DemoArtwork } from "./sampleArtwork";
 import { ComicWorkspace } from "./ComicWorkspace";
-import { freezeEdit, liveModels, serviceNames, type Service } from "./liveGeneration";
+import { freezeEdit, retainPrompt, liveModels, serviceNames, type Service } from "./liveGeneration";
 import { session } from "./session";
 import { type Field, fields } from "./editor";
 import {
@@ -174,9 +174,8 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       seed.set(prefs?.seed ?? "");sampler.set(prefs?.sampler ?? "Euler Ancestral");noiseSchedule.set(prefs?.noise ?? "karras");characters.set(prefs?.people ?? []);}
     else if(s==="gpt_image") {gptSize.set(prefs?.gptSize ?? "1024x1024");gptQuality.set(prefs?.quality ?? "auto");gptFormat.set(prefs?.format ?? "png");}
     else {googleAspect.set(prefs?.aspect ?? "1:1");googleSize.set(prefs?.pixels ?? "auto");}
-    const current = bound() ? editor.state()!.text : localText();
-    retained.set(selectedModel(),{...current});
-    if (current.positive || current.negative) ephemeral.add(selectedModel());
+    const isBound = bound();
+    retainPrompt(retained, ephemeral, selectedModel(), isBound, isBound ? editor.state()!.text : localText());
     localText.set({...(retained.get(model) ?? {positive:"",negative:""})});
     bindVersion.set(editor.state()!.head.version);
     restorePending.set(false); selectedModels.update(m=>({...m,[s]:model}));

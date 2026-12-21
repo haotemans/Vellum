@@ -7,6 +7,15 @@ export const liveModels = {
   gpt_image: ["gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst"],
   gemini: ["gemini-3.1-flash-image", "gemini-2.5-flash-image", "gemini-nano-banana-3"],
 } as const;
+// Switching profiles caches saved project text as well as unsaved drafts.
+export function retainPrompt(
+  cache: Map<string, {positive:string; negative:string}>, unsaved: Set<string>,
+  model: string, bound: boolean, text: {positive:string; negative:string},
+) {
+  cache.set(model, {positive:text.positive, negative:text.negative});
+  if (!bound && (text.positive || text.negative)) unsaved.add(model);
+}
+
 export interface LiveOptions {
   provider: Service; model: string; expectedVersion: string; positive: string; negative: string;
   size: string; quality: string; aspectRatio: string; imageSize: string; outputFormat: string;

@@ -2,7 +2,20 @@ import { expect, open, test } from "nsh/test";
 import { change, edit, openEditor, receive, resolve, saved } from "./src/editor";
 import { estimateCostDetails, getBackendRules, parsePromptTokens, parseWeightInput, updatePromptTokenWeight } from "./src/novelai";
 
-import { freezeEdit, type LiveOptions } from "./src/liveGeneration";
+import { freezeEdit, retainPrompt, type LiveOptions } from "./src/liveGeneration";
+
+test("switching away from saved text does not create a draft or clear other edits", () => {
+  const cache = new Map<string, {positive:string; negative:string}>();
+  const unsaved = new Set<string>();
+  const savedText = {positive:"1.30::artist:ciloranko::, fog", negative:"low quality"};
+  retainPrompt(cache, unsaved, "nai", true, savedText);
+  retainPrompt(cache, unsaved, "gpt", false, {positive:"", negative:""});
+  expect(cache.get("nai")).toEqual(savedText);
+  expect(unsaved.size).toBe(0);
+  retainPrompt(cache, unsaved, "gpt", false, {positive:"draft", negative:""});
+  retainPrompt(cache, unsaved, "nai", true, savedText);
+  expect([...unsaved]).toEqual(["gpt"]);
+});
 
 const initial = openEditor({ version: "9007199254740993", positive: "a", negative: "b" });
 
