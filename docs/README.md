@@ -24,6 +24,7 @@
 - [本地提示词修订与撤销记录](huige32/prompt-history.md)
 - [创作意图与生成权限边界](agent/intent.md)
 - [ADR 0005 · Native Shell 工作台迁移](adr/0005-native-shell-workbench.md)
+- [ADR 0009 · 手动生成与本地数据迁移](adr/0009-local-storage.md)
 - [ADR 0008 · 插画助手、图像中转与参考图](adr/0008-illustration-tools.md)
 - [ADR 0007 · Windows 单文件分发](adr/0007-windows-single-exe.md)
 - [基础架构与 Cargo Workspace 边界](architecture.md)

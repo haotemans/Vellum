@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 import { change, edit, openEditor, receive, resolve, saved } from "./src/editor";
 import { estimateCostDetails, getBackendRules, parsePromptTokens, parseWeightInput, updatePromptTokenWeight } from "./src/novelai";
 
-import { freezeEdit, retainPrompt, type LiveOptions } from "./src/liveGeneration";
+import { offerSummary, freezeEdit, retainPrompt, type LiveOptions } from "./src/liveGeneration";
 
 test("switching away from saved text does not create a draft or clear other edits", () => {
   const cache = new Map<string, {positive:string; negative:string}>();
@@ -196,6 +196,36 @@ test("image request freeze sends only the explicitly selected service's wire fie
   expect(google.outputFormat).toBe(undefined);
   expect(google.width).toBe(undefined);
 });
+test("manual image confirmation is opt-in and survives settings reopen",async()=>{
+  const app=await open("./tests/InspectorHarness.tsx",{width:1240,height:860,platform:"windows"});
+  await app.waitFor("positive");
+  await app.press("label:设置");
+  await app.press("label:生成与存储");
+  await app.waitFor("data-destination");
+  await app.press("label:生成前确认");
+  await app.waitFor("text:已开启生成前确认");
+  await app.press("label:返回工作台");
+  await app.waitFor("label:核对并生成");
+  await app.press("label:设置");
+  await app.press("label:生成与存储");
+  await app.waitFor("data-destination");
+  await app.press("label:生成前确认");
+  await app.waitFor("text:已开启一键生成");
+  await app.press("label:返回工作台");
+  await app.waitFor("label:生成图像");
+});
+
+test("image confirmation compares the same destination and reservation on dispatch", () => {
+  for (const label of ["NovelAI 官方", "novelai 中转 · https://relay.invalid/native"]) {
+    const offer = {label, message:"预留 20 积分"};
+    const confirmed = offerSummary(offer);
+    expect(confirmed).toBe(label + " · 预留 20 积分");
+    expect(offerSummary({...offer})).toBe(confirmed);
+    expect(offerSummary({...offer,label:"other"}) === confirmed).toBe(false);
+    expect(offerSummary({...offer,message:"预留 30 积分"}) === confirmed).toBe(false);
+  }
+});
+
 test("unsupported NAI references and malformed seeds stop before submission", () => {
   for (const options of [{...optionFixture,assets:["image-7"]},{...optionFixture,seed:"1.8"},{...optionFixture,seed:"4294967296"}]) {
     let blocked=false;

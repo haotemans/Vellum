@@ -2,6 +2,8 @@ use std::{
     env, io,
     path::{Path, PathBuf},
 };
+mod location;
+pub use location::{request_move, move_status};
 pub struct LocalStore {
     root: PathBuf,
 }
@@ -10,6 +12,10 @@ impl LocalStore {
         if let Some(root) = Self::portable_root() {
             return Some(root);
         }
+        location::current()
+    }
+
+    fn base() -> Option<PathBuf> {
         let root = if cfg!(target_os = "windows") {
             env::var_os("LOCALAPPDATA").map(PathBuf::from)
         } else if cfg!(target_os = "macos") {

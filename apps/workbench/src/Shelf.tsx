@@ -9,6 +9,7 @@ const CODEX_GUIDE_URL = "https://novelai.quicktagcloud.com/?c=artist_nai5_person
 
 // Only immutable, bundled preset pages. Never retain searches or user assets.
 const stylePages = new Map<string, Shelf>();
+export function clearStyleCache() { stylePages.clear(); }
 
 export function Catalog(props: {
   studio: Studio;

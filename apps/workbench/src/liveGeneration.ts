@@ -1,5 +1,10 @@
 import type { LiveImageEdit } from "huige-native";
 
+// Freeze and recheck the same destination and cost text before dispatch.
+export function offerSummary(offer: {label:string; message:string}): string {
+  return offer.label + " · " + offer.message;
+}
+
 export const serviceNames = { novelai: "NovelAI", gpt_image: "GPT Image", gemini: "Nano Banana" } as const;
 export type Service = keyof typeof serviceNames;
 export const liveModels = {

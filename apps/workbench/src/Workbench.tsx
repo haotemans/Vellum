@@ -22,7 +22,7 @@ import { Catalog, type Section } from "./Shelf";
 import { ArtSwatch, sampleWorks, type ArtVariant, type DemoArtwork } from "./sampleArtwork";
 import { ApiSettings, type SettingsSection } from "./ApiSettings";
 import { ComicWorkspace } from "./ComicWorkspace";
-import { freezeEdit, retainPrompt, liveModels, serviceNames, type Service } from "./liveGeneration";
+import { offerSummary, freezeEdit, retainPrompt, liveModels, serviceNames, type Service } from "./liveGeneration";
 import { session } from "./session";
 import { type Field, fields } from "./editor";
 import {
@@ -265,19 +265,20 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       if (disposed || scope !== startScope || before !== JSON.stringify(makeRequest(request.operationId)))
         throw Error("选择或提示词已变，请重新核对；尚未发送");
       if (versions) request.inputAssetVersions = versions;
-      review.set({request, quote:quote.label+" · "+quote.message, scope, inputs:selectedInputs().map(a=>slotName(a.slot)+" · "+a.title+" ("+a.id+")").join("、")});
+      const checked = {request, quote:offerSummary(quote), scope, inputs:selectedInputs().map(a=>slotName(a.slot)+" · "+a.title+" ("+a.id+")").join("、")};
       generationNote.set("");
+      if (apiSnapshot()?.confirmGeneration !== false) review.set(checked);
+      else await dispatchGeneration(checked);
     } catch (e) { if (!disposed) generationNote.set(e instanceof Error ? e.message : String(e)); }
     finally { if (!disposed) preparing.set(false); }
   }
 
-  async function dispatchGeneration() {
-    const r = review();
+  async function dispatchGeneration(r = review()) {
     if (!r || running() || props.sample) return;
     review.set(null);
     try {
       const offer = Studio.imageOffer(service());
-      if (r.scope !== scope || !offer.configured || offer.message !== r.quote ||
+      if (r.scope !== scope || !offer.configured || offerSummary(offer) !== r.quote ||
           JSON.stringify({...makeRequest(r.request.operationId), inputAssetVersions:r.request.inputAssetVersions}) !== JSON.stringify(r.request))
         throw Error("请求已改变，请重新核对；尚未发送");
       running.set(true); generationNote.set("正在验证并执行此请求…");
@@ -1595,7 +1596,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
           </View>;
         })}
       </View>
-      <Text style={{fontSize:11,color:t.muted}}>拖入多张按顺序添加，拖到已有图片上可替换。自动存入本地素材库，确认生成时才上传。单张最多 20 MB。</Text>
+      <Text style={{fontSize:11,color:t.muted}}>拖入多张按顺序添加，拖到已有图片上可替换。自动存入本地素材库，点击生成时才上传。单张最多 20 MB。</Text>
       {importNote() ? <Text style={{fontSize:11,color:t.alert}}>{importNote()}</Text> : null}
       <Action theme={t} compact bordered label="加入当前画布图片" disabled={locked || !current?.assetId || chosen.some(a=>a.id===current.assetId) || chosen.length>=max}
         onPress={()=>{const c=image(); if(c?.assetId && !selectedInputs().some(a=>a.id===c.assetId) && selectedInputs().length<max)
@@ -1654,7 +1655,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
         </Scroll>
         <View style={{...row,gap:6}}><Action theme={t} compact bordered label="取消发送" onPress={()=>review.set(null)}/>
           <Action theme={t} compact primary label="授权并发送一次" disabled={running() || !editor.clean() || editing()} onPress={()=>void dispatchGeneration()}/></View>
-      </View>:<Action theme={t} primary pill label={running()?"等待实际结果…":"生成图像"}
+      </View>:<Action theme={t} primary pill label={running()?"等待实际结果…":apiSnapshot()?.confirmGeneration?"核对并生成":"生成图像"}
         disabled={importing() || preparing() || running() || !offer.configured || !bound() || !editor.clean() || editing() || !editor.state()?.head.positive.trim()}
         onPress={()=>void prepareGeneration()}/>}
       {pendingSaves().map(id=><Action theme={t} compact bordered label={"选择待保存："+id} onPress={()=>recoveryId.set(id)}/>)}

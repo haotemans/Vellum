@@ -90,6 +90,7 @@ pub(super) struct ResolvedImageConfig {
 /// Non-secret persisted JSON structure. Keys are structurally impossible to serialize here.
 #[derive(Debug, Default)]
 struct StoredConfig {
+    confirm_generation: bool,
     image: BTreeMap<String, StoredImageConfig>,
     chat: StoredChatConfig,
 }
@@ -162,6 +163,10 @@ pub struct ChatApiSave {
 /// Complete non-secret snapshot returned to the standalone Settings page.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ApiSettingsSnapshot {
+    pub confirm_generation: bool,
+    pub data_root: String,
+    pub pending_root: String,
+    pub move_message: String,
     pub image: Vec<ImageApiView>,
     pub chat: ChatApiView,
     pub storage_label: String,
@@ -290,6 +295,7 @@ fn load_config(root: &Path) -> StoredConfig {
         return StoredConfig::default();
     };
     let mut cfg = StoredConfig::default();
+    cfg.confirm_generation = json.get("confirm_generation").and_then(|v|v.as_bool()).unwrap_or(false);
     if let Some(images) = json.get("image").and_then(|v| v.as_object()) {
         for meta in IMAGE_PROVIDERS {
             if let Some(entry) = images.get(meta.id).and_then(|v| v.as_object()) {
@@ -353,6 +359,7 @@ fn save_config(root: &Path, cfg: &StoredConfig) -> io::Result<()> {
         chat_obj.insert("model".into(), serde_json::Value::String(model.clone()));
     }
     let mut root_obj = serde_json::Map::new();
+    root_obj.insert("confirm_generation".into(),cfg.confirm_generation.into());
     root_obj.insert("version".into(), serde_json::Value::from(1));
     root_obj.insert("image".into(), serde_json::Value::Object(image_map));
     root_obj.insert("chat".into(), serde_json::Value::Object(chat_obj));
@@ -773,11 +780,20 @@ fn snapshot_from_config(
         .map(|meta| build_image_view(meta, cfg.image.get(meta.id), Some(root), session_secrets))
         .collect();
     let chat = build_chat_view(&cfg.chat, Some(root), session_secrets);
+    let (pending_root,move_message) = huige_core::storage::move_status(root);
     ApiSettingsSnapshot {
+        data_root: root.to_string_lossy().into_owned(),
+        pending_root, move_message, confirm_generation: cfg.confirm_generation,
         image,
         chat,
         storage_label: STORAGE_LABEL.to_owned(),
     }
+}
+
+pub(super) fn set_confirmation(root:&Path, enabled:bool)->io::Result<()> {
+    let mut cfg = load_config(root);
+    cfg.confirm_generation = enabled;
+    save_config(root,&cfg)
 }
 
 pub(super) fn save_image(

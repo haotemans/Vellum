@@ -8,9 +8,10 @@ import {
   type Studio,
 } from "huige-native";
 import { serviceNames, type Service } from "./liveGeneration";
-import { Action, glassIslandStyle, panelStyle, row, type ThemePalette } from "./ui";
+import { clearStyleCache } from "./Shelf";
+import { IosSwitch, Action, glassIslandStyle, panelStyle, row, type ThemePalette } from "./ui";
 
-export type SettingsSection = Service | "chat" | "compat";
+export type SettingsSection = Service | "chat" | "compat" | "storage";
 
 const IMAGE_SERVICES: {
   id: Service;
@@ -92,7 +93,7 @@ export function ApiSettings(props: {
   }
 
   async function update(
-    id: Service | "chat",
+    id: Service | "chat" | "storage",
     request: () => Promise<ApiSettingsSnapshot>,
     message: string,
   ) {
@@ -109,7 +110,7 @@ export function ApiSettings(props: {
       if (id === "chat") {
         chatBase.reset();
         chatModel.reset();
-      } else {
+      } else if (id !== "storage") {
         const fields = drafts[id];
         fields.base.reset();
         fields.account.reset();
@@ -234,6 +235,56 @@ export function ApiSettings(props: {
         ) : null}
       </Button>
     );
+  }
+
+  const destination = signal("");
+  async function folder(pick:boolean) {
+    if (busy()) return;
+    busy.set(true); props.onBusy(true);
+    try {
+      if (pick) {
+        const path=await props.studio.chooseDirectory();
+        if (path && !disposed) destination.set(path);
+      } else await props.studio.openData();
+    } catch {feedback.set({text:"无法打开目录，请检查权限或手动填写路径",ok:false});}
+    finally {busy.set(false);props.onBusy(false);}
+  }
+
+  function storage(s:ApiSettingsSnapshot) {
+    return <View style={{gap:12}}>
+      <Text style={{fontSize:16,fontWeight:600,color:t.ink}}>生成与存储</Text>
+      <View style={{...panelStyle(t),gap:6}}>
+        <View style={{...row,justifyContent:"space-between"}}>
+          <Text style={{fontSize:13,color:t.ink,fontWeight:600}}>生成前确认</Text>
+          <IosSwitch theme={t} label="生成前确认" disabled={busy()} checked={s.confirmGeneration} onChange={value=>
+            void update("storage",()=>props.studio.confirmGeneration(value),value?"已开启生成前确认":"已开启一键生成")}/>
+        </View>
+        <Text style={{fontSize:12,color:t.muted}}>关闭后点击生成即发送提示词和已选参考图，仍检查预算。助手权限不变。</Text>
+      </View>
+      <View style={{...panelStyle(t),gap:9}}>
+        <View style={{...row,justifyContent:"space-between"}}>
+          <Text style={{fontSize:13,color:t.ink,fontWeight:600}}>数据目录</Text>
+          <Action compact bordered theme={t} label="打开目录" disabled={busy()} onPress={()=>void folder(false)}/>
+        </View>
+        <Text style={{fontSize:12,color:t.ink,userSelect:"text"}}>{s.dataRoot}</Text>
+        <Text style={{fontSize:12,color:t.muted}}>项目、图库、数据库与本机加密配置将一起复制。请退出所有绘格窗口再启动，迁移成功后启用新目录，原件保留。</Text>
+        {s.pendingRoot ? <View style={{gap:8}}>
+          <Text style={{fontSize:12,color:t.ink,userSelect:"text"}}>{"重启后迁移到 "+s.pendingRoot}</Text>
+          <Action theme={t} bordered label="取消迁移" disabled={busy()} onPress={()=>void update("storage",()=>props.studio.moveData(""),"迁移已取消")}/>
+        </View>:<View style={{gap:8}}>
+          {s.moveMessage?<Text style={{fontSize:12,color:t.ink}}>{s.moveMessage}</Text>:null}
+          <Input testID="data-destination" accessibilityLabel="新数据目录" value={destination()} placeholder="选择本地空文件夹或输入新目录的完整路径"
+            onChange={({value})=>destination.set(value)} style={inputStyle}/>
+          <View style={{...row,gap:8}}>
+            <Action theme={t} bordered label="选择文件夹" disabled={busy()} onPress={()=>void folder(true)}/>
+            <Action theme={t} primary label="重启后迁移" disabled={busy() || !destination().trim()}
+              onPress={()=>void update("storage",()=>props.studio.moveData(destination().trim()),"已安排下次启动时迁移")}/>
+          </View>
+        </View>}
+      </View>
+      <Action theme={t} bordered label="清理风格缓存" onPress={()=>{clearStyleCache();feedback.set({text:"风格缓存已清理",ok:true});}}/>
+      {feedback()?<Text style={{fontSize:12,color:feedback()!.ok?t.ok:t.alert}}>{feedback()!.text}</Text>:null}
+    </View>;
   }
 
   function renderImageForm(id: Service) {
@@ -630,6 +681,7 @@ export function ApiSettings(props: {
             {navItem("chat", "对话模型 API", "配置对话模型 API", props.snapshot?.chat.configured ?? false)}
           </View>
 
+          {navItem("storage","生成与存储","生成与存储")}
           {props.sample && props.renderCompatRules ? (
             <View style={{ gap: 4 }}>
               <Text style={{ fontSize: 10.5, fontWeight: 600, color: t.muted, paddingHorizontal: 8 }}>
@@ -672,6 +724,7 @@ export function ApiSettings(props: {
               <Action theme={t} label="重新读取" bordered onPress={props.onRetry} />
             </View>;
             if (!props.snapshot) return <Text style={{color:t.muted}}>正在读取本机配置…</Text>;
+            if (sec === "storage") return storage(props.snapshot);
             if (sec === "chat") return renderChatForm(props.snapshot?.chat ?? null);
             return renderImageForm(sec as Service);
           }}

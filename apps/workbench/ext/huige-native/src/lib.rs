@@ -236,6 +236,41 @@ impl Studio {
         live_image::offer(&provider)
     }
 
+    /// Configure manual generation without changing Agent permissions.
+    pub async fn confirm_generation(this: Instance<Self>, enabled: bool) -> Result<ApiSettingsSnapshot, String> {
+        run(this, move |ws| {
+            let root=ws.data_root()?;
+            api_config::set_confirmation(&root,enabled)?;
+            Ok(api_config::snapshot(&root,&ws.session_secrets))
+        }).await
+    }
+
+    /// Select a directory without reading its contents into JavaScript.
+    pub async fn choose_directory(this: Instance<Self>) -> Result<String, String> {
+        let _ = this;
+        blocking(choose_directory).await.map_err(|_| "无法选择目录".to_string())?
+    }
+
+    /// Stage a copy for the next exclusive startup, or cancel it with an empty path.
+    pub async fn move_data(this: Instance<Self>, target: String) -> Result<ApiSettingsSnapshot, String> {
+        run(this, move |ws| {
+            if ws.scratch.is_some() {return Err(Error::new(ErrorKind::InvalidInput,"临时工作区不可迁移"))}
+            let root=ws.data_root()?;
+            huige_core::storage::request_move(&root,target.trim())?;
+            Ok(api_config::snapshot(&root,&ws.session_secrets))
+        }).await
+    }
+
+    /// Open the active data folder only.
+    pub async fn open_data(this: Instance<Self>) -> Result<(), String> {
+        run(this, |ws| {
+            let root=ws.data_root()?;
+            #[cfg(windows)]
+            std::process::Command::new("explorer.exe").arg(root).spawn()?;
+            Ok(())
+        }).await
+    }
+
     /// Read local API status and non-secret settings for all image and chat services.
     pub async fn api_settings(this: Instance<Self>) -> Result<ApiSettingsSnapshot, String> {
         run(this, |ws| {
@@ -407,6 +442,33 @@ impl Studio {
         run(this, move |ws| ws.shelf(&section, &search, offset as usize)).await
     }
 }
+
+#[cfg(windows)]
+fn choose_directory()->Result<String,String> {
+    use windows_sys::Win32::{System::Com::*,UI::Shell::*};
+    // SAFETY: the picker runs on this worker in its own STA. Buffers are
+    // MAX_PATH wide characters and the shell allocation is released here.
+    unsafe {
+        if CoInitializeEx(std::ptr::null(),COINIT_APARTMENTTHREADED as u32)<0 {return Err("请手动填写路径".into())}
+        let mut name=[0u16;260];
+        let mut path=[0u16;260];
+        let title:Vec<u16>="选择新的空数据目录".encode_utf16().chain([0]).collect();
+        let info=BROWSEINFOW {pszDisplayName:name.as_mut_ptr(),lpszTitle:title.as_ptr(),
+            ulFlags:BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE, ..Default::default()};
+        let item=SHBrowseForFolderW(&info);
+        let result=if item.is_null(){Ok(String::new())}else{
+            let ok=SHGetPathFromIDListW(item,path.as_mut_ptr());
+            CoTaskMemFree(item.cast());
+            if ok==0 {Err("请手动填写路径".into())} else {
+                Ok(String::from_utf16_lossy(&path[..path.iter().position(|x|*x==0).unwrap_or(path.len())]))
+            }
+        };
+        CoUninitialize();
+        result
+    }
+}
+#[cfg(not(windows))]
+fn choose_directory()->Result<String,String> {Err("请手动填写路径".into())}
 
 #[cfg(test)]
 mod tests;
