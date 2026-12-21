@@ -1,4 +1,4 @@
-# ADR 0006 · Windows 单文件分发
+# ADR 0007 · Windows 单文件分发
 
 ## 状态
 

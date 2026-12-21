@@ -34,7 +34,7 @@ Pop-Location
 .\scripts\test-windows-exe.ps1 -Directory dist/single -RunId 0 -Source (git rev-parse HEAD)
 ```
 
-构建脚本将 NSH 发行字节码、图标和 CLI 链接进 `dist/single/Huige.exe`。本地运行编号默认为 0。设计见 [ADR 0006](adr/0006-windows-single-exe.md)。
+构建脚本将 NSH 发行字节码、图标和 CLI 链接进 `dist/single/Huige.exe`。本地运行编号默认为 0。设计见 [ADR 0007](adr/0007-windows-single-exe.md)。
 
 ## 验收
 
