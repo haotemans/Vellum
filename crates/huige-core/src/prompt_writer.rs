@@ -7,11 +7,13 @@ pub enum PromptModel {
     NovelAi,
     #[serde(rename = "anima")]
     Anima,
+    #[serde(rename = "natural")]
+    Natural,
 }
 
 impl PromptModel {
     pub fn label(self) -> &'static str {
-        match self { Self::NovelAi => "NovelAI V4+", Self::Anima => "Anima" }
+        match self { Self::NovelAi => "NovelAI V4+", Self::Anima => "Anima", Self::Natural => "自然语言" }
     }
 }
 
@@ -27,6 +29,7 @@ const PROMPT_COMMON: &str = include_str!("../prompts/image-prompt-writer.zh-CN.m
 fn profile(model: PromptModel) -> &'static str {
     match model {
         PromptModel::NovelAi => include_str!("../prompts/prompt-model-novelai.zh-CN.md"),
+        PromptModel::Natural => "## 自然语言图像提示词\n保留用户主体、构图、光线、材质及修改范围；用完整自然语言，不注入画师、标签、权重或采样参数。仅写词，不生图。本次输出的 model 为 natural。",
         PromptModel::Anima => include_str!("../prompts/prompt-model-anima.zh-CN.md"),
     }
 }
@@ -51,6 +54,11 @@ pub const BRIEF_TEMPLATE: &str = "质量：\n主体：\n角色：\n画师：\n�
 
 pub fn draft_prompt(model: PromptModel, brief: &str) -> Result<PromptPair, String> {
     if brief.len() > 16_384 { return Err("草稿最多 16 KiB。".into()); }
+    if model == PromptModel::Natural {
+        let prompt = brief.trim();
+        if prompt.is_empty() || prompt.contains('\0') { return Err("请输入有效的创作描述。".into()); }
+        return Ok(PromptPair { model, positive: prompt.into(), negative: String::new(), note: None });
+    }
     let mut quality = Vec::new();
     let mut subjects = Vec::new();
     let mut characters = Vec::new();
@@ -91,6 +99,7 @@ pub fn draft_prompt(model: PromptModel, brief: &str) -> Result<PromptPair, Strin
                 .filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\n");
             (positive, note)
         }
+        PromptModel::Natural => unreachable!("handled before tag parsing"),
         PromptModel::NovelAi => (
             joined([quality, artists, characters, subjects, tags].into_iter().flatten()),
             (!prose.is_empty()).then_some("描述仅用于 Anima 预览；如需在 NovelAI 使用，请改填标签。"),
@@ -100,7 +109,7 @@ pub fn draft_prompt(model: PromptModel, brief: &str) -> Result<PromptPair, Strin
     if positive.is_empty() {
         return Err(match model {
             PromptModel::NovelAi => "请至少填写主体、角色、画师或标签；描述只用于 Anima。",
-            PromptModel::Anima => "请至少填写一个正向字段。",
+            PromptModel::Anima | PromptModel::Natural => "请至少填写一个正向字段。",
         }.into());
     }
     Ok(PromptPair { model, positive, negative: negative.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", "), note })
@@ -121,6 +130,7 @@ fn contains_literal_tag(description: &str, tag: &str) -> bool {
 
 fn token_list(model: PromptModel, text: &str) -> Result<String, String> {
     match model {
+        PromptModel::Natural => Ok(text.trim().into()),
         PromptModel::NovelAi => normalize_novelai_prompt(text).map_err(|e| e.to_string()),
         PromptModel::Anima => {
             if text.contains("::") || text.contains(['{', '}', '[', ']', ':', '：', '@']) {
@@ -154,9 +164,11 @@ fn artist(model: PromptModel, text: &str) -> Result<String, String> {
     let name = match model {
         PromptModel::NovelAi => name.replace('_', " ").split_whitespace().collect::<Vec<_>>().join(" "),
         PromptModel::Anima => anima_tag(name),
+        PromptModel::Natural => name.into(),
     };
     if name.is_empty() { return Err("请输入画师名。".into()); }
     match (model, weight.as_deref()) {
+        (PromptModel::Natural, _) => Err("自然语言不使用画师权重栏。".into()),
         (PromptModel::NovelAi, None | Some("1")) => Ok(name),
         (PromptModel::NovelAi, Some(w)) => {
             let rendered = format!("{w}::{name}::");

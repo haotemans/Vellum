@@ -15,6 +15,8 @@
 - [窗口草稿检查点与重开预览](huige32/H31.md)
 - [对话模型与临时凭据保护](huige32/H30-settings.md)
 - [可恢复生成队列](huige32/generation-queue.md)
+- [三家官方图像服务与本地保存](live-image-services.md)
+- [ADR 0006 · 图像派发与回执](adr/0006-image-dispatch-and-receipts.md)
 - [Native Shell 工作台本地验证](../apps/workbench/README.md)
 - [模型能力与本地报价契约](huige32/D16.md)
 - [工作室数据库兼容与版本](huige32/storage.md)

@@ -206,3 +206,37 @@ fn sample_uses_latest_manual_prompt_once_and_reloads_its_exact_output() -> io::R
     assert_eq!(ws.store()?.generation(&key)?.1, receipt);
     Ok(())
 }
+
+#[test]
+fn natural_language_brief_never_queues_an_image_job() -> io::Result<()> {
+    let mut ws = fixture();
+    let initial = ws.snapshot()?;
+    let text = "海边日落，保留人物动作，不发送参考图。";
+    let saved = ws.write_brief(&initial.version, "natural", text)?;
+    assert_eq!(saved.positive, text);
+    assert_eq!(
+        ws.changes(&initial.version)?.unwrap().origin.as_deref(),
+        Some("agent")
+    );
+    assert!(
+        ws.store()?
+            .generation_changes("local-workbench", "illustration", 0)?
+            .is_empty()
+    );
+    assert!(ws.shelf("outputs", "", 0)?.cards.is_empty());
+    Ok(())
+}
+
+#[test]
+fn tag_search_uses_local_catalog_and_preserves_english_token() -> io::Result<()> {
+    let mut ws = fixture();
+    let tags = ws.search_tags("hatsune_miku", "character")?;
+    assert!(
+        tags.iter()
+            .any(|tag| tag.name == "hatsune_miku" && tag.token == "hatsune miku")
+    );
+    assert!(ws.search_tags("", "all")?.is_empty());
+    assert!(ws.search_tags("miku", "../").is_err());
+    assert!(ws.db.is_none());
+    Ok(())
+}

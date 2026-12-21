@@ -1,11 +1,13 @@
 //! Durable one-image outbox. All entry points are trusted-host APIs: never expose
 //! arbitrary scopes, grant/settlement decisions or budget caps as model tools.
 //! Queue cursors do not advance the document revision or its undo stack.
+mod outputs;
 use super::{Origin, Store, conflict};
 use crate::{
     model::{Backend, Cost, CostUnit},
     prompt_writer::PromptModel,
 };
+pub use outputs::GenerationOutput;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -393,6 +395,33 @@ impl Store {
         limit: Cost,
         origin: Origin,
     ) -> Result<GenerationStatus> {
+        self.queue_frozen(order, limit, origin, None)
+    }
+
+    /// Freeze request-specific capabilities, parameters and authorized input
+    /// asset hashes atomically with the first reservation and queue event.
+    pub fn queue_generation_with_details(
+        &mut self,
+        order: &GenerationIntent,
+        limit: Cost,
+        origin: Origin,
+        details_json: &str,
+    ) -> Result<GenerationStatus> {
+        self.queue_frozen(
+            order,
+            limit,
+            origin,
+            Some(outputs::normalize_details(details_json)?),
+        )
+    }
+
+    fn queue_frozen(
+        &mut self,
+        order: &GenerationIntent,
+        limit: Cost,
+        origin: Origin,
+        details: Option<String>,
+    ) -> Result<GenerationStatus> {
         let key = &order.key;
         if !valid_intent(order) {
             return Err(invalid());
@@ -402,11 +431,23 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(Error::other)?;
         if let Some((prior, status)) = load(&tx, key)? {
-            return if prior == *order {
-                Ok(status)
-            } else {
-                Err(conflict())
-            };
+            if prior != *order {
+                return Err(conflict());
+            }
+            if let Some(requested) = details {
+                let bound: Option<String> = tx
+                    .query_row(
+                        "SELECT details FROM generation_details WHERE operation_id=?",
+                        [&key.operation_id],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .map_err(Error::other)?;
+                if bound.as_ref() != Some(&requested) {
+                    return Err(conflict());
+                }
+            }
+            return Ok(status);
         }
         guard(&tx, order, limit, order.quote.amount)?;
         let sql = "INSERT INTO generation_intents
@@ -434,6 +475,17 @@ impl Store {
             charged: None,
             output_id: None,
         };
+        if let Some(json) = details {
+            let n = tx
+                .execute(
+                    "INSERT INTO generation_details(operation_id,details) VALUES(?,?)",
+                    params![key.operation_id, json],
+                )
+                .map_err(Error::other)?;
+            if n != 1 {
+                return Err(damaged());
+            }
+        }
         notify(&tx, order, &status, origin, Some(&payload))?;
         tx.commit().map_err(Error::other)?;
         Ok(status)
@@ -518,6 +570,32 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(Error::other)?;
         let (order, status) = existing(&tx, key)?;
+        // Bytes can exist durably before the gallery save or billing receipt. A
+        // later "not sent" cannot free the reservation for an observed response.
+        let has_provider_receipt: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM generation_details WHERE operation_id=? AND provider_request_id IS NOT NULL)", [&key.operation_id], |r|r.get(0)).map_err(Error::other)?;
+        if has_provider_receipt && matches!(delivery, Delivery::NotSent) {
+            return Err(conflict());
+        }
+        let has_outputs: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM generation_outputs WHERE operation_id=?)",
+                [&key.operation_id],
+                |r| r.get(0),
+            )
+            .map_err(Error::other)?;
+        if has_outputs {
+            match &delivery {
+                Delivery::NotSent => return Err(conflict()),
+                Delivery::Succeeded { output_id, .. } => {
+                    let valid: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM generation_outputs WHERE operation_id=? AND ordinal=0 AND managed_id=?) AND NOT EXISTS(SELECT 1 FROM generation_outputs WHERE operation_id=? AND managed_id IS NULL)",
+                        params![key.operation_id,output_id,key.operation_id],|r|r.get(0)).map_err(Error::other)?;
+                    if !valid {
+                        return Err(conflict());
+                    }
+                }
+                _ => (),
+            }
+        }
         let next = match delivery {
             Delivery::Uncertain => return Ok(status),
             Delivery::NotSent => GenerationStatus {

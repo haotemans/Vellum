@@ -2,6 +2,8 @@ import { expect, open, test } from "nsh/test";
 import { change, edit, openEditor, receive, resolve, saved } from "./src/editor";
 import { estimateCostDetails, getBackendRules, parsePromptTokens, updatePromptTokenWeight } from "./src/novelai";
 
+import { freezeEdit, type LiveOptions } from "./src/liveGeneration";
+
 const initial = openEditor({ version: "9007199254740993", positive: "a", negative: "b" });
 
 test("disjoint edits preserve the other field and exact revision", () => {
@@ -80,6 +82,7 @@ test("explicit sample command uses the saved manual revision, never a composing 
   const app = await open("./tests/Harness.tsx", { width: 1240, height: 760, platform: "windows" });
   await app.waitUntil(() => app.enabled("negative"));
   expect(app.shows("text:离线测试 · 退出清空")).toBe(true);
+  expect(app.enabled("label:套用参数")).toBe(true);
   await app.type("negative", "雾");
   await app.waitUntil(() => app.value("positive") === "雪山");
   expect(app.shows("label:离线测试色卡 · v2")).toBe(false);
@@ -96,7 +99,47 @@ test("explicit sample command uses the saved manual revision, never a composing 
   await app.waitFor("label:离线测试色卡 · v3");
   const preview = app.layout("output-preview")!;
   expect(!preview.hidden && preview.width > 0 && preview.height > 0).toBe(true);
+  expect(app.shows("text:此图无可套用参数")).toBe(true);
+  expect(app.enabled("label:套用参数")).toBe(false);
   expect(app.value("positive")).toBe("雪山暮色");
   expect(app.value("negative")).toBe("雾");
   expect(app.enabled("label:撤销最近的提示词修改")).toBe(true);
+  await app.press("label:属性");
+  await app.waitFor("label:套用此图参数到工作台");
+  expect(app.enabled("label:套用此图参数到工作台")).toBe(false);
+  expect(app.shows("text:39481024")).toBe(false);
+});
+
+const optionFixture: LiveOptions = {
+  provider:"novelai", model:"nai-diffusion-4-5-full", expectedVersion:"9007199254740993",
+  positive:"雪山", negative:"watermark", size:"1024x1024", quality:"high", aspectRatio:"3:2",
+  imageSize:"2K", outputFormat:"webp", steps:28,guidance:5.5,seed:"0",sampler:"k_euler_ancestral",
+  noiseSchedule:"karras",characters:[],assets:[],
+};
+test("image request freeze sends only the explicitly selected service's wire fields", () => {
+  const nai=freezeEdit(optionFixture,"op-1");
+  expect(nai.seed).toBe(0);
+  expect(nai.quality).toBe(undefined);
+  expect(nai.inputAssetIds).toBe(undefined);
+  const gpt=freezeEdit({...optionFixture,provider:"gpt_image",model:"gpt-image-2.6-flare"},"op-2");
+  expect(gpt.positive).toBe("雪山");
+  expect(gpt.negative).toBe(undefined);
+  expect(gpt.guidance).toBe(undefined);
+  expect(gpt.seed).toBe(undefined);
+  expect(gpt.outputFormat).toBe("webp");
+  const assets=["image-7"];
+  const google=freezeEdit({...optionFixture,provider:"gemini",model:"gemini-2.5-flash-image",assets},"op-3");
+  assets.push("image-8");
+  expect(google.inputAssetIds).toEqual(["image-7"]);
+  expect(google.imageSize).toBe(undefined);
+  expect(google.aspectRatio).toBe("3:2");
+  expect(google.outputFormat).toBe(undefined);
+  expect(google.width).toBe(undefined);
+});
+test("unsupported NAI references and malformed seeds stop before submission", () => {
+  for (const options of [{...optionFixture,assets:["image-7"]},{...optionFixture,seed:"1.8"},{...optionFixture,seed:"4294967296"}]) {
+    let blocked=false;
+    try {freezeEdit(options,"unused");} catch {blocked=true;}
+    expect(blocked).toBe(true);
+  }
 });

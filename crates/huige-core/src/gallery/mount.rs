@@ -195,7 +195,7 @@ impl DirectoryMount {
 // Existing Gallery::import publishes "image-" plus tempfile's six alphanumeric
 // characters. No display name, arbitrary project ID, or path is interpolated.
 fn decode(id: &str) -> io::Result<(GalleryKind, &str, Format)> {
-    if id.len() > 32 {
+    if id.len() > 64 {
         return Err(invalid());
     }
     let (bucket, rest) = id.split_once('-').ok_or_else(invalid)?;
@@ -205,7 +205,13 @@ fn decode(id: &str) -> io::Result<(GalleryKind, &str, Format)> {
         .ok_or_else(invalid)?;
     let (directory, extension) = rest.rsplit_once('-').ok_or_else(invalid)?;
     let suffix = directory.strip_prefix("image-").ok_or_else(invalid)?;
-    if suffix.len() != 6 || !suffix.bytes().all(|c| c.is_ascii_alphanumeric()) {
+    let imported = suffix.len() == 6 && suffix.bytes().all(|c| c.is_ascii_alphanumeric());
+    let generated = kind == GalleryKind::Output
+        && suffix.len() == 32
+        && suffix
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c));
+    if !imported && !generated {
         return Err(invalid());
     }
     let format = [Format::Png, Format::Jpeg, Format::Webp]
@@ -213,6 +219,10 @@ fn decode(id: &str) -> io::Result<(GalleryKind, &str, Format)> {
         .find(|f| f.extension() == extension)
         .ok_or_else(invalid)?;
     Ok((kind, directory, format))
+}
+
+pub(crate) fn valid_managed_id(id: &str) -> bool {
+    decode(id).is_ok()
 }
 
 impl Gallery {
@@ -239,6 +249,38 @@ impl Gallery {
             return Err(invalid());
         }
         Ok(id)
+    }
+
+    /// Resolve a host-selected ID, not a caller-provided filesystem path. This is
+    /// not an upload grant: callers must bind consent to the bytes actually sent.
+    pub fn managed_item(&self, id: &str) -> io::Result<GalleryItem> {
+        let (kind, folder, format) = decode(id)?;
+        validate_root(&self.root)?;
+        let relative = Path::new(kind.directory()).join(folder);
+        for path in [
+            relative.join("entry.json"),
+            relative.join("preview.png"),
+            original_path(&relative, format),
+        ] {
+            match probe(&self.root, &path) {
+                Availability::Present => (),
+                Availability::Missing | Availability::RootUnavailable => {
+                    return Err(io::ErrorKind::NotFound.into());
+                }
+                _ => return Err(io::ErrorKind::PermissionDenied.into()),
+            }
+        }
+        let directory = self.root.join(relative);
+        let file = fs::File::open(directory.join("entry.json"))?;
+        if file.metadata()?.len() > 16 * 1024 {
+            return Err(invalid());
+        }
+        let metadata = serde_json::from_reader(std::io::Read::take(file, 16 * 1024))?;
+        let item = super::item(&directory, metadata);
+        if self.managed_id(&item)? != id {
+            return Err(invalid());
+        }
+        Ok(item)
     }
 
     /// Probe a single previously indexed original. Does not rescan the gallery

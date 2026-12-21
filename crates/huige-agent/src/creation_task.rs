@@ -325,7 +325,7 @@ fn run_dialogue(
             "read_illustration_prompt", "propose_illustration_prompt", "插画",
             json!({"model":s.model,"positive":s.positive,"negative":s.negative}),
             model_tool_prompt(match s.model.as_str() { "NovelAI" => Some(PromptModel::NovelAi),
-                "Anima" => Some(PromptModel::Anima), _ => None })
+                "Anima" => Some(PromptModel::Anima), "Natural" => Some(PromptModel::Natural), _ => None })
                 .unwrap_or_else(|| "仅调整明确要求的画面内容，保留已有角色名、画师、服装和构图。不要发明目标模型专有语法。".into()),
             tool("propose_illustration_prompt","提交插画提示词供用户确认。未要求改负向时省略 negative",
                 json!({"positive":{"type":"string"},"negative":{"type":"string"}}),json!(["positive"])),

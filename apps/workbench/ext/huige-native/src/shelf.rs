@@ -14,6 +14,7 @@ pub struct Card {
     pub title: String,
     pub detail: String,
     pub thumbnail: Option<String>,
+    pub asset_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -78,6 +79,7 @@ impl Workspace {
                             title: format!("第 {s} 幕 · 分镜 {p}"),
                             detail: note.clone(),
                             thumbnail: None,
+                            asset_id: None,
                         }),
                     offset,
                 ))
@@ -95,6 +97,7 @@ impl Workspace {
                             title: format!("NovelAI {label}"),
                             detail: preset.prompt.clone(),
                             thumbnail: None,
+                            asset_id: None,
                         })
                 });
                 Ok(page(rows, offset))
@@ -119,6 +122,7 @@ impl Workspace {
                     .by_ref()
                     .take(PAGE)
                     .map(|item| Card {
+                        asset_id: gallery.managed_id(&item).ok(),
                         title: item.name,
                         detail: format!("{} × {}", item.width, item.height),
                         thumbnail: thumbnail(&item.thumbnail),

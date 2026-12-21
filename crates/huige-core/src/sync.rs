@@ -14,6 +14,7 @@ use crate::{
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
 mod comic_approval;
+pub mod comic_workspace;
 pub mod generation;
 mod migrations;
 mod prompt;
@@ -399,11 +400,15 @@ impl Store {
                 }
                 Command::AddScene | Command::AddPanel { .. } => {
                     let before = board.clone();
-                    if let Command::AddPanel { scene } = cmd {
-                        board.add_panel(index(*scene)?)?;
+                    let (s, p) = if let Command::AddPanel { scene } = cmd {
+                        board.add_panel(index(*scene)?)?
                     } else {
-                        board.add_scene()?;
-                    }
+                        board.add_scene()?
+                    };
+                    let id = tx.query_row(
+                        "SELECT 'shot-' || lower(hex(randomblob(16)))", [], |row| row.get(0),
+                    ).map_err(Error::other)?;
+                    board.identify(s, p, id)?;
                     Some(Change::Board(before))
                 }
                 Command::Undo | Command::UndoRevision { .. } => {

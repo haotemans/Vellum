@@ -353,6 +353,7 @@ version = "0.1.0"
 dependencies = [
  "image",
  "png",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",
@@ -364,7 +365,10 @@ dependencies = [
 name = "huige-provider"
 version = "0.1.0"
 dependencies = [
+ "base64",
+ "huige-core",
  "serde_json",
+ "tempfile",
  "tokio",
  "zed-reqwest",
 ]

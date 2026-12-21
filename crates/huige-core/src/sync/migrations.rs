@@ -3,7 +3,7 @@ use super::{Change, Command, Event, Store};
 use rusqlite::{Connection, TransactionBehavior};
 use std::io::{Error, ErrorKind, Result};
 
-const CURRENT: i64 = 2;
+const CURRENT: i64 = 3;
 
 // In dependency order: original GPUI board, shared studio/event log, then PR #11 approvals.
 // Keep old column order and constraints: older clients insert rows positionally.
@@ -92,7 +92,37 @@ const V2: &[(&str, &str)] = &[
         "CREATE TABLE prompt_checkpoints(id INTEGER PRIMARY KEY AUTOINCREMENT,owner TEXT NOT NULL UNIQUE,payload TEXT NOT NULL)",
     ),
 ];
-const OBJECTS: usize = V1.len() + V2.len();
+// Durable local save outbox. Existing queue/ledger tables and their constraints
+// stay intact. An image arriving without a billing receipt holds its reservation.
+const V3: &[(&str, &str)] = &[
+    (
+        "generation_details",
+        "CREATE TABLE generation_details(
+        operation_id TEXT PRIMARY KEY NOT NULL REFERENCES generation_intents(operation_id),
+        details TEXT NOT NULL, provider_request_id TEXT
+    )",
+    ),
+    (
+        "generation_outputs",
+        "CREATE TABLE generation_outputs(
+        operation_id TEXT NOT NULL REFERENCES generation_intents(operation_id),
+        ordinal INTEGER NOT NULL CHECK(ordinal>=0 AND ordinal<16),
+        token TEXT NOT NULL UNIQUE CHECK(length(token)=32),
+        sha256 BLOB NOT NULL CHECK(length(sha256)=32),
+        pending BLOB, managed_id TEXT UNIQUE,
+        batch_size INTEGER CHECK(batch_size>ordinal AND batch_size<=16),
+        CHECK((pending IS NOT NULL AND managed_id IS NULL) OR
+              (pending IS NULL AND managed_id IS NOT NULL)),
+        PRIMARY KEY(operation_id,ordinal)
+    )",
+    ),
+    (
+        "generation_pending_save",
+        "CREATE INDEX generation_pending_save ON generation_outputs(operation_id) WHERE managed_id IS NULL",
+    ),
+];
+const V2_OBJECTS: usize = V1.len() + V2.len();
+const OBJECTS: usize = V2_OBJECTS + V3.len();
 
 fn invalid(message: &'static str) -> Error {
     Error::new(ErrorKind::InvalidData, message)
@@ -145,6 +175,7 @@ fn existing(db: &Connection) -> Result<usize> {
         if let Some((idx, (_, expected))) = V1
             .iter()
             .chain(V2)
+            .chain(V3)
             .enumerate()
             .find(|(_, (key, _))| *key == name)
         {
@@ -158,7 +189,9 @@ fn existing(db: &Connection) -> Result<usize> {
     let count = present.iter().take_while(|&&yes| yes).count();
     // 1: storyboard only; 3: synchronized; 4: approvals without the final index;
     // 5: complete. Two tables would mean the event history is missing.
-    if !empty && (!matches!(count, 1 | 3..=5 | OBJECTS) || present[count..].contains(&true)) {
+    if !empty
+        && (!matches!(count, 1 | 3..=5 | V2_OBJECTS | OBJECTS) || present[count..].contains(&true))
+    {
         return Err(invalid("文件不是已知绘格工作室数据库或结构不完整"));
     }
     Ok(count)
@@ -276,16 +309,23 @@ pub(super) fn ensure(db: &mut Connection) -> Result<()> {
     if from == CURRENT {
         return check_current(count);
     }
-    if count > V1.len() || (from == 1 && count != V1.len()) {
+    if (from < 2 && (count > V1.len() || (from == 1 && count != V1.len())))
+        || (from == 2 && count != V2_OBJECTS)
+    {
         return Err(invalid("工作室数据库结构与版本不符"));
     }
     // A fresh/legacy store traverses both migrations in one transaction; a previously
     // stamped v1 is revalidated before we add queue tables and publish version 2.
-    for (_, sql) in &V1[count..] {
-        tx.execute_batch(sql).map_err(Error::other)?;
+    if from < 2 {
+        for (_, sql) in &V1[count..] {
+            tx.execute_batch(sql).map_err(Error::other)?;
+        }
+        validate_legacy(&tx)?;
+        for (_, sql) in V2 {
+            tx.execute_batch(sql).map_err(Error::other)?;
+        }
     }
-    validate_legacy(&tx)?;
-    for (_, sql) in V2 {
+    for (_, sql) in V3 {
         tx.execute_batch(sql).map_err(Error::other)?;
     }
     tx.pragma_update(None, "user_version", CURRENT)
