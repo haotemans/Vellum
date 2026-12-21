@@ -1,4 +1,4 @@
-import { Image, Text, View, type ImageAsset, type ViewStyle } from "nsh";
+import { computed, Image, Text, View, type ImageAsset, type ViewStyle } from "nsh";
 import { Button, Slider, Switch, Tooltip } from "nsh/base";
 
 export type ThemeId = "apple" | "sony" | "muji" | "linear";
@@ -468,6 +468,8 @@ export function CapsuleSlider(props: {
 }) {
   const t = props.theme;
   const h = props.height ?? 34;
+  // Updating a number should only edit the text, not remount its badge.
+  const hasValue = computed(() => !!props.valueText);
   return (
     <View
       style={{
@@ -496,8 +498,8 @@ export function CapsuleSlider(props: {
           if (typeof value === "number") props.onChangeEnd?.(value);
         }}
         style={{ width: "100%", height: h }}
-        trackStyle={{ width: "100%", height: h, justifyContent: "center", paddingHorizontal: h >= 44 ? 4 : 0 }}
-        indicatorStyle={{ width: "100%", height: h, borderRadius: h >= 44 ? 16 : 11, overflow: h >= 44 ? "visible" : "hidden" }}
+        trackStyle={{ width: "100%", height: h, justifyContent: "center", paddingHorizontal: 4 }}
+        indicatorStyle={{ width: "100%", height: h, borderRadius: h >= 44 ? 16 : 11, overflow: "visible" }}
         rangeStyle={{
           height: h,
           borderRadius: h >= 44 ? 16 : 11,
@@ -512,7 +514,7 @@ export function CapsuleSlider(props: {
           boxShadow: "0 1px 4px rgba(0,0,0,0.24)",
         }}
       />
-      {props.label || props.valueText ? (
+      {props.label || hasValue() ? (
         <View
           style={{
             position: "absolute",
@@ -540,9 +542,11 @@ export function CapsuleSlider(props: {
           ) : (
             <View />
           )}
-          {props.valueText ? (
+          {hasValue() ? (
             <View
               style={{
+                minWidth: 30,
+                alignItems: "center",
                 paddingHorizontal: 7,
                 paddingVertical: 2,
                 borderRadius: 999,

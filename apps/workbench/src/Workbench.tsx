@@ -1503,12 +1503,17 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
 
   function liveParams(t:ThemePalette) {
     const p=service();
+    // Keep drag previews local. Only a completed gesture updates generation settings.
+    const stepPreview = signal(untracked(steps));
+    const guidancePreview = signal(untracked(cfg));
     return <View style={{...panelStyle(t),gap:11}}>
       {chips(t,"官方模型 ID",liveModels[p],selectedModel(),v=>selectProfile(p,v))}
       {p==="novelai"?<>
         {chips(t,"分辨率",["832x1216","1024x1024","1216x832"],ratio(),v=>ratio.set(v as AspectRatioId))}
-        <CapsuleSlider theme={t} label="Guidance" value={cfg()} min={0} max={15} step={0.1} valueText={cfg().toFixed(1)} onChange={cfg.set}/>
-        <CapsuleSlider theme={t} label="Steps" value={steps()} min={1} max={50} step={1} valueText={String(steps())} onChange={v=>steps.set(Math.round(v))}/>
+        <CapsuleSlider theme={t} label="Guidance" value={guidancePreview()} min={0} max={15} step={0.1}
+          valueText={guidancePreview().toFixed(1)} onChange={guidancePreview.set} onChangeEnd={cfg.set}/>
+        <CapsuleSlider theme={t} label="Steps" value={stepPreview()} min={1} max={50} step={1}
+          valueText={String(stepPreview())} onChange={stepPreview.set} onChangeEnd={v=>steps.set(Math.round(v))}/>
         <Input accessibilityLabel="Seed" placeholder="留空为随机 Seed" value={seed()} onChange={({value})=>seed.set(value)}
           onCompositionChange={({composing})=>drafting.set(composing)} style={{height:32,color:t.ink,backgroundColor:t.inputBg}}/>
         {chips(t,"Sampler",["Euler Ancestral","DPM++ 2M SDE","DDIM"],sampler(),v=>sampler.set(v as ReturnType<typeof sampler>))}
@@ -1637,7 +1642,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       ? preciseRefs().filter(x => x.enabled).length
       : vibeRefs().filter(x => x.enabled).length) + characters().length;
 
-    const cost = estimateCostDetails({
+    const cost = computed(() => estimateCostDetails({
       gateway: gateway(),
       model: naiModel(),
       effort: effort(),
@@ -1648,12 +1653,12 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       refMode: refMode(),
       preciseCount: preciseRefs().filter(x => x.enabled).length,
       vibeCount: vibeRefs().filter(x => x.enabled).length,
-    });
+    }));
 
     return (
       <View
         style={{
-          ...island(t, 18),
+          ...glassIslandStyle(t, 18, !!activeToken() || inspectorTab() === "params"),
           width: t.inspectorWidth,
           marginTop: 10,
           marginRight: 12,
@@ -1703,18 +1708,18 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
         >
           {props.sample ? <View style={{ ...row, justifyContent: "space-between" }}>
             <Text style={{ fontSize: 11, color: t.muted }}>
-              {`${GATEWAY_PROFILES[gateway()].short} · ${genOp() === "t2i" ? "文生图" : genOp() === "i2i" ? "图生图" : "局部重绘"} · ${cost.shownSamples} 张 · ${cost.shownSteps} 步`}
+              {`${GATEWAY_PROFILES[gateway()].short} · ${genOp() === "t2i" ? "文生图" : genOp() === "i2i" ? "图生图" : "局部重绘"} · ${cost().shownSamples} 张 · ${cost().shownSteps} 步`}
             </Text>
             <View
               style={{
                 paddingHorizontal: 8,
                 paddingVertical: 2,
                 borderRadius: 999,
-                backgroundColor: cost.free ? t.okBg : t.tint,
+                backgroundColor: cost().free ? t.okBg : t.tint,
               }}
             >
-              <Text style={{ fontSize: 11, fontWeight: 600, color: cost.free ? t.ok : t.purple }}>
-                {cost.text}
+              <Text style={{ fontSize: 11, fontWeight: 600, color: cost().free ? t.ok : t.purple }}>
+                {cost().text}
               </Text>
             </View>
           </View> : null}

@@ -222,3 +222,24 @@ test("parameter tab stays open across model and size changes", async () => {
   await app.press("label:提示词");
   await app.waitFor("model-draft-positive");
 });
+
+test("NovelAI Steps accepts reverse drags from both ends and retains per-model values", async () => {
+  const app = await open("./tests/InspectorHarness.tsx", {width:1240, height:860, platform:"windows"});
+  await app.waitUntil(() => app.enabled("label:Nano Banana"));
+  await app.press("label:参数");
+  const steps = "label:Steps";
+  await app.waitFor(steps);
+  expect(app.shows("text:28")).toBe(true);
+  await app.drag(steps, {x:320});
+  expect(app.shows("text:50")).toBe(true);
+  await app.drag(steps, {x:-320});
+  expect(app.shows("text:1")).toBe(true);
+  const left = app.layout(steps)!.x;
+  await app.drag(steps, {x:110});
+  const middle = app.layout(steps)!.x;
+  expect(middle > left + 100 && middle < left + 120).toBe(true);
+  await app.press("label:nai-diffusion-4-5-curated");
+  expect(app.shows("text:28")).toBe(true);
+  await app.press("label:nai-diffusion-4-5-full");
+  expect(app.layout(steps)!.x).toBe(middle);
+});
