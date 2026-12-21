@@ -79,7 +79,8 @@ pub(super) fn provider_meta(provider: &str) -> io::Result<ImageProviderMeta> {
 
 pub(super) struct ResolvedImageConfig {
     pub(super) service: ImageService,
-    pub(super) label: &'static str,
+    pub(super) label: String,
+    pub(super) relay: Option<String>,
     pub(super) key: String,
     pub(super) quote: Cost,
     pub(super) limit: Cost,
@@ -95,6 +96,7 @@ struct StoredConfig {
 
 #[derive(Debug, Default, Clone)]
 struct StoredImageConfig {
+    relay: Option<String>,
     account_id: Option<String>,
     max_cost: Option<u64>,
     budget: Option<u64>,
@@ -109,6 +111,7 @@ struct StoredChatConfig {
 /// Public non-secret view of one official image provider configuration.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ImageApiView {
+    pub base_url: String,
     pub provider: String,
     pub label: String,
     pub host: String,
@@ -126,6 +129,7 @@ pub struct ImageApiView {
 /// User submission to save or update one official image provider.
 #[derive(Debug, Clone, JsObject)]
 pub struct ImageApiSave {
+    pub base_url: Option<String>,
     pub provider: String,
     pub api_key: Option<String>,
     pub clear_key: bool,
@@ -206,7 +210,17 @@ fn validate_account_id(raw: &str, key: Option<&str>) -> io::Result<String> {
     Ok(id.to_owned())
 }
 
+fn image_slot(meta: ImageProviderMeta, relay: Option<&str>) -> String {
+    let Some(url) = relay else { return meta.secret_slot.into() };
+    let digest = ring::digest::digest(&ring::digest::SHA256, format!("{}:{url}", meta.id).as_bytes());
+    let hash: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    format!("relay_{hash}")
+}
+
 fn is_allowed_slot(slot: &str) -> bool {
+    if let Some(hash) = slot.strip_prefix("relay_") {
+        return hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit());
+    }
     matches!(
         slot,
         "image_novelai" | "image_gpt_image" | "image_gemini" | "chat_openai"
@@ -282,6 +296,7 @@ fn load_config(root: &Path) -> StoredConfig {
                 cfg.image.insert(
                     meta.id.to_owned(),
                     StoredImageConfig {
+                        relay: entry.get("relay").and_then(|v| v.as_str()).map(str::to_owned),
                         account_id: entry
                             .get("account_id")
                             .and_then(|v| v.as_str())
@@ -310,6 +325,7 @@ fn save_config(root: &Path, cfg: &StoredConfig) -> io::Result<()> {
     let mut image_map = serde_json::Map::new();
     for (id, entry) in &cfg.image {
         let mut obj = serde_json::Map::new();
+        if let Some(url) = &entry.relay { obj.insert("relay".into(), url.clone().into()); }
         if let Some(account_id) = &entry.account_id {
             obj.insert(
                 "account_id".into(),
@@ -571,7 +587,7 @@ pub(super) fn resolve_image_config(
         .and_then(|cfg| cfg.image.get(meta.id).cloned())
         .unwrap_or_default();
 
-    let (key, _) = image_key(meta, root, session_secrets)?;
+    let (key, _) = image_key(meta, root, session_secrets, stored.relay.as_deref())?;
     resolve_loaded(meta, stored, key)
 }
 
@@ -579,7 +595,12 @@ fn image_key(
     meta: ImageProviderMeta,
     root: Option<&Path>,
     session_secrets: &HashMap<String, String>,
+    relay: Option<&str>,
 ) -> io::Result<(String, &'static str)> {
+    if let Some(url) = relay {
+        return read_secret(root, session_secrets, &image_slot(meta, Some(url)))
+            .ok_or_else(|| user_error("请填写该中转地址的独立 API Key"));
+    }
     if let Some(saved) = read_secret(root, session_secrets, meta.secret_slot) {
         return Ok(saved);
     }
@@ -623,7 +644,8 @@ fn resolve_loaded(
 
     Ok(ResolvedImageConfig {
         service: meta.service,
-        label: meta.label,
+        label: route_label(meta, stored.relay.as_deref()),
+        relay: stored.relay,
         key,
         quote: Cost {
             unit: meta.unit,
@@ -637,13 +659,18 @@ fn resolve_loaded(
     })
 }
 
+fn route_label(meta: ImageProviderMeta, relay: Option<&str>) -> String {
+    relay.map(|url| format!("{} 中转 · {url}", meta.id)).unwrap_or_else(|| meta.label.into())
+}
+
 fn build_image_view(
     meta: ImageProviderMeta,
     stored: Option<&StoredImageConfig>,
     root: Option<&Path>,
     session_secrets: &HashMap<String, String>,
 ) -> ImageApiView {
-    let key = image_key(meta, root, session_secrets);
+    let relay = stored.and_then(|s| s.relay.as_deref());
+    let key = image_key(meta, root, session_secrets, relay);
     let key_configured = key.is_ok();
     let key_source = key.as_ref().map(|(_, source)| *source).unwrap_or("none");
 
@@ -680,7 +707,8 @@ fn build_image_view(
 
     ImageApiView {
         provider: meta.id.to_owned(),
-        label: meta.label.to_owned(),
+        base_url: relay.unwrap_or_default().to_owned(),
+        label: route_label(meta, relay),
         host: meta.host.to_owned(),
         unit: meta.unit_label.to_owned(),
         configured,
@@ -768,13 +796,26 @@ pub(super) fn save_image(
         Some(raw) if !raw.trim().is_empty() => Some(validate_key(raw)?),
         _ => None,
     };
+    let mut cfg = load_config(root);
+    let relay = input.base_url.as_deref().map(str::trim).filter(|s| !s.is_empty())
+        .map(huige_provider::image::relay_base).transpose()
+        .map_err(|_| user_error("请输入 HTTPS 中转根地址，不含凭据、查询参数或片段"))?;
+    let slot = image_slot(meta, relay.as_deref());
+    let old = cfg.image.get(meta.id).and_then(|v| v.relay.as_deref());
+    if relay.is_some() && old != relay.as_deref() && new_key.is_none() {
+        return Err(user_error("更换中转地址时请填写独立 API Key"));
+    }
+    if let (Some(url), Some(key)) = (&relay, &new_key) {
+        if url.contains(key) || image_key(meta, Some(root), session_secrets, None).is_ok_and(|(v,_)| v == *key) {
+            return Err(user_error("请为中转使用独立密钥，地址中不可包含密钥"));
+        }
+    }
     let effective_key = if input.clear_key {
         new_key.clone()
     } else {
         new_key
             .clone()
-            .or_else(|| read_secret(Some(root), session_secrets, meta.secret_slot).map(|(k, _)| k))
-            .or_else(|| env_var_trimmed(meta.env_prefix, "KEY").and_then(|v| validate_key(&v).ok()))
+            .or_else(|| image_key(meta, Some(root), session_secrets, relay.as_deref()).ok().map(|v| v.0))
     };
 
     let account_id = if meta.unit == CostUnit::ProviderCredits {
@@ -785,21 +826,23 @@ pub(super) fn save_image(
     };
 
     if input.clear_key && new_key.is_none() {
-        delete_secret(root, session_secrets, meta.secret_slot)?;
+        delete_secret(root, session_secrets, &slot)?;
     } else if let Some(key) = new_key {
-        write_secret(root, session_secrets, meta.secret_slot, &key)?;
+        write_secret(root, session_secrets, &slot, &key)?;
     }
 
-    let mut cfg = load_config(root);
+    let retired = old.filter(|_| old != relay.as_deref()).map(|s| image_slot(meta, Some(s)));
     cfg.image.insert(
         meta.id.to_owned(),
         StoredImageConfig {
+            relay,
             account_id,
             max_cost: Some(max_cost),
             budget: Some(budget),
         },
     );
     save_config(root, &cfg)?;
+    if let Some(slot) = retired { delete_secret(root, session_secrets, &slot)?; }
     Ok(snapshot_from_config(root, session_secrets, &cfg))
 }
 
@@ -811,9 +854,21 @@ pub(super) fn clear_image(
     let meta = provider_meta(provider)?;
     delete_secret(root, session_secrets, meta.secret_slot)?;
     let mut cfg = load_config(root);
-    cfg.image.remove(meta.id);
+    if let Some(url) = cfg.image.remove(meta.id).and_then(|s| s.relay) {
+        delete_secret(root, session_secrets, &image_slot(meta, Some(&url)))?;
+    }
     save_config(root, &cfg)?;
     Ok(snapshot_from_config(root, session_secrets, &cfg))
+}
+
+pub(super) fn chat_key(root: &Path, secrets: &HashMap<String,String>, base: &str, model: &str) -> io::Result<String> {
+    let cfg = load_config(root).chat;
+    if cfg.base_url.as_deref() != Some(base) || cfg.model.as_deref() != Some(model) {
+        return Err(user_error("对话配置已更改，请重新打开设置"));
+    }
+    let (key, _) = read_secret(Some(root), secrets, CHAT_SECRET_SLOT).ok_or_else(|| user_error("请配置对话密钥"))?;
+    ChatRoute::new(base, model)?.bind(&key)?;
+    Ok(key)
 }
 
 pub(super) fn save_chat(
@@ -835,6 +890,9 @@ pub(super) fn save_chat(
     } else if !input.clear_key
         && let Some((existing_key, _)) = read_secret(Some(root), session_secrets, CHAT_SECRET_SLOT)
     {
+        if load_config(root).chat.base_url.as_deref() != Some(base_url) {
+            return Err(user_error("更换对话地址请重新输入密钥"));
+        }
         let _ = route.bind(&existing_key)?;
     }
 
@@ -873,6 +931,37 @@ mod tests {
     }
 
     #[test]
+    fn relay_credentials_are_scoped_and_never_fall_back_to_official() {
+        let dir = temp_root();
+        let root = dir.path();
+        let mut secrets = HashMap::new();
+        let mut input = ImageApiSave {
+            provider: "gpt_image".into(), base_url: None,
+            api_key: Some("test-official-12345".into()), clear_key: false, account_id: None,
+            max_cost: "1".into(), budget: "50".into(),
+        };
+        save_image(root, &mut secrets, input.clone()).unwrap();
+        input.base_url = Some("https://relay.invalid/v1/".into());
+        assert!(save_image(root,&mut secrets,input.clone()).is_err());
+        input.api_key = None;
+        assert!(save_image(root,&mut secrets,input.clone()).is_err());
+        input.api_key = Some("test-relay-12345".into());
+        save_image(root,&mut secrets,input.clone()).unwrap();
+        let resolved = resolve_image_config(Some(root),&secrets,"gpt_image").unwrap();
+        assert_eq!(resolved.relay.as_deref(),Some("https://relay.invalid/v1"));
+        assert_eq!(resolved.key,"test-relay-12345");
+        input.api_key = None;
+        input.clear_key = true;
+        save_image(root,&mut secrets,input.clone()).unwrap();
+        assert!(resolve_image_config(Some(root),&secrets,"gpt_image").is_err());
+        input.clear_key = false;
+        input.base_url = None;
+        save_image(root,&mut secrets,input).unwrap();
+        assert_eq!(resolve_image_config(Some(root),&secrets,"gpt_image").unwrap().key,"test-official-12345");
+        assert!(!fs::read_to_string(config_path(root)).unwrap().contains("12345"));
+    }
+
+    #[test]
     fn snapshot_reads_config_and_each_slot_once() {
         let dir = temp_root();
         let mut secrets = HashMap::new();
@@ -886,6 +975,7 @@ mod tests {
             dir.path(),
             &mut secrets,
             ImageApiSave {
+                base_url: None,
                 provider: "novelai".into(),
                 api_key: Some("pst-synthetic-test-12345".into()),
                 clear_key: false,
@@ -919,6 +1009,7 @@ mod tests {
                 root,
                 &mut secrets,
                 ImageApiSave {
+                    base_url: None,
                     provider: "novelai".into(),
                     api_key: Some(nai_key.into()),
                     clear_key: false,
@@ -934,6 +1025,7 @@ mod tests {
                 root,
                 &mut secrets,
                 ImageApiSave {
+                    base_url: None,
                     provider: "novelai".into(),
                     api_key: Some(nai_key.into()),
                     clear_key: false,
@@ -949,6 +1041,7 @@ mod tests {
                 root,
                 &mut secrets,
                 ImageApiSave {
+                    base_url: None,
                     provider: "gpt_image".into(),
                     api_key: Some("bad key with space".into()),
                     clear_key: false,
@@ -992,6 +1085,7 @@ mod tests {
             root,
             &mut secrets,
             ImageApiSave {
+                base_url: None,
                 provider: "novelai".into(),
                 api_key: Some(nai_key.into()),
                 clear_key: false,
@@ -1031,6 +1125,7 @@ mod tests {
             root,
             &mut secrets,
             ImageApiSave {
+                base_url: None,
                 provider: "novelai".into(),
                 api_key: None,
                 clear_key: false,
@@ -1074,6 +1169,7 @@ mod tests {
             root,
             &mut secrets,
             ImageApiSave {
+                base_url: None,
                 provider: "novelai".into(),
                 api_key: None,
                 clear_key: true,

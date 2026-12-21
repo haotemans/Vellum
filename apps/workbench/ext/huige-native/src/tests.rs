@@ -10,6 +10,37 @@ fn fixture() -> Workspace {
 }
 
 #[test]
+fn dropped_references_become_managed_materials_only() {
+    let mut ws = fixture();
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/icon.png").canonicalize().unwrap();
+    let uri = url::Url::from_file_path(source).unwrap();
+    let card = ws.import_reference(uri.as_str()).unwrap();
+    assert!(card.asset_id.is_some() && card.thumbnail.is_some());
+    assert_eq!(ws.shelf("materials", "icon", 0).unwrap().cards, vec![card]);
+    for raw in ["file://server/path/p.png", "https://example.invalid/p.png", "data:text/plain,abc"] {
+        assert!(ws.import_reference(raw).is_err());
+    }
+}
+
+#[test]
+fn bundled_style_pages_need_no_workspace_and_match_core() {
+    use huige_core::artist_presets::{self, Version};
+    for (section, version) in [("style_v5", Version::V5), ("style_v45", Version::V45)] {
+        let expected = artist_presets::search(version, "");
+        for (index, chunk) in expected.chunks(12).enumerate() {
+            let page = Studio::style_page(section.into(), String::new(), (index * 12) as u32).unwrap();
+            assert_eq!(page.more, (index + 1) * 12 < expected.len());
+            assert_eq!(page.cards.len(), chunk.len());
+            for (card, preset) in page.cards.iter().zip(chunk) {
+                assert_eq!(card.detail, preset.prompt);
+                assert!(card.thumbnail.is_none() && card.asset_id.is_none());
+            }
+        }
+    }
+    assert!(Studio::style_page("outputs".into(), String::new(), 0).is_err());
+}
+
+#[test]
 fn versions_roundtrip_above_js_safe_integer() {
     assert_eq!(revision("9007199254740993").unwrap(), 9_007_199_254_740_993);
     for bad in ["", "-1", "01", " 0", "1.0", "+1", "9223372036854775808"] {

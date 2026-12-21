@@ -64,6 +64,7 @@ export function ApiSettings(props: {
   function imageFields(id: Service) {
     const view = () => findImage(props.snapshot, id);
     return {
+      base: draftField(() => view()?.baseUrl),
       account: draftField(() => view()?.accountId),
       maxCost: draftField(() => view()?.maxCost),
       budget: draftField(() => view()?.budget),
@@ -110,6 +111,7 @@ export function ApiSettings(props: {
         chatModel.reset();
       } else {
         const fields = drafts[id];
+        fields.base.reset();
         fields.account.reset();
         fields.maxCost.reset();
         fields.budget.reset();
@@ -128,6 +130,7 @@ export function ApiSettings(props: {
     const fields = drafts[id];
     return update(id, () => props.studio.saveImageApi({
       provider: id,
+      baseUrl: fields.base.value().trim() || undefined,
       apiKey: clearKey ? undefined : keyDraft().trim() || undefined,
       clearKey,
       accountId: id === "novelai" ? fields.account.value().trim() : undefined,
@@ -245,8 +248,8 @@ export function ApiSettings(props: {
       <View style={{ gap: 12 }}>
         <View style={{ ...row, justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
           <View style={{ gap: 3 }}>
-            <Text style={{ fontSize: 16, fontWeight: 600, color: t.ink }}>{meta.name}</Text>
-            <Text style={{ fontSize: 12, color: t.muted, userSelect: "text" }}>{meta.host}</Text>
+            <Text style={{ fontSize: 16, fontWeight: 600, color: t.ink }}>{serviceNames[id]}</Text>
+            <Text style={{ fontSize: 12, color: t.muted, userSelect: "text" }}>{view?.baseUrl || meta.host}</Text>
           </View>
           <View style={{ ...row, gap: 8 }}>
             {statusPill(configured)}
@@ -267,6 +270,14 @@ export function ApiSettings(props: {
 
         <View style={{ ...panelStyle(t), gap: 12 }}>
           <View style={{ gap: 5 }}>
+            <Text style={{fontSize:12,fontWeight:600,color:t.ink}}>第三方中转 · Base URL</Text>
+            <Input testID="image-base-url" accessibilityLabel="中转地址" autoCorrect={false} autoCapitalize="none"
+              value={drafts[id].base.value()} placeholder={"留空使用官方 · "+meta.host}
+              style={inputStyle}
+              onChange={({value})=>{drafts[id].base.set(value); keyDraft.set(""); showKey.set(false);}}/>
+            <Text style={{fontSize:11,color:t.muted}}>仅支持兼容官方协议的 HTTPS 地址。中转使用独立密钥，清空地址并保存可切回官方。</Text>
+          </View>
+          <View style={{ gap: 5 }}>
             <View style={{ ...row, justifyContent: "space-between", flexWrap: "wrap", gap: 5 }}>
               <Text style={{ fontSize: 12, fontWeight: 600, color: t.ink }}>API Key</Text>
               <View style={{ ...row, gap: 6 }}>
@@ -283,7 +294,7 @@ export function ApiSettings(props: {
                     compact
                     bordered
                     label="清除密钥"
-                    disabled={busy()}
+                    disabled={busy() || drafts[id].base.value().trim() !== (view?.baseUrl ?? "")}
                     onPress={() => void saveImage(id, true)}
                   />
                 ) : null}
@@ -292,16 +303,16 @@ export function ApiSettings(props: {
             <Input
               readonly={busy()}
               testID="api-key-input"
-              accessibilityLabel={`${meta.name} API Key`}
+              accessibilityLabel={`${serviceNames[id]} API Key`}
               masked={!showKey()}
               autoCorrect={false}
               autoCapitalize="none"
               autoComplete="off"
               value={keyDraft()}
               placeholder={
-                keyConfigured
+                drafts[id].base.value().trim() !== (view?.baseUrl ?? "") ? "请输入新地址的独立密钥" : keyConfigured
                   ? "已保存密钥（留空保持不变，输入则覆盖）"
-                  : `请输入 ${serviceNames[id]} 官方 API Key`
+                  : `请输入 ${serviceNames[id]} API Key`
               }
               onChange={({ value }) => keyDraft.set(value)}
               style={inputStyle}

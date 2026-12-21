@@ -1,11 +1,14 @@
-import { cleanup, effect, Image, openUrl, Scroll, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, Image, openUrl, Scroll, type ScrollRef, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import type { Card, Shelf, Studio } from "huige-native";
+import { type Card, type Shelf, Studio } from "huige-native";
 import { Action, glassIslandStyle, panelStyle, row, Segmented, THEMES, type ThemePalette } from "./ui";
 
 export type Section = "illustration" | "comic" | "style" | "outputs" | "materials";
 
 const CODEX_GUIDE_URL = "https://novelai.quicktagcloud.com/?c=artist_nai5_personal";
+
+// Only immutable, bundled preset pages. Never retain searches or user assets.
+const stylePages = new Map<string, Shelf>();
 
 export function Catalog(props: {
   studio: Studio;
@@ -21,42 +24,74 @@ export function Catalog(props: {
   const styleFilter = signal<"all" | "v5" | "v45">("v5");
   const search = signal("");
   const offset = signal(0);
-  const page = signal<Shelf | null>(null);
-  const message = signal("");
+  const galleryPage = signal<Shelf | null>(null);
+  const galleryMessage = signal("");
   const refresh = signal(0);
+  let results: ScrollRef | undefined;
+  const settledQuery = signal("");
   const reset = () => { search.set(""); offset.set(0); };
 
   // Release JS heap references to Base64 PNG thumbnail data URIs on unmount.
-  cleanup(() => { page.set(null); });
+  cleanup(() => { galleryPage.set(null); });
 
   effect(() => { void props.section; reset(); });
   effect(() => {
-    const section = props.section;
+    if (!isStyle()) return;
+    const query = search();
+    if (!query) return;
+    const timer = setTimeout(() => settledQuery.set(query), 70);
+    return () => clearTimeout(timer);
+  });
+
+  const styleResult = computed(() => {
+    if (!isStyle()) return null;
+    const query = search();
+    if (query && query !== settledQuery()) return { data: null, message: "" };
     const filter = styleFilter();
+    const section = filter === "v5" ? "style_v5" : filter === "v45" ? "style_v45" : "style";
+    const start = offset();
+    refresh();
+    try {
+      const key = section + ":" + start;
+      const cached = !query && stylePages.get(key);
+      const data = cached || Studio.stylePage(section, query, start);
+      if (!query && !cached && data.cards.length) stylePages.set(key, data);
+      return { data, message: data.cards.length ? "" : "没有匹配的内容" };
+    } catch {
+      return { data: null, message: "读取风格失败，请刷新重试" };
+    }
+  });
+  const page = () => isStyle() ? styleResult()?.data : galleryPage();
+  const message = () => isStyle() ? styleResult()?.message : galleryMessage();
+  effect(() => {
+    if (styleResult()?.data) results?.scrollTo({ y: 0, animated: false });
+  });
+
+  effect(() => {
+    const section = props.section;
+    if (section === "style") return;
     const query = search();
     const start = offset();
     refresh();
-    const nativeSection = section === "style"
-      ? (filter === "v5" ? "style_v5" : filter === "v45" ? "style_v45" : "style")
-      : section;
+
     let active = true;
-    page.set(null);
-    message.set("读取中…");
+    galleryPage.set(null);
+    galleryMessage.set("读取中…");
     const timer = setTimeout(() => {
-      void props.studio.shelf(nativeSection, query, start).then(data => {
+      void props.studio.shelf(section, query, start).then(data => {
         if (!active) return;
-        page.set(data);
-        message.set(
+        galleryPage.set(data);
+        galleryMessage.set(
           data.cards.length ? "" : query ? "没有匹配的内容" : section === "comic" ? "还没有分镜" : "还没有图片",
         );
-      }).catch(() => { if (active) message.set("读取失败，原文件未改动"); });
+      }).catch(() => { if (active) galleryMessage.set("读取失败，原文件未改动"); });
     }, 180);
     return () => { active = false; clearTimeout(timer); };
   });
 
   const t = props.theme ?? THEMES.apple;
   return (
-    <View style={{ ...glassIslandStyle(t, 18), flex: 1, margin: 10, padding: 14, gap: 12 }}>
+    <View style={{ ...glassIslandStyle(t, 18, isStyle()), flex: 1, margin: 10, padding: 14, gap: 12 }}>
       <View style={{ ...row, justifyContent: "space-between", flexWrap: "wrap" }}>
         {assets() ? (
           <View style={{ width: 210 }}>
@@ -107,7 +142,10 @@ export function Catalog(props: {
             }}
             onChange={({ value }) => { search.set(value); offset.set(0); }}
           />
-          <Action theme={t} bordered label="刷新" onPress={() => refresh.update(n => n + 1)} />
+          <Action theme={t} bordered label="刷新" onPress={() => {
+            if (isStyle()) stylePages.clear();
+            refresh.update(n => n + 1);
+          }} />
         </View>
       </View>
 
@@ -141,7 +179,7 @@ export function Catalog(props: {
         </View>
       ) : null}
 
-      <Scroll style={{ flex: 1 }} contentStyle={{ gap: 10, paddingBottom: 6 }}>
+      <Scroll ref={ref => { results = ref; }} style={{ flex: 1 }} contentStyle={{ gap: 10, paddingBottom: 6 }}>
         {message() ? <Text style={{ fontSize: 12.5, color: t.muted }}>{message()}</Text> : null}
         <View
           style={{

@@ -664,6 +664,7 @@ dependencies = [
  "ring",
  "serde_json",
  "tempfile",
+ "url",
 ]
 
 [[package]]

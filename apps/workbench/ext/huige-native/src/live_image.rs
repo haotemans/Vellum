@@ -21,7 +21,7 @@ use std::{
     path::Path,
 };
 
-const MAX_INPUT: u64 = 20 * 1024 * 1024;
+pub(super) const MAX_INPUT: u64 = 20 * 1024 * 1024;
 
 #[derive(Clone, JsObject)]
 pub struct LiveCharacter {
@@ -33,6 +33,7 @@ pub struct LiveCharacter {
 
 #[derive(Clone, JsObject)]
 pub struct LiveImageEdit {
+    pub relay: Option<String>,
     pub expected_version: String,
     pub provider: String,
     pub model: String,
@@ -108,7 +109,8 @@ pub(super) fn history(db: &Store, asset_id: &str) -> io::Result<Option<LiveImage
 }
 struct Config {
     service: ImageService,
-    label: &'static str,
+    label: String,
+    relay: Option<String>,
     key: String,
     quote: Cost,
     limit: Cost,
@@ -124,6 +126,7 @@ fn settings(
     Ok(Config {
         service: resolved.service,
         label: resolved.label,
+        relay: resolved.relay,
         key: resolved.key,
         quote: resolved.quote,
         limit: resolved.limit,
@@ -269,6 +272,7 @@ fn generate_once(
         return Err(user_error("生成任务标识无效"));
     }
     let config = settings(root, session_secrets, &edit.provider)?;
+    if edit.relay != config.relay { return Err(user_error("接入地址已更改，请重新确认")); }
     let version = revision(&edit.expected_version)?;
     let gallery = Gallery::local().map_err(Error::other)?;
     let mut db = Store::local()?;
@@ -379,7 +383,7 @@ fn generate_once(
                 .collect(),
         }),
     };
-    image::preflight(config.service, &request, &config.key)
+    image::preflight_at(config.service, &request, &config.key, config.relay.as_deref())
         .map_err(|e| user_error(&e.to_string()))?;
     let order = GenerationIntent {
         key: live_key(edit.operation_id),
@@ -402,7 +406,7 @@ fn generate_once(
     let cap = config.limit;
     if prior.phase == GenerationPhase::Queued {
         let send = |_: &GenerationIntent| {
-            let received = image::generate(config.service, &request, &config.key);
+            let received = image::generate_at(config.service, &request, &config.key, config.relay.as_deref());
             let outcome = match &received {
                 Err(
                     image::ImageError::TransportSetup

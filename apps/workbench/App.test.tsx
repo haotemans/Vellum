@@ -354,3 +354,70 @@ test("API settings navigation and input stay reachable in a narrow window", asyn
   await app.press("label:返回工作台");
   await app.waitFor("positive");
 });
+
+test("relay drafts stay separate and changing destinations clears unsaved keys", async () => {
+  const app = await open("./tests/InspectorHarness.tsx", {width:1240,height:860,platform:"windows"});
+  await app.waitUntil(() => app.enabled("label:Nano Banana"));
+  await app.press("label:设置");
+  await app.waitFor("image-base-url");
+  await app.type("api-key-input","synthetic-test-only");
+  await app.type("image-base-url","https://relay.invalid");
+  expect(app.value("api-key-input")).toBe("");
+  await app.press("label:配置 Nano Banana");
+  expect(app.value("image-base-url")).toBe("");
+  await app.press("label:配置 NovelAI");
+  expect(app.value("image-base-url")).toBe("https://relay.invalid");
+});
+
+test("detached illustration agent opens and reference slots reject missing files", async () => {
+  const app = await open("./tests/InspectorHarness.tsx", {width:1240,height:840,platform:"windows"});
+  await app.waitUntil(() => app.enabled("label:Nano Banana"));
+  await app.press("label:Nano Banana");
+  await app.press("label:参考图");
+  await app.waitFor("reference-slot-0");
+  expect(app.shows("reference-slot-1")).toBe(true);
+  await app.dropFiles("reference-slot-0", ["file:///missing-huige-test-xyz.png"]);
+  await app.waitFor("text:已添加 0 张，跳过 1 张。请检查数量、格式和大小。");
+  await app.press("label:创作助手");
+  await app.waitFor("agent-task");
+  await app.type("agent-task","建议几种光线");
+  expect(app.enabled("label:发送任务")).toBe(false);
+  await app.press("label:返回工作栏");
+  await app.waitFor("reference-slot-0");
+  await app.press("label:创作助手");
+  expect(app.value("agent-task")).toBe("建议几种光线");
+  await app.press("label:新对话");
+  expect(app.value("agent-task")).toBe("");
+  await app.press("label:配置对话接口");
+  await app.waitFor("chat-base-url-input");
+});
+
+test("style presets appear on navigation and ignore interrupted searches", async () => {
+  const app = await open("./tests/InspectorHarness.tsx", {width:1240, height:820, platform:"windows"});
+  await app.waitUntil(() => app.enabled("label:Nano Banana"));
+  const first = "artist:betanonbeet, artist:yoneyama mai";
+  const older = "1.1::artist:au (d elete) ::, 0.6::artist:96yottea ::";
+  await app.press("label:风格实验室");
+  expect(app.shows("text:" + first)).toBe(true);
+  await app.press("label:下一页");
+  expect(app.shows("text:2::artist:ter (otokoter) ::, 1::artist:healthyman ::")).toBe(true);
+  await app.press("label:上一页");
+  expect(app.shows("text:" + first)).toBe(true);
+  await app.press("label:NovelAI 4.5");
+  expect(app.shows("text:" + older)).toBe(true);
+  await app.press("label:全部");
+  expect(app.shows("text:" + older)).toBe(true);
+  await app.type("label:筛选", "no_match_fixture");
+  await app.clear("label:筛选");
+  await app.press("label:NovelAI 5");
+  await app.wait(120);
+  expect(app.shows("text:" + first)).toBe(true);
+  await app.type("label:筛选", "no_match_fixture");
+  await app.waitFor("text:没有匹配的内容");
+  await app.clear("label:筛选");
+  await app.press("label:刷新");
+  expect(app.shows("text:" + first)).toBe(true);
+  await app.press("label:套用到插画 >> nth=0");
+  await app.waitFor("positive");
+  expect(app.value("positive")!.includes(first)).toBe(true);
+});

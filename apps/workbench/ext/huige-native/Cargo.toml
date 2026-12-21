@@ -17,3 +17,4 @@ ring = "0.17"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png"] }
 tempfile = "3"
+url = "2"

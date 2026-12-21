@@ -140,7 +140,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const gptFormat = signal("png");
   const googleAspect = signal("1:1");
   const googleSize = signal("auto");
-  const selectedInputs = signal<{id:string;title:string}[]>([]);
+  const selectedInputs = signal<{slot:number;id:string;title:string;thumbnail?:string|null}[]>([]);
   const review = signal<{request:LiveImageEdit; quote:string; inputs:string; scope:number}|null>(null);
   const generationNote = signal("");
   const recoveryId = signal("");
@@ -171,6 +171,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   }
   function selectProfile(s:Service, model:string) {
     if (running() || editing() || !editor.clean() || (service() === s && selectedModel() === model)) return;
+    newSession();
     profileControls.set(selectedModel(),currentControls());
     const prefs=profileControls.get(model);
     if (s==="novelai") {ratio.set(prefs?.ratio ?? "832x1216");cfg.set(prefs?.cfg ?? 5);steps.set(prefs?.steps ?? 28);
@@ -186,7 +187,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     if (s === "novelai") {
       naiModel.set(model.includes("4-5") ? (model.endsWith("curated") ? "v45_curated":"v45_full") : (model.endsWith("curated") ? "v5_curated":"v5_full"));
     }
-    selectedInputs.set([]); review.set(null); generationNote.set(""); scope++;
+    selectedInputs.set([]); importNote.set(""); review.set(null); generationNote.set(""); scope++;
     activeToken.set(null); assistantOpen.set(false);
     if (inspectorTab() !== "params") inspectorTab.set("prompt");
   }
@@ -194,6 +195,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   function restoreHistory() {
     const h=history();
     if (!h || !editor.clean() || editing() || running()) return;
+    newSession();
     const p=h.provider as Service;
     if (!Object.prototype.hasOwnProperty.call(liveModels,p) || !(liveModels[p] as readonly string[]).includes(h.model)) {
       generationNote.set("历史模型不在当前已支持清单；原始记录仍保留"); return;
@@ -233,25 +235,25 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     } else {
       googleAspect.set(d.aspect_ratio || "1:1");googleSize.set(d.image_size || "auto");
     }
-    selectedInputs.set([]); review.set(null); inspectorTab.set("prompt"); generationNote.set("已恢复至临时草稿；尚未替换项目、发送参考图或生成");
+    scope++; importNote.set(""); selectedInputs.set([]); review.set(null); inspectorTab.set("prompt"); generationNote.set("已恢复至临时草稿；尚未替换项目、发送参考图或生成");
   }
 
   function makeRequest(id:string) {
     if (!bound() || !editor.clean() || editing() || confirmClose() || section() !== "illustration" || !editor.state())
       throw Error("请先结束输入、处理冲突并保存当前模型的提示词");
     const head = editor.state()!.head;
-    return freezeEdit({
+    return { ...freezeEdit({
       provider:service(), model:selectedModel(), expectedVersion:head.version, positive:head.positive,
       negative:head.negative, size:service()==="novelai" ? ratio() : gptSize(), quality:gptQuality(),
       aspectRatio:googleAspect(),imageSize:googleSize(),outputFormat:gptFormat(),steps:steps(),
       guidance:cfg(),seed:seed(),sampler:({"Euler Ancestral":"k_euler_ancestral","DPM++ 2M SDE":"k_dpmpp_2m_sde","DDIM":"ddim_v3"})[sampler()],
       noiseSchedule:noiseSchedule(),characters:characters().map(c=>({positive:c.positive,negative:c.negative,
         ...(c.customPos ? {x:(2*c.gx+1)/10,y:(2*c.gy+1)/10}: {})})),assets:selectedInputs().map(a=>a.id),
-    },id);
+    },id), relay: apiSnapshot()?.image.find(v=>v.provider===service())?.baseUrl || undefined };
   }
 
   async function prepareGeneration() {
-    if (preparing() || review() || running() || props.sample) return;
+    if (importing() || preparing() || review() || running() || props.sample) return;
     const startScope = scope;
     preparing.set(true);
     try {
@@ -263,7 +265,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       if (disposed || scope !== startScope || before !== JSON.stringify(makeRequest(request.operationId)))
         throw Error("选择或提示词已变，请重新核对；尚未发送");
       if (versions) request.inputAssetVersions = versions;
-      review.set({request, quote:quote.message, scope, inputs:selectedInputs().map(a=>a.title+" ("+a.id+")").join("、")});
+      review.set({request, quote:quote.label+" · "+quote.message, scope, inputs:selectedInputs().map(a=>slotName(a.slot)+" · "+a.title+" ("+a.id+")").join("、")});
       generationNote.set("");
     } catch (e) { if (!disposed) generationNote.set(e instanceof Error ? e.message : String(e)); }
     finally { if (!disposed) preparing.set(false); }
@@ -373,6 +375,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
   cleanup(() => {
     disposed = true;
+    props.studio.resetAgent();
     if (toastTimer) clearTimeout(toastTimer);
   });
   // Startup and a quick first open share one read. Only the native bridge
@@ -394,6 +397,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     }).finally(() => { loadingApi = false; });
   }
   function savedApi(snap: ApiSettingsSnapshot) {
+    if (JSON.stringify(apiSnapshot()?.chat) !== JSON.stringify(snap.chat) || settingsSection()==="chat") newSession();
     apiRevision++;
     review.set(null);
     apiReadError.set(false);
@@ -1524,15 +1528,81 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     </View>;
   }
 
+  const importing = signal(false);
+  const importNote = signal("");
+  const slotName = (i:number) => "图" + "一二三四五六七八九十".split("").concat(["十一","十二","十三","十四","十五","十六"])[i];
+  const referenceLimit = () => service()==="gpt_image" ? 16 : selectedModel()==="gemini-2.5-flash-image" ? 3 : 14;
+
+  async function dropReferences(uris:string[], index:number) {
+    if (preparing() || running() || importing() || review() || service()==="novelai") return;
+    if (!uris.length) { importNote.set("请从文件夹拖入本地图片"); return; }
+    const before = scope;
+    const items = [...selectedInputs()];
+    const slots = [index];
+    for (let i=index+1;i<referenceLimit();i++) {
+      if (!items.some(a=>a.slot===i)) slots.push(i);
+    }
+    importing.set(true);
+    importNote.set("正在导入本地素材…");
+    let added = 0;
+    try {
+      for (const uri of uris.slice(0,slots.length)) {
+        if (before !== scope) return;
+        try {
+          const card = await props.studio.importReference(uri);
+          if (before !== scope || !card.assetId) continue;
+          const slot = slots[added];
+          const existing = items.findIndex(a=>a.slot===slot);
+          if (existing>=0) items.splice(existing,1);
+          items.push({slot,id:card.assetId,title:card.title,thumbnail:card.thumbnail});
+          added++;
+        } catch { /* Report skipped files after the batch. */ }
+      }
+      if (before !== scope) return;
+      if (added) { review.set(null); selectedInputs.set(items.sort((a,b)=>a.slot-b.slot)); }
+      importNote.set(added === uris.length ? "" : `已添加 ${added} 张，跳过 ${uris.length-added} 张。请检查数量、格式和大小。`);
+    } finally {
+      importing.set(false);
+      if (before !== scope) importNote.set("");
+    }
+  }
+
   function inputAssets(t:ThemePalette) {
-    const chosen = selectedInputs(), current=image(), max=service()==="gpt_image"?16:selectedModel()==="gemini-2.5-flash-image"?3:14;
-    return <View style={{...panelStyle(t),gap:7}}>
-      <Text style={{fontSize:12.5,fontWeight:600,color:t.ink}}>发送给{serviceNames[service()]}的参考图</Text>
-      <Text style={{fontSize:11,color:t.muted}}>只发送以下勾选的图库原图；查看画布或切换模型不会上传。</Text>
-      {chosen.map(a=><Action theme={t} compact bordered label={"移除："+a.title} onPress={()=>selectedInputs.update(l=>l.filter(x=>x.id!==a.id))}/>)}
-      <Action theme={t} compact bordered label="加入当前画布图片" disabled={!current?.assetId || chosen.some(a=>a.id===current.assetId) || chosen.length>=max}
+    const chosen = selectedInputs(), current=image(), max=referenceLimit();
+    const locked = preparing() || importing() || running() || !!review();
+    return <View style={{...panelStyle(t),gap:9}}>
+      <View style={{...row,justifyContent:"space-between"}}>
+        <Text style={{fontSize:13,fontWeight:600,color:t.ink}}>参考图</Text>
+        <Text style={{fontSize:11,color:t.muted}}>{chosen.length+" / "+max}</Text>
+      </View>
+      <View style={{...row,flexWrap:"wrap",gap:8}}>
+        {Array.from({length:Math.min(max, Math.max(2,(chosen.at(-1)?.slot ?? -1)+2))},(_,i)=>{
+          const item=chosen.find(a=>a.slot===i);
+          return <View testID={"reference-slot-"+i} accessibilityLabel={slotName(i)}
+            onFileDrop={({uris})=>void dropReferences(uris,i)}
+            style={{width:"47%",gap:5,padding:7,backgroundColor:t.inputBg,borderWidth:1,borderColor:t.edge,borderRadius:10}}>
+            <View style={{...row,justifyContent:"space-between",height:24}}>
+              <Text style={{fontSize:12,fontWeight:600,color:t.ink}}>{slotName(i)}</Text>
+              {item ? <Action theme={t} compact label="移除" disabled={locked} onPress={()=>{
+                selectedInputs.update(l=>l.filter(a=>a.id!==item.id)); importNote.set("");
+              }}/> : null}
+            </View>
+            <View style={{height:78,justifyContent:"center",alignItems:"center",overflow:"hidden"}}>
+              {item?.thumbnail ? <Image src={item.thumbnail} accessibilityLabel={item.title}
+                style={{width:"100%",height:"100%",objectFit:"contain",borderRadius:6}}/> :
+                <Text style={{fontSize:12,color:t.muted}}>{item?.title ?? "拖入图片"}</Text>}
+            </View>
+          </View>;
+        })}
+      </View>
+      <Text style={{fontSize:11,color:t.muted}}>拖入多张按顺序添加，拖到已有图片上可替换。自动存入本地素材库，确认生成时才上传。单张最多 20 MB。</Text>
+      {importNote() ? <Text style={{fontSize:11,color:t.alert}}>{importNote()}</Text> : null}
+      <Action theme={t} compact bordered label="加入当前画布图片" disabled={locked || !current?.assetId || chosen.some(a=>a.id===current.assetId) || chosen.length>=max}
         onPress={()=>{const c=image(); if(c?.assetId && !selectedInputs().some(a=>a.id===c.assetId) && selectedInputs().length<max)
-          selectedInputs.update(l=>[...l,{id:c.assetId!,title:c.title}]);}}/>
+          selectedInputs.update(l=>{
+            const gap=l.findIndex((a,i)=>a.slot!==i);
+            return [...l,{slot:gap<0?l.length:gap,id:c.assetId!,title:c.title,thumbnail:c.thumbnail}].sort((a,b)=>a.slot-b.slot);
+          });}}/>
       <Action theme={t} compact bordered label="从图库选择作品" onPress={()=>{scope++;review.set(null);section.set("outputs");}}/>
     </View>;
   }
@@ -1577,7 +1647,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
         {!offer.configured ? <Action theme={t} compact bordered label="去设置" onPress={() => openSettings(service())} /> : null}
       </View>
       {r?<View style={{...panelStyle(t),gap:6}}>
-        <Text style={{fontSize:12,fontWeight:600,color:t.ink}}>确认发送到 {serviceNames[service()]} 官方 · 1 次请求</Text>
+        <Text style={{fontSize:12,fontWeight:600,color:t.ink}}>确认发送到 {r.request.relay || serviceNames[service()]+" 官方"} · 1 次请求</Text>
         <Scroll style={{maxHeight:110}} contentStyle={{gap:3}}>
           <Text style={{fontSize:11,color:t.ink,userSelect:"text"}}>{r.request.model+"\n"+r.request.positive+(r.request.negative?"\n负向："+r.request.negative:"")+"\n图片："+(r.inputs || "不发送图片")+"\n"+r.quote}</Text>
           <Text style={{fontSize:10,color:t.muted,userSelect:"text"}}>{JSON.stringify(r.request)}</Text>
@@ -1585,7 +1655,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
         <View style={{...row,gap:6}}><Action theme={t} compact bordered label="取消发送" onPress={()=>review.set(null)}/>
           <Action theme={t} compact primary label="授权并发送一次" disabled={running() || !editor.clean() || editing()} onPress={()=>void dispatchGeneration()}/></View>
       </View>:<Action theme={t} primary pill label={running()?"等待实际结果…":"生成图像"}
-        disabled={preparing() || running() || !offer.configured || !bound() || !editor.clean() || editing() || !editor.state()?.head.positive.trim()}
+        disabled={importing() || preparing() || running() || !offer.configured || !bound() || !editor.clean() || editing() || !editor.state()?.head.positive.trim()}
         onPress={()=>void prepareGeneration()}/>}
       {pendingSaves().map(id=><Action theme={t} compact bordered label={"选择待保存："+id} onPress={()=>recoveryId.set(id)}/>)}
       {!recoveryId() && !running() && !r ? <Action theme={t} compact label="检查本地待保存项" onPress={async()=>{
@@ -1604,6 +1674,120 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   }
 
   // ===== Right Single Inspector (always open in Illustration & Comic) =====
+  const taskText = signal("");
+  const turns = signal<{user:string;answer:string;steps:string[]}[]>([]);
+  const progress = signal<string[]>([]);
+  const thinking = signal(false);
+  const agentNote = signal("");
+  const proposal = signal<{before:string;positive:string;negative:string}|null>(null);
+  let agentEpoch = 0;
+  function newSession() {
+    agentEpoch++;
+    props.studio.resetAgent();
+    turns.set([]); proposal.set(null); progress.set([]); thinking.set(false);
+    agentNote.set(""); taskText.set("");
+  }
+  function agentContext() {
+    const state = editor.state();
+    const source = bound() ? state?.text : localText();
+    return {model:selectedModel(), novelai:service()==="novelai", bound:bound(),
+      version:state?.head.version, positive:source?.positive ?? "",
+      negative:service()==="novelai" ? source?.negative ?? "" : ""};
+  }
+  async function askAgent() {
+    const chat = apiSnapshot()?.chat;
+    const instruction = taskText().trim();
+    if (!chat?.configured || !instruction || thinking() || proposal() || editing() || !editor.clean() || running()) return;
+    const epoch = ++agentEpoch;
+    const context = agentContext();
+    const before = JSON.stringify(context);
+    thinking.set(true); progress.set([]); agentNote.set(""); taskText.set("");
+    const poll = () => {
+      if (disposed || epoch !== agentEpoch || !thinking()) return;
+      progress.set(props.studio.agentProgress());
+      setTimeout(poll, 350);
+    };
+    try {
+      const pending = props.studio.askAgent({model:context.model, novelai:context.novelai,
+        positive:context.positive, negative:context.negative, instruction,
+        endpoint:chat.baseUrl, chatModel:chat.model});
+      setTimeout(poll,350);
+      const reply = await pending;
+      if (disposed || epoch !== agentEpoch) return;
+      turns.update(list=>[...list.slice(-7),{user:instruction,answer:reply.text,steps:reply.steps}]);
+      if (reply.positive != null) {
+        proposal.set({before, positive:reply.positive,negative:reply.negative ?? context.negative});
+      }
+    } catch (err) {
+      if (!disposed && epoch===agentEpoch) {
+        taskText.set(instruction);
+        agentNote.set(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      if (!disposed && epoch===agentEpoch) thinking.set(false);
+    }
+  }
+
+  async function decideProposal(accept:boolean) {
+    const draft = proposal();
+    if (!draft || editor.busy()) return;
+    const ctx = agentContext();
+    if (accept) {
+      if (!editor.clean() || editing() || running() || draft.before !== JSON.stringify(ctx) || !ctx.version) {
+        agentNote.set("内容已变化，请放弃旧提案并重新发送任务"); return;
+      }
+      if (ctx.bound) {
+        if (!await editor.activate(ctx.version,draft.positive,draft.negative)) {
+          agentNote.set("项目版本已变化，未应用提案"); return;
+        }
+      } else {
+        localText.set({positive:draft.positive,negative:draft.negative});
+        ephemeral.add(ctx.model);
+      }
+      review.set(null);
+    }
+    if (proposal()!==draft) return;
+    props.studio.agentOutcome(accept);
+    proposal.set(null);
+    agentNote.set(accept ? (ctx.bound ? "已应用到项目提示词" : "已应用到临时草稿") : "已放弃提案");
+  }
+
+  function renderAgent(t:ThemePalette) {
+    const chat=apiSnapshot()?.chat;
+    const draft=proposal();
+    return <View style={{gap:9}}>
+      <View style={{...row,justifyContent:"space-between"}}>
+        <Text style={{fontSize:12,fontWeight:600,color:t.ink}}>{chat?.configured ? chat.model : "创作 Agent"}</Text>
+        <Action theme={t} compact bordered label={thinking()?"停止并清空":"新对话"} onPress={newSession}/>
+      </View>
+      {!chat?.configured ? <Action theme={t} bordered label="配置对话接口" onPress={()=>openSettings("chat")}/> :
+        <Text style={{fontSize:11,color:t.muted,userSelect:"text"}}>{chat.baseUrl}</Text>}
+      <Text style={{fontSize:11,color:t.muted}}>发送任务后，助手可读取当前提示词和对话记录。修改需确认，不会上传参考图或自动生图。</Text>
+      {turns().map(turn=><View style={{...panelStyle(t),gap:6}}>
+        <Text style={{fontSize:12,color:t.tint,userSelect:"text"}}>{turn.user}</Text>
+        {turn.steps.length ? <Text style={{fontSize:11,color:t.muted}}>{turn.steps.join("\n")}</Text>:null}
+        <Text style={{fontSize:13,color:t.ink,userSelect:"text"}}>{turn.answer}</Text>
+      </View>)}
+      {thinking()?<Text style={{fontSize:12,color:t.tint}}>{progress().join("\n") || "正在分析任务…"}</Text>:null}
+      {draft?<View style={{...panelStyle(t),gap:7}}>
+        <Text style={{fontSize:11,color:t.muted}}>{bound()?"将更新项目提示词":"仅更新当前模型临时草稿"}</Text>
+        <Text style={{fontSize:12,color:t.ink,userSelect:"text"}}>{draft.positive}</Text>
+        {service()==="novelai"?<Text style={{fontSize:12,color:t.inkSoft,userSelect:"text"}}>{"负向："+(draft.negative||"空")}</Text>:null}
+        <View style={{...row,gap:8}}>
+          <Action theme={t} compact bordered label="放弃提案" disabled={editor.busy()} onPress={()=>void decideProposal(false)}/>
+          <Action theme={t} compact primary label="应用提案" disabled={editor.busy()} onPress={()=>void decideProposal(true)}/>
+        </View>
+      </View>:null}
+      {agentNote()?<Text style={{fontSize:12,color:t.inkSoft}}>{agentNote()}</Text>:null}
+      <Input testID="agent-task" accessibilityLabel="创作任务" multiline placeholder="问我画面构思，或让我修改当前提示词…"
+        value={taskText()} readonly={thinking()} onChange={({value})=>taskText.set(value)}
+        onCompositionChange={({composing})=>drafting.set(composing)}
+        style={{minHeight:84,padding:9,fontSize:13,color:t.ink,backgroundColor:t.inputBg,borderRadius:9}}/>
+      <Action theme={t} primary label="发送任务" onPress={()=>void askAgent()}
+        disabled={!chat?.configured || thinking() || !!draft || !taskText().trim() || editing() || !editor.clean() || running()}/>
+    </View>;
+  }
+
   function renderRightInspector(t: ThemePalette) {
     // In-place Assistant View (replaces inspector, never side-by-side)
     if (assistantOpen()) {
@@ -1625,8 +1809,9 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
             </View>
             <Text style={{ fontSize: 11, color: t.muted }}>{`当前对象：插画工作台 · ${props.sample ? MODEL_LABELS[naiModel()] : selectedModel()}`}</Text>
           </View>
-          <View style={{ flex: 1, padding: 12, gap: 10 }}>
-            <View style={panelStyle(t)}>
+          <Scroll style={{flex:1}} contentStyle={{padding:12,gap:12}}>
+            {!props.sample ? renderAgent(t) : null}
+            {props.sample || bound() ? <View style={panelStyle(t)}>
               <Text style={{ fontSize: 12.5, fontWeight: 600, color: t.ink }}>离线写词档案</Text>
               {props.sample ? <Segmented
                 theme={t}
@@ -1673,8 +1858,8 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                   // Session surfaces the actual write acknowledgement or conflict.
                 }}
               />
-            </View>
-          </View>
+            </View> : null}
+          </Scroll>
         </View>
       );
     }
@@ -2502,7 +2687,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               bordered
               selected={assistantOpen()}
               label="创作助手"
-              disabled={editing() || settingsOpen() || section() === "comic" || (!props.sample && !bound())}
+              disabled={editing() || settingsOpen() || section() === "comic"}
               onPress={() => assistantOpen.update(v => !v)}
             />
             <Action

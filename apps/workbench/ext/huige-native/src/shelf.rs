@@ -1,4 +1,4 @@
-//! Read-only projections. Originals never enter the JS heap.
+//! Gallery imports and projections. Originals never enter the JS heap.
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use huige_core::{
@@ -52,7 +52,62 @@ pub(super) fn thumbnail(path: &std::path::Path) -> Option<String> {
     Some(format!("data:image/png;base64,{}", STANDARD.encode(data)))
 }
 
+// Only bundled Core text, no database, gallery I/O or workspace lock.
+pub(super) fn style_page(section: &str, query: &str, offset: usize) -> io::Result<Shelf> {
+    let versions: &[(&str, Version)] = match section {
+        "style_v5" => &[("5", Version::V5)],
+        "style_v45" => &[("4.5", Version::V45)],
+        "style" => &[("4.5", Version::V45), ("5", Version::V5)],
+        _ => return Err(Error::new(ErrorKind::InvalidInput, "未知的风格版本")),
+    };
+    let rows = versions.iter().copied().flat_map(|(label, version)| {
+        artist_presets::search(version, query)
+            .into_iter()
+            .map(move |preset| Card {
+                title: format!("NovelAI {label}"),
+                detail: preset.prompt.clone(),
+                thumbnail: None,
+                asset_id: None,
+            })
+    });
+    Ok(page(rows, offset))
+}
+
 impl Workspace {
+    pub(super) fn import_reference(&self, uri: &str) -> io::Result<Card> {
+        let invalid = || Error::new(ErrorKind::InvalidInput, "请拖入 20 MB 以内的本地 PNG、JPEG 或 WebP 图片");
+        let url = url::Url::parse(uri).map_err(|_| invalid())?;
+        if url.scheme() != "file" || url.host().is_some() || url.query().is_some() || url.fragment().is_some() {
+            return Err(invalid());
+        }
+        let path = url.to_file_path().map_err(|_| invalid())?;
+        #[cfg(windows)]
+        if !matches!(path.components().next(), Some(std::path::Component::Prefix(p))
+            if matches!(p.kind(), std::path::Prefix::Disk(_))) {
+            return Err(invalid());
+        }
+        let meta = path.symlink_metadata()?;
+        if !meta.is_file() || meta.len() > live_image::MAX_INPUT {
+            return Err(invalid());
+        }
+        let mut header = [0; 12];
+        std::fs::File::open(&path)?.read_exact(&mut header)?;
+        if !matches!(image::guess_format(&header), Ok(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP)) {
+            return Err(invalid());
+        }
+        let gallery = match &self.scratch {
+            Some(tmp) => Gallery::new(tmp.path().to_owned()),
+            None => Gallery::local().map_err(Error::other)?,
+        };
+        let item = gallery.import(GalleryKind::Material, &path).map_err(|_| invalid())?;
+        Ok(Card {
+            asset_id: Some(gallery.managed_id(&item)?),
+            title: item.name,
+            detail: format!("{} × {}", item.width, item.height),
+            thumbnail: thumbnail(&item.thumbnail),
+        })
+    }
+
     pub(super) fn shelf(
         &mut self,
         section: &str,
@@ -84,24 +139,7 @@ impl Workspace {
                     offset,
                 ))
             }
-            "style" | "style_v5" | "style_v45" => {
-                let versions: &[(&str, Version)] = match section {
-                    "style_v5" => &[("5", Version::V5)],
-                    "style_v45" => &[("4.5", Version::V45)],
-                    _ => &[("4.5", Version::V45), ("5", Version::V5)],
-                };
-                let rows = versions.iter().copied().flat_map(|(label, version)| {
-                    artist_presets::search(version, &query)
-                        .into_iter()
-                        .map(move |preset| Card {
-                            title: format!("NovelAI {label}"),
-                            detail: preset.prompt.clone(),
-                            thumbnail: None,
-                            asset_id: None,
-                        })
-                });
-                Ok(page(rows, offset))
-            }
+            "style" | "style_v5" | "style_v45" => style_page(section, &query, offset),
             "outputs" | "materials" => {
                 let gallery = match &self.scratch {
                     Some(tmp) => Gallery::new(tmp.path().to_owned()),

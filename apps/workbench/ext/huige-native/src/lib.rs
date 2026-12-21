@@ -15,6 +15,8 @@ use huige_core::{
 use nsh_core::prelude::*;
 
 mod api_config;
+mod assistant;
+use assistant::{AgentReply, AgentTask};
 pub use api_config::{ApiSettingsSnapshot, ChatApiSave, ChatApiView, ImageApiSave, ImageApiView};
 mod live_image;
 pub use live_image::{LiveCharacter, LiveImageEdit, LiveImageHistory, LiveImageOffer, LiveImageResult};
@@ -177,6 +179,7 @@ fn message(err: Error) -> String {
 #[class]
 #[derive(Default)]
 pub struct Studio {
+    agent: Arc<Mutex<assistant::Session>>,
     workspace: Arc<Mutex<Workspace>>,
 }
 
@@ -205,6 +208,7 @@ impl Studio {
     /// Empty disposable database for the test host. Never opens the user's profile.
     pub fn scratch() -> Result<Studio, String> {
         Ok(Self {
+            agent: Default::default(),
             workspace: Arc::new(Mutex::new(Workspace {
                 db: None,
                 scratch: Some(tempfile::tempdir().map_err(message)?),
@@ -361,6 +365,36 @@ impl Studio {
 
     pub async fn comic_edit(this: Instance<Self>, edit: ComicMutation) -> Result<ComicState, String> {
         run(this, move |ws| ws.comic_edit(edit)).await
+    }
+
+    /// Read at most twelve bundled artist presets without waiting on project I/O.
+    pub fn style_page(section: String, search: String, offset: u32) -> Result<Shelf, String> {
+        shelf::style_page(&section, &search, offset as usize).map_err(message)
+    }
+
+    /// Copy one dropped local image to managed materials without uploading.
+    pub async fn import_reference(this: Instance<Self>, uri: String) -> Result<Card, String> {
+        run(this, move |ws| ws.import_reference(&uri)).await
+    }
+
+    /// Run the scoped illustration agent without holding the workspace lock.
+    pub async fn ask_agent(this: Instance<Self>, task: AgentTask) -> Result<AgentReply, String> {
+        assistant::ask(this, task).await
+    }
+
+    /// Cancel pending tools and forget this local conversation.
+    pub fn reset_agent(&self) {
+        if let Ok(mut session) = self.agent.lock() { session.reset(); }
+    }
+
+    /// Read tool progress without exposing credentials.
+    pub fn agent_progress(&self) -> Vec<String> {
+        self.agent.lock().map(|s| s.progress()).unwrap_or_default()
+    }
+
+    /// Record whether a proposal was accepted.
+    pub fn agent_outcome(&self, applied: bool) {
+        if let Ok(mut session) = self.agent.lock() { session.outcome(applied); }
     }
 
     /// Read a page of storyboard, artist-presets or gallery metadata.

@@ -1,4 +1,4 @@
-//! One bounded, official-endpoint-only transport shared by image adapters.
+//! One bounded, official or explicitly configured HTTPS transport shared by image adapters.
 //! It does not authorize a job, retry it, or claim a provider charge.
 use crate::settings::SessionKey;
 use serde_json::Value;
@@ -182,22 +182,55 @@ pub fn preflight(
     request: &ImageRequest,
     key: &str,
 ) -> Result<(), ImageError> {
-    prepared(service, request, key).map(|_| ())
+    preflight_at(service, request, key, None)
+}
+
+/// A relay root may include a path prefix or the adapter's API version.
+pub fn relay_base(raw: &str) -> Result<String, ImageError> {
+    let bad = ImageError::InvalidRequest;
+    if raw.len() > 1024 || !raw.starts_with("https://") || raw.starts_with("https:///")
+        || raw.contains(['@', '\\', '?', '#']) || raw.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(bad);
+    }
+    let url = Url::parse(raw).map_err(|_| ImageError::InvalidRequest)?;
+    if url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() {
+        return Err(bad);
+    }
+    Ok(url.as_str().trim_end_matches('/').to_owned())
+}
+
+fn destination(official: Url, relay: Option<&str>) -> Result<Url, ImageError> {
+    let Some(raw) = relay else { return Ok(official) };
+    let base = relay_base(raw)?;
+    let path = official.path();
+    let prefix = path.split('/').nth(1).ok_or(ImageError::InvalidRequest)?;
+    let suffix = if Url::parse(&base).map_err(|_| ImageError::InvalidRequest)?.path().ends_with(&format!("/{prefix}")) {
+        &path[prefix.len()+1..]
+    } else { path };
+    Url::parse(&format!("{base}{suffix}")).map_err(|_| ImageError::InvalidRequest)
+}
+
+pub fn preflight_at(service: ImageService, request: &ImageRequest, key: &str, relay: Option<&str>) -> Result<(), ImageError> {
+    prepared(service, request, key, relay).map(|_| ())
 }
 
 fn prepared<'a>(
     service: ImageService,
     request: &ImageRequest,
     raw: &'a str,
+    relay: Option<&str>,
 ) -> Result<(Url, String, SessionKey<'a>), ImageError> {
-    if service == ImageService::NovelAi && !raw.trim_matches(' ').starts_with("pst-") {
+    if relay.is_none() && service == ImageService::NovelAi && !raw.trim_matches(' ').starts_with("pst-") {
         return Err(ImageError::MissingCredential);
     }
     let key = SessionKey::new(raw).map_err(|_| ImageError::MissingCredential)?;
     let request = wire(service, request)?;
     key.check_json(&request.body)
         .map_err(|_| ImageError::InvalidRequest)?;
-    let url = official_endpoint(service, &request.url)?;
+    let url = destination(official_endpoint(service, &request.url)?, relay)?;
+    if relay.is_some() {
+        key.check(url.as_str()).map_err(|_| ImageError::InvalidRequest)?;
+    }
     let body = request.body.to_string();
     if body.len() > MAX_WIRE_BYTES {
         return Err(ImageError::TooLarge);
@@ -213,7 +246,11 @@ pub fn generate(
     request: &ImageRequest,
     raw_key: &str,
 ) -> Result<WireResponse, ImageError> {
-    let (url, body, key) = prepared(service, request, raw_key)?;
+    generate_at(service, request, raw_key, None)
+}
+
+pub fn generate_at(service: ImageService, request: &ImageRequest, raw_key: &str, relay: Option<&str>) -> Result<WireResponse, ImageError> {
+    let (url, body, key) = prepared(service, request, raw_key, relay)?;
     let output_format = request.output_format.clone();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -357,6 +394,19 @@ mod tests {
                 .to_string()
                 .contains("private")
         );
+    }
+
+    #[test]
+    fn relay_preserves_adapter_paths_and_rejects_ambiguous_roots() {
+        for path in ["/ai/generate-image","/v1/images/edits","/v1/images/generations","/v1beta/models/m:generateContent"] {
+            let url = Url::parse(&format!("https://official.invalid{path}")).unwrap();
+            for root in ["https://relay.invalid/p".to_owned(), format!("https://relay.invalid/p/{}/", path.split('/').nth(1).unwrap())] {
+                assert_eq!(destination(url.clone(),Some(&root)).unwrap().as_str(),format!("https://relay.invalid/p{path}"));
+            }
+        }
+        for root in ["http://relay.invalid", "https://user@relay.invalid", "https://relay.invalid?key=x","https://relay.invalid/#x"] {
+            assert!(relay_base(root).is_err());
+        }
     }
 
     #[test]
