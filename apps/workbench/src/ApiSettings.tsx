@@ -1,4 +1,4 @@
-import { cleanup, Scroll, signal, Text, View } from "nsh";
+import { cleanup, computed, Scroll, signal, Text, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Button, Input } from "nsh/base";
 import {
@@ -43,6 +43,9 @@ export function ApiSettings(props: {
   snapshot: ApiSettingsSnapshot | null;
   onSnapshot: (snap: ApiSettingsSnapshot) => void;
   onBack: () => void;
+  onBusy: (busy: boolean) => void;
+  readError: boolean;
+  onRetry: () => void;
   onNotify?: (msg: string) => void;
   renderCompatRules?: () => JSX.Element;
 }) {
@@ -52,159 +55,102 @@ export function ApiSettings(props: {
   const showKey = signal(false);
   const feedback = signal<{ text: string; ok: boolean } | null>(null);
 
-  // Image form draft state (raw key is always cleared right after saving).
-  const initialImg = props.initial !== "chat" && props.initial !== "compat"
-    ? findImage(props.snapshot, props.initial)
-    : null;
-  const apiKeyDraft = signal("");
-  const accountDraft = signal(initialImg?.accountId ?? "");
-  const maxCostDraft = signal(initialImg?.maxCost ?? "");
-  const budgetDraft = signal(initialImg?.budget ?? "");
-
-  // Chat form draft state.
-  const chatBaseDraft = signal(props.snapshot?.chat.baseUrl ?? "");
-  const chatModelDraft = signal(props.snapshot?.chat.model ?? "");
-  const chatKeyDraft = signal("");
-
-  function hydrateFromSnapshot(sec: SettingsSection, snap: ApiSettingsSnapshot | null) {
-    if (sec === "chat") {
-      chatBaseDraft.set(snap?.chat.baseUrl ?? "");
-      chatModelDraft.set(snap?.chat.model ?? "");
-      chatKeyDraft.set("");
-    } else if (sec !== "compat") {
-      const view = findImage(snap, sec);
-      apiKeyDraft.set("");
-      accountDraft.set(view?.accountId ?? "");
-      maxCostDraft.set(view?.maxCost ?? "");
-      budgetDraft.set(view?.budget ?? "");
-    }
+  // Keep only edited fields as page-local overrides. An async refresh may
+  // fill untouched fields without resetting the user's input or caret.
+  function draftField(read: () => string | undefined) {
+    const override = signal<string | null>(null);
+    return { value: () => override() ?? read() ?? "", set: override.set, reset: () => override.set(null) };
   }
-
-  function selectSection(next: SettingsSection) {
-    if (next === active()) return;
-    active.set(next);
-    showKey.set(false);
-    feedback.set(null);
-    hydrateFromSnapshot(next, props.snapshot);
+  function imageFields(id: Service) {
+    const view = () => findImage(props.snapshot, id);
+    return {
+      account: draftField(() => view()?.accountId),
+      maxCost: draftField(() => view()?.maxCost),
+      budget: draftField(() => view()?.budget),
+    };
   }
-
-  // Refresh once when mounting if parent hasn't loaded a snapshot yet.
+  const drafts = {
+    novelai: imageFields("novelai"),
+    gpt_image: imageFields("gpt_image"),
+    gemini: imageFields("gemini"),
+  };
+  const chatBase = draftField(() => props.snapshot?.chat.baseUrl);
+  const chatModel = draftField(() => props.snapshot?.chat.model);
+  const keyDraft = signal("");
+  const expanded = signal(false);
   let disposed = false;
   cleanup(() => { disposed = true; });
-  if (!props.snapshot) {
-    void props.studio.apiSettings().then(snap => {
-      if (disposed) return;
-      props.onSnapshot(snap);
-      if (!apiKeyDraft() && !chatKeyDraft()) {
-        hydrateFromSnapshot(active(), snap);
-      }
-    }).catch(() => {
-      if (!disposed) feedback.set({ text: "无法读取本机 API 配置状态", ok: false });
-    });
+
+  function selectSection(next: SettingsSection) {
+    if (next === active() || busy()) return;
+    keyDraft.set("");
+    showKey.set(false);
+    expanded.set(false);
+    feedback.set(null);
+    active.set(next);
   }
 
-  async function saveImage(id: Service, clearKey = false) {
-    if (busy()) return;
+  async function update(
+    id: Service | "chat",
+    request: () => Promise<ApiSettingsSnapshot>,
+    message: string,
+  ) {
+    if (busy() || active() !== id || !props.snapshot || props.readError) return;
     busy.set(true);
+    props.onBusy(true);
     feedback.set(null);
     try {
-      const rawKey = apiKeyDraft().trim();
-      const snap = await props.studio.saveImageApi({
-        provider: id,
-        apiKey: rawKey || undefined,
-        clearKey,
-        accountId: id === "novelai" ? accountDraft().trim() : undefined,
-        maxCost: maxCostDraft().trim(),
-        budget: budgetDraft().trim(),
-      });
-      if (disposed) return;
+      const snap = await request();
       props.onSnapshot(snap);
-      apiKeyDraft.set("");
-      hydrateFromSnapshot(id, snap);
-      const msg = clearKey
-        ? `已清除 ${serviceNames[id]} 已保存密钥`
-        : `已保存 ${serviceNames[id]} 配置（即时生效）`;
-      feedback.set({ text: msg, ok: true });
-      props.onNotify?.(msg);
-    } catch (e) {
-      if (!disposed) {
-        feedback.set({ text: e instanceof Error ? e.message : String(e), ok: false });
+      if (disposed) return;
+      keyDraft.set("");
+      showKey.set(false);
+      if (id === "chat") {
+        chatBase.reset();
+        chatModel.reset();
+      } else {
+        const fields = drafts[id];
+        fields.account.reset();
+        fields.maxCost.reset();
+        fields.budget.reset();
       }
+      feedback.set({text: message, ok: true});
+      props.onNotify?.(message);
+    } catch (e) {
+      if (!disposed) feedback.set({text: e instanceof Error ? e.message : String(e), ok: false});
     } finally {
       if (!disposed) busy.set(false);
+      props.onBusy(false);
     }
   }
 
-  async function clearImage(id: Service) {
-    if (busy()) return;
-    busy.set(true);
-    feedback.set(null);
-    try {
-      const snap = await props.studio.clearImageApi(id);
-      if (disposed) return;
-      props.onSnapshot(snap);
-      apiKeyDraft.set("");
-      hydrateFromSnapshot(id, snap);
-      const msg = `已清除 ${serviceNames[id]} 本机保存的配置与密钥`;
-      feedback.set({ text: msg, ok: true });
-      props.onNotify?.(msg);
-    } catch (e) {
-      if (!disposed) {
-        feedback.set({ text: e instanceof Error ? e.message : String(e), ok: false });
-      }
-    } finally {
-      if (!disposed) busy.set(false);
-    }
+  function saveImage(id: Service, clearKey = false) {
+    const fields = drafts[id];
+    return update(id, () => props.studio.saveImageApi({
+      provider: id,
+      apiKey: clearKey ? undefined : keyDraft().trim() || undefined,
+      clearKey,
+      accountId: id === "novelai" ? fields.account.value().trim() : undefined,
+      maxCost: fields.maxCost.value().trim(),
+      budget: fields.budget.value().trim(),
+    }), clearKey ? `已清除 ${serviceNames[id]} 已保存密钥` : `已保存 ${serviceNames[id]} 配置（即时生效）`);
   }
 
-  async function saveChat(clearKey = false) {
-    if (busy()) return;
-    busy.set(true);
-    feedback.set(null);
-    try {
-      const rawKey = chatKeyDraft().trim();
-      const snap = await props.studio.saveChatApi({
-        baseUrl: chatBaseDraft().trim(),
-        model: chatModelDraft().trim(),
-        apiKey: rawKey || undefined,
-        clearKey,
-      });
-      if (disposed) return;
-      props.onSnapshot(snap);
-      chatKeyDraft.set("");
-      hydrateFromSnapshot("chat", snap);
-      const msg = clearKey ? "已清除对话模型已保存密钥" : "已保存对话模型配置（不会自动联网）";
-      feedback.set({ text: msg, ok: true });
-      props.onNotify?.(msg);
-    } catch (e) {
-      if (!disposed) {
-        feedback.set({ text: e instanceof Error ? e.message : String(e), ok: false });
-      }
-    } finally {
-      if (!disposed) busy.set(false);
-    }
+  function clearImage(id: Service) {
+    return update(id, () => props.studio.clearImageApi(id), `已清除 ${serviceNames[id]} 本机保存的配置与密钥`);
   }
 
-  async function clearChat() {
-    if (busy()) return;
-    busy.set(true);
-    feedback.set(null);
-    try {
-      const snap = await props.studio.clearChatApi();
-      if (disposed) return;
-      props.onSnapshot(snap);
-      chatKeyDraft.set("");
-      hydrateFromSnapshot("chat", snap);
-      const msg = "已清除对话模型本机保存的配置与密钥";
-      feedback.set({ text: msg, ok: true });
-      props.onNotify?.(msg);
-    } catch (e) {
-      if (!disposed) {
-        feedback.set({ text: e instanceof Error ? e.message : String(e), ok: false });
-      }
-    } finally {
-      if (!disposed) busy.set(false);
-    }
+  function saveChat(clearKey = false) {
+    return update("chat", () => props.studio.saveChatApi({
+      baseUrl: chatBase.value().trim(),
+      model: chatModel.value().trim(),
+      apiKey: clearKey ? undefined : keyDraft().trim() || undefined,
+      clearKey,
+    }), clearKey ? "已清除对话模型已保存密钥" : "已保存对话模型配置（不会自动联网）");
+  }
+
+  function clearChat() {
+    return update("chat", () => props.studio.clearChatApi(), "已清除对话模型本机保存的配置与密钥");
   }
 
   const inputStyle = {
@@ -243,11 +189,12 @@ export function ApiSettings(props: {
     accessibilityLabel: string,
     configured?: boolean,
   ) {
-    const selected = active() === id;
+    const selected = computed(() => active() === id);
     return (
       <Button
         accessibilityLabel={accessibilityLabel}
-        selected={selected}
+        selected={selected()}
+        disabled={busy()}
         onPress={() => selectSection(id)}
         style={{
           flexDirection: "row",
@@ -257,16 +204,16 @@ export function ApiSettings(props: {
           paddingVertical: 8,
           borderRadius: 10,
           borderWidth: 1,
-          borderColor: selected ? t.purple : "transparent",
-          backgroundColor: selected ? t.tint : "transparent",
+          borderColor: selected() ? t.purple : "transparent",
+          backgroundColor: selected() ? t.tint : "transparent",
           gap: 8,
         }}
       >
         <Text
           style={{
             fontSize: 12.5,
-            fontWeight: selected ? 600 : 500,
-            color: selected ? t.purple : t.ink,
+            fontWeight: selected() ? 600 : 500,
+            color: selected() ? t.purple : t.ink,
           }}
         >
           {label}
@@ -296,7 +243,7 @@ export function ApiSettings(props: {
 
     return (
       <View style={{ gap: 12 }}>
-        <View style={{ ...row, justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+        <View style={{ ...row, justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
           <View style={{ gap: 3 }}>
             <Text style={{ fontSize: 16, fontWeight: 600, color: t.ink }}>{meta.name}</Text>
             <Text style={{ fontSize: 12, color: t.muted, userSelect: "text" }}>{meta.host}</Text>
@@ -307,7 +254,7 @@ export function ApiSettings(props: {
         </View>
 
         <View style={{ ...panelStyle(t), gap: 6 }}>
-          <View style={{ ...row, justifyContent: "space-between" }}>
+          <View style={{ ...row, justifyContent: "space-between", flexWrap: "wrap", gap: 5 }}>
             <Text style={{ fontSize: 12, fontWeight: 600, color: t.ink }}>当前状态</Text>
             <Text style={{ fontSize: 11, color: t.muted }}>
               {KEY_SOURCE_LABELS[keySource] ?? keySource}
@@ -320,7 +267,7 @@ export function ApiSettings(props: {
 
         <View style={{ ...panelStyle(t), gap: 12 }}>
           <View style={{ gap: 5 }}>
-            <View style={{ ...row, justifyContent: "space-between" }}>
+            <View style={{ ...row, justifyContent: "space-between", flexWrap: "wrap", gap: 5 }}>
               <Text style={{ fontSize: 12, fontWeight: 600, color: t.ink }}>API Key</Text>
               <View style={{ ...row, gap: 6 }}>
                 <Action
@@ -343,23 +290,24 @@ export function ApiSettings(props: {
               </View>
             </View>
             <Input
+              readonly={busy()}
               testID="api-key-input"
               accessibilityLabel={`${meta.name} API Key`}
               masked={!showKey()}
               autoCorrect={false}
               autoCapitalize="none"
               autoComplete="off"
-              value={apiKeyDraft()}
+              value={keyDraft()}
               placeholder={
                 keyConfigured
                   ? "已保存密钥（留空保持不变，输入则覆盖）"
                   : `请输入 ${serviceNames[id]} 官方 API Key`
               }
-              onChange={({ value }) => apiKeyDraft.set(value)}
+              onChange={({ value }) => keyDraft.set(value)}
               style={inputStyle}
             />
             <Text style={{ fontSize: 11, color: t.muted }}>
-              {`密钥仅保存在本机（${props.snapshot?.storageLabel ?? "Windows DPAPI 本机加密"}），不会写入明文 JSON 或传回前端。`}
+              切换服务时会清空未保存的密钥。已保存的密钥不会回填。
             </Text>
           </View>
 
@@ -367,13 +315,14 @@ export function ApiSettings(props: {
             <View style={{ gap: 5 }}>
               <Text style={{ fontSize: 12, fontWeight: 600, color: t.ink }}>本地账户代号</Text>
               <Input
+                readonly={busy()}
                 testID="api-account-input"
                 accessibilityLabel="NovelAI 本地账户代号"
                 autoCorrect={false}
                 autoCapitalize="none"
-                value={accountDraft()}
+                value={drafts[id].account.value()}
                 placeholder="例如 main-account（仅字母、数字、- 或 _，切勿填密钥）"
-                onChange={({ value }) => accountDraft.set(value)}
+                onChange={({ value }) => drafts[id].account.set(value)}
                 style={inputStyle}
               />
               <Text style={{ fontSize: 11, color: t.muted }}>
@@ -386,26 +335,28 @@ export function ApiSettings(props: {
             <View style={{ gap: 5 }}>
               <Text style={{ fontSize: 12, fontWeight: 600, color: t.ink }}>{`单次费用上限（${meta.unit}）`}</Text>
               <Input
+                readonly={busy()}
                 testID="api-max-cost-input"
                 accessibilityLabel="单次费用上限"
                 autoCorrect={false}
                 autoCapitalize="none"
-                value={maxCostDraft()}
+                value={drafts[id].maxCost.value()}
                 placeholder={id === "novelai" ? "例如 20" : "例如 100000"}
-                onChange={({ value }) => maxCostDraft.set(value)}
+                onChange={({ value }) => drafts[id].maxCost.set(value)}
                 style={inputStyle}
               />
             </View>
             <View style={{ gap: 5 }}>
               <Text style={{ fontSize: 12, fontWeight: 600, color: t.ink }}>{`累计总预算（${meta.unit}）`}</Text>
               <Input
+                readonly={busy()}
                 testID="api-budget-input"
                 accessibilityLabel="累计总预算"
                 autoCorrect={false}
                 autoCapitalize="none"
-                value={budgetDraft()}
+                value={drafts[id].budget.value()}
                 placeholder={id === "novelai" ? "例如 500" : "例如 5000000"}
-                onChange={({ value }) => budgetDraft.set(value)}
+                onChange={({ value }) => drafts[id].budget.set(value)}
                 style={inputStyle}
               />
             </View>
@@ -454,7 +405,9 @@ export function ApiSettings(props: {
         </View>
 
         <View style={{ ...panelStyle(t), gap: 6 }}>
-          <Text style={{ fontSize: 12, fontWeight: 600, color: t.ink }}>环境变量回退（可选）</Text>
+          <Action theme={t} compact bordered label={expanded() ? "收起环境变量" : "查看环境变量（可选）"}
+            onPress={() => expanded.update(v => !v)} />
+          {expanded() ? <>
           <Text style={{ fontSize: 11, color: t.muted, lineHeight: 16 }}>
             上方保存后即时生效，无需重启。若未在本页保存某字段，将继续回退读取以下本机环境变量：
           </Text>
@@ -464,11 +417,12 @@ export function ApiSettings(props: {
             [`单次上限（${meta.unit}）`, "MAX_COST"],
             [`总预算（${meta.unit}）`, "BUDGET"],
           ].map(([label, suffix]) => (
-            <View style={{ ...row, justifyContent: "space-between" }}>
+            <View style={{ ...row, justifyContent: "space-between", flexWrap: "wrap", gap: 5 }}>
               <Text style={{ fontSize: 11.5, color: t.muted }}>{label}</Text>
               <Text style={{ fontSize: 11.5, color: t.ink, userSelect: "text" }}>{`${meta.prefix}_${suffix}`}</Text>
             </View>
           ))}
+          </> : null}
         </View>
       </View>
     );
@@ -482,7 +436,7 @@ export function ApiSettings(props: {
 
     return (
       <View style={{ gap: 12 }}>
-        <View style={{ ...row, justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+        <View style={{ ...row, justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
           <View style={{ gap: 3 }}>
             <Text style={{ fontSize: 16, fontWeight: 600, color: t.ink }}>对话模型 API</Text>
             <Text style={{ fontSize: 12, color: t.muted }}>OpenAI 兼容 HTTPS Chat Completions 接口</Text>
@@ -493,7 +447,7 @@ export function ApiSettings(props: {
         </View>
 
         <View style={{ ...panelStyle(t), gap: 6 }}>
-          <View style={{ ...row, justifyContent: "space-between" }}>
+          <View style={{ ...row, justifyContent: "space-between", flexWrap: "wrap", gap: 5 }}>
             <Text style={{ fontSize: 12, fontWeight: 600, color: t.ink }}>当前状态</Text>
             <Text style={{ fontSize: 11, color: t.muted }}>
               {KEY_SOURCE_LABELS[keySource] ?? keySource}
@@ -508,13 +462,14 @@ export function ApiSettings(props: {
           <View style={{ gap: 5 }}>
             <Text style={{ fontSize: 12, fontWeight: 600, color: t.ink }}>HTTPS 接口地址</Text>
             <Input
+              readonly={busy()}
               testID="chat-base-url-input"
               accessibilityLabel="对话模型 HTTPS 地址"
               autoCorrect={false}
               autoCapitalize="none"
-              value={chatBaseDraft()}
+              value={chatBase.value()}
               placeholder="例如 https://api.openai.com/v1"
-              onChange={({ value }) => chatBaseDraft.set(value)}
+              onChange={({ value }) => chatBase.set(value)}
               style={inputStyle}
             />
           </View>
@@ -522,19 +477,20 @@ export function ApiSettings(props: {
           <View style={{ gap: 5 }}>
             <Text style={{ fontSize: 12, fontWeight: 600, color: t.ink }}>对话模型 ID</Text>
             <Input
+              readonly={busy()}
               testID="chat-model-input"
               accessibilityLabel="对话模型 ID"
               autoCorrect={false}
               autoCapitalize="none"
-              value={chatModelDraft()}
+              value={chatModel.value()}
               placeholder="例如 gpt-4.1-mini"
-              onChange={({ value }) => chatModelDraft.set(value)}
+              onChange={({ value }) => chatModel.set(value)}
               style={inputStyle}
             />
           </View>
 
           <View style={{ gap: 5 }}>
-            <View style={{ ...row, justifyContent: "space-between" }}>
+            <View style={{ ...row, justifyContent: "space-between", flexWrap: "wrap", gap: 5 }}>
               <Text style={{ fontSize: 12, fontWeight: 600, color: t.ink }}>API Key</Text>
               <View style={{ ...row, gap: 6 }}>
                 <Action
@@ -557,15 +513,16 @@ export function ApiSettings(props: {
               </View>
             </View>
             <Input
+              readonly={busy()}
               testID="chat-key-input"
               accessibilityLabel="对话模型 API Key"
               masked={!showKey()}
               autoCorrect={false}
               autoCapitalize="none"
               autoComplete="off"
-              value={chatKeyDraft()}
+              value={keyDraft()}
               placeholder={keyConfigured ? "已保存密钥（留空保持不变，输入则覆盖）" : "请输入对话服务 API Key"}
-              onChange={({ value }) => chatKeyDraft.set(value)}
+              onChange={({ value }) => keyDraft.set(value)}
               style={inputStyle}
             />
           </View>
@@ -628,15 +585,15 @@ export function ApiSettings(props: {
       {/* Left Navigation Column */}
       <View
         style={{
-          ...glassIslandStyle(t, 18, false),
-          width: 224,
+          ...glassIslandStyle(t, 18, true),
+          width: 200,
           overflow: "hidden",
         }}
       >
         <View style={{ padding: 14, borderBottomWidth: 1, borderColor: t.edge, gap: 4 }}>
           <Text style={{ fontSize: 14.5, fontWeight: 600, color: t.ink }}>配置设置</Text>
           <Text style={{ fontSize: 11, color: t.muted }}>
-            {props.snapshot?.storageLabel ?? "Windows DPAPI 本机加密"}
+            {props.snapshot?.storageLabel ?? "读取本机配置中…"}
           </Text>
         </View>
 
@@ -673,14 +630,14 @@ export function ApiSettings(props: {
         </Scroll>
 
         <View style={{ padding: 10, borderTopWidth: 1, borderColor: t.edge }}>
-          <Action theme={t} bordered label="返回工作台" onPress={props.onBack} />
+          <Action theme={t} bordered label="返回工作台" disabled={busy()} onPress={props.onBack} />
         </View>
       </View>
 
       {/* Right Settings Form Column */}
       <View
         style={{
-          ...glassIslandStyle(t, 18, false),
+          ...glassIslandStyle(t, 18, true),
           flex: 1,
           minWidth: 0,
           overflow: "hidden",
@@ -692,13 +649,18 @@ export function ApiSettings(props: {
             if (sec === "compat" && props.renderCompatRules) {
               return (
                 <View style={{ gap: 12 }}>
-                  <View style={{ ...row, justifyContent: "space-between" }}>
+                  <View style={{ ...row, justifyContent: "space-between", flexWrap: "wrap", gap: 5 }}>
                     <Text style={{ fontSize: 16, fontWeight: 600, color: t.ink }}>NovelAI 离线兼容规则</Text>
                   </View>
                   {props.renderCompatRules()}
                 </View>
               );
             }
+            if (props.readError) return <View style={{gap:10}}>
+              <Text style={{color:t.alert}}>无法读取本机 API 配置，请重试。</Text>
+              <Action theme={t} label="重新读取" bordered onPress={props.onRetry} />
+            </View>;
+            if (!props.snapshot) return <Text style={{color:t.muted}}>正在读取本机配置…</Text>;
             if (sec === "chat") return renderChatForm(props.snapshot?.chat ?? null);
             return renderImageForm(sec as Service);
           }}

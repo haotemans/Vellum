@@ -301,3 +301,56 @@ test("theme modal and standalone API settings are strictly separated and persist
   await app.waitFor("text:已清除 NovelAI 本机保存的配置与密钥");
   expect(app.value("api-account-input")).toBe("");
 });
+
+test("API drafts stay with each service and saving refreshes the workbench", async () => {
+  const app = await open("./tests/InspectorHarness.tsx", {width:1240, height:860, platform:"windows"});
+  await app.waitUntil(() => app.enabled("label:Nano Banana"));
+  await app.press("label:设置");
+  await app.waitFor("api-account-input");
+  await app.type("api-account-input", "fixture");
+  await app.type("api-max-cost-input", "25");
+  await app.type("api-budget-input", "100");
+  await app.type("api-key-input", "temporary-test-key");
+  await app.press("label:配置 GPT Image");
+  expect(app.value("api-key-input")).toBe("");
+  const previousBudget = app.value("api-budget-input");
+  await app.clear("api-budget-input");
+  await app.type("api-budget-input", "900");
+  await app.press("label:配置对话模型 API");
+  await app.type("chat-model-input", "test-model");
+  await app.press("label:配置 GPT Image");
+  expect(app.value("api-budget-input")).toBe("900");
+  await app.press("label:配置对话模型 API");
+  expect(app.value("chat-model-input")).toBe("test-model");
+  await app.press("label:配置 NovelAI");
+  expect(app.value("api-key-input")).toBe("");
+  expect(app.value("api-account-input")).toBe("fixture");
+  expect(app.value("api-max-cost-input")).toBe("25");
+  expect(app.value("api-budget-input")).toBe("100");
+  await app.type("api-key-input", "pst-synthetic-test-key-123");
+  await app.press("label:保存配置");
+  await app.waitFor("text:已保存 NovelAI 配置（即时生效）");
+  await app.press("label:返回工作台");
+  await app.waitFor("positive");
+  expect(app.shows("label:去设置")).toBe(false);
+  await app.press("label:设置");
+  await app.waitFor("api-account-input");
+  expect(app.value("api-account-input")).toBe("fixture");
+  await app.press("label:配置 GPT Image");
+  expect(app.value("api-budget-input")).toBe(previousBudget);
+});
+
+test("API settings navigation and input stay reachable in a narrow window", async () => {
+  const app = await open("./tests/InspectorHarness.tsx", {width:620, height:560, platform:"windows"});
+  await app.waitUntil(() => app.enabled("label:Nano Banana"));
+  await app.press("label:设置");
+  await app.waitFor("api-account-input");
+  await app.press("label:配置 Nano Banana");
+  await app.waitFor("text:generativelanguage.googleapis.com");
+  const input = app.layout("api-key-input")!;
+  expect(input.width > 180 && input.x + input.width <= 620).toBe(true);
+  await app.press("label:配置对话模型 API");
+  await app.waitFor("chat-base-url-input");
+  await app.press("label:返回工作台");
+  await app.waitFor("positive");
+});

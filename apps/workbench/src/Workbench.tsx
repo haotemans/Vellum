@@ -375,18 +375,38 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     disposed = true;
     if (toastTimer) clearTimeout(toastTimer);
   });
-  void props.studio.apiSettings().then(snap => {
-    if (!disposed) apiSnapshot.set(snap);
-  }).catch(() => {});
+  // Startup and a quick first open share one read. Only the native bridge
+  // handles credentials. Keep the last public status until a newer one arrives.
+  const apiSaving = signal(false);
+  const apiReadError = signal(false);
+  let loadingApi = false;
+  let apiRevision = 0;
+  function refreshApi() {
+    if (loadingApi || disposed || apiSaving()) return;
+    loadingApi = true;
+    apiReadError.set(false);
+    const revision = apiRevision;
+    void props.studio.apiSettings().then(snap => {
+      if (disposed || revision !== apiRevision) return;
+      if (JSON.stringify(apiSnapshot()) !== JSON.stringify(snap)) apiSnapshot.set(snap);
+    }).catch(() => {
+      if (!disposed && revision === apiRevision) apiReadError.set(true);
+    }).finally(() => { loadingApi = false; });
+  }
+  function savedApi(snap: ApiSettingsSnapshot) {
+    apiRevision++;
+    review.set(null);
+    apiReadError.set(false);
+    apiSnapshot.set(snap);
+  }
+  refreshApi();
 
   function openSettings(target?: SettingsSection) {
     settingsSection.set(target ?? (props.sample ? "compat" : service()));
     themeOpen.set(false);
     assistantOpen.set(false);
     settingsOpen.set(true);
-    void props.studio.apiSettings().then(snap => {
-      if (!disposed) apiSnapshot.set(snap);
-    }).catch(() => {});
+    refreshApi();
   }
 
   function showToast(msg: string) {
@@ -396,7 +416,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   }
 
   const close = () => Window.get("main")?.close();
-  const editing = () => editor.composing() !== null || drafting() || comicDirty();
+  const editing = () => apiSaving() || editor.composing() !== null || drafting() || comicDirty();
   const theme = () => THEMES[themeId()];
   const rules = () => getBackendRules(gateway(), naiModel(), effort(), genOp());
   const activeArt = () => artworks().find(a => a.id === activeArtId()) ?? artworks()[0];
@@ -1550,7 +1570,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     const view = apiSnapshot()?.image.find(item => item.provider === service());
     const offer = view
       ? { label: view.label, configured: view.configured, message: view.message }
-      : Studio.imageOffer(service());
+      : { label: "", configured: false, message: apiReadError() ? "读取失败，请打开设置重试" : "正在读取本机配置…" };
     return <View style={{gap:6}}>
       <View style={{...row,justifyContent:"space-between",gap:6}}>
         <Text style={{fontSize:11,flex:1,color:offer.configured?t.muted:t.alert,userSelect:"text"}}>{(offer.label || serviceNames[service()]+" 官方")+" · "+offer.message}</Text>
@@ -2542,7 +2562,10 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               initial={settingsSection()}
               sample={props.sample}
               snapshot={apiSnapshot()}
-              onSnapshot={snap => apiSnapshot.set(snap)}
+              onSnapshot={savedApi}
+              onBusy={apiSaving.set}
+              readError={apiReadError()}
+              onRetry={refreshApi}
               onBack={() => settingsOpen.set(false)}
               onNotify={showToast}
               renderCompatRules={props.sample ? () => renderCompatRules(t) : undefined}
@@ -2625,6 +2648,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       backdrop="window"
       closeOnPress={false}
       onClosePress={() => {
+        if (apiSaving()) return;
         if (editing() || editor.busy() || editor.pending() || ephemeral.size || restorePending() || brief().trim() || running()) confirmClose.set(true);
         else close();
       }}

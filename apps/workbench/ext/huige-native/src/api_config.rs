@@ -253,7 +253,15 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
+thread_local! {
+    static CONFIG_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static SLOT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn load_config(root: &Path) -> StoredConfig {
+    #[cfg(test)]
+    CONFIG_READS.set(CONFIG_READS.get() + 1);
     let path = config_path(root);
     let Ok(meta) = fs::symlink_metadata(&path) else {
         return StoredConfig::default();
@@ -471,6 +479,8 @@ fn read_secret(
     session_secrets: &HashMap<String, String>,
     slot: &str,
 ) -> Option<(String, &'static str)> {
+    #[cfg(test)]
+    SLOT_READS.set(SLOT_READS.get() + 1);
     if !is_allowed_slot(slot) {
         return None;
     }
@@ -561,16 +571,30 @@ pub(super) fn resolve_image_config(
         .and_then(|cfg| cfg.image.get(meta.id).cloned())
         .unwrap_or_default();
 
-    let (key, _source) = if let Some((saved_key, src)) =
-        read_secret(root, session_secrets, meta.secret_slot)
-    {
-        (saved_key, src)
-    } else if let Some(env_key) = env_var_trimmed(meta.env_prefix, "KEY") {
-        (validate_key(&env_key)?, "env")
-    } else {
-        return Err(user_error("未配置这个图像服务的独立 API Key"));
-    };
+    let (key, _) = image_key(meta, root, session_secrets)?;
+    resolve_loaded(meta, stored, key)
+}
 
+fn image_key(
+    meta: ImageProviderMeta,
+    root: Option<&Path>,
+    session_secrets: &HashMap<String, String>,
+) -> io::Result<(String, &'static str)> {
+    if let Some(saved) = read_secret(root, session_secrets, meta.secret_slot) {
+        return Ok(saved);
+    }
+    let raw = env_var_trimmed(meta.env_prefix, "KEY")
+        .ok_or_else(|| user_error("未配置这个图像服务的独立 API Key"))?;
+    Ok((validate_key(&raw)?, "env"))
+}
+
+// A snapshot uses the same inputs for status and validation. Dispatch still
+// resolves fresh settings and never reuses credentials from a previous read.
+fn resolve_loaded(
+    meta: ImageProviderMeta,
+    stored: StoredImageConfig,
+    key: String,
+) -> io::Result<ResolvedImageConfig> {
     let max_cost = match stored.max_cost {
         Some(v) if (1..=i64::MAX as u64).contains(&v) => v,
         _ => env_var_trimmed(meta.env_prefix, "MAX_COST")
@@ -619,15 +643,9 @@ fn build_image_view(
     root: Option<&Path>,
     session_secrets: &HashMap<String, String>,
 ) -> ImageApiView {
-    let saved_key = read_secret(root, session_secrets, meta.secret_slot);
-    let env_key = env_var_trimmed(meta.env_prefix, "KEY").and_then(|v| validate_key(&v).ok());
-    let (key_configured, key_source) = if let Some((_, src)) = saved_key {
-        (true, src)
-    } else if env_key.is_some() {
-        (true, "env")
-    } else {
-        (false, "none")
-    };
+    let key = image_key(meta, root, session_secrets);
+    let key_configured = key.is_ok();
+    let key_source = key.as_ref().map(|(_, source)| *source).unwrap_or("none");
 
     let account_id = stored
         .and_then(|s| s.account_id.clone())
@@ -642,7 +660,9 @@ fn build_image_view(
         .or_else(|| env_var_trimmed(meta.env_prefix, "BUDGET"))
         .unwrap_or_default();
 
-    let (configured, message) = match resolve_image_config(root, session_secrets, meta.id) {
+    let resolved =
+        key.and_then(|(key, _)| resolve_loaded(meta, stored.cloned().unwrap_or_default(), key));
+    let (configured, message) = match resolved {
         Ok(cfg) => (
             true,
             format!(
@@ -711,7 +731,14 @@ pub(super) fn snapshot(
     root: &Path,
     session_secrets: &HashMap<String, String>,
 ) -> ApiSettingsSnapshot {
-    let cfg = load_config(root);
+    snapshot_from_config(root, session_secrets, &load_config(root))
+}
+
+fn snapshot_from_config(
+    root: &Path,
+    session_secrets: &HashMap<String, String>,
+    cfg: &StoredConfig,
+) -> ApiSettingsSnapshot {
     let image = IMAGE_PROVIDERS
         .iter()
         .copied()
@@ -773,7 +800,7 @@ pub(super) fn save_image(
         },
     );
     save_config(root, &cfg)?;
-    Ok(snapshot(root, session_secrets))
+    Ok(snapshot_from_config(root, session_secrets, &cfg))
 }
 
 pub(super) fn clear_image(
@@ -786,7 +813,7 @@ pub(super) fn clear_image(
     let mut cfg = load_config(root);
     cfg.image.remove(meta.id);
     save_config(root, &cfg)?;
-    Ok(snapshot(root, session_secrets))
+    Ok(snapshot_from_config(root, session_secrets, &cfg))
 }
 
 pub(super) fn save_chat(
@@ -823,7 +850,7 @@ pub(super) fn save_chat(
         model: Some(model.to_owned()),
     };
     save_config(root, &cfg)?;
-    Ok(snapshot(root, session_secrets))
+    Ok(snapshot_from_config(root, session_secrets, &cfg))
 }
 
 pub(super) fn clear_chat(
@@ -834,7 +861,7 @@ pub(super) fn clear_chat(
     let mut cfg = load_config(root);
     cfg.chat = StoredChatConfig::default();
     save_config(root, &cfg)?;
-    Ok(snapshot(root, session_secrets))
+    Ok(snapshot_from_config(root, session_secrets, &cfg))
 }
 
 #[cfg(test)]
@@ -843,6 +870,39 @@ mod tests {
 
     fn temp_root() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
+    }
+
+    #[test]
+    fn snapshot_reads_config_and_each_slot_once() {
+        let dir = temp_root();
+        let mut secrets = HashMap::new();
+        CONFIG_READS.set(0);
+        SLOT_READS.set(0);
+        let snap = snapshot(dir.path(), &secrets);
+        assert_eq!(CONFIG_READS.get(), 1);
+        assert_eq!(SLOT_READS.get(), snap.image.len() + 1);
+        CONFIG_READS.set(0);
+        let saved = save_image(
+            dir.path(),
+            &mut secrets,
+            ImageApiSave {
+                provider: "novelai".into(),
+                api_key: Some("pst-synthetic-test-12345".into()),
+                clear_key: false,
+                account_id: Some("fixture".into()),
+                max_cost: "10".into(),
+                budget: "50".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(CONFIG_READS.get(), 1);
+        let view = saved
+            .image
+            .iter()
+            .find(|item| item.provider == "novelai")
+            .unwrap();
+        assert!(view.configured);
+        assert_eq!(view.budget, "50");
     }
 
     #[test]
