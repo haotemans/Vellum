@@ -2,7 +2,13 @@
 //! This is not a desktop rendering / IME test, nor an authorization grant to an Agent.
 use huige_core::sync::{Origin, PromptPatch, Store};
 use serde_json::Value;
-use std::{io::ErrorKind, path::Path, process::Command};
+use std::{
+    io::{BufRead, BufReader, ErrorKind},
+    path::Path,
+    process::{Command, Stdio},
+    sync::mpsc,
+    time::Duration,
+};
 
 #[test]
 fn headless_cli_and_prompt_host_share_versions_and_undo() -> anyhow::Result<()> {
@@ -18,15 +24,15 @@ fn headless_cli_and_prompt_host_share_versions_and_undo() -> anyhow::Result<()> 
         String::from_utf8(path.stdout)?.trim_end(),
         root.to_string_lossy()
     );
-    let run = |args: &[&str]| {
-        Command::new(&exe)
-            .env_remove("DISPLAY")
+    let command = |args: &[&str]| {
+        let mut cmd = Command::new(&exe);
+        cmd.env_remove("DISPLAY")
             .env_remove("WAYLAND_DISPLAY")
             .arg("agent")
-            .args(args)
-            .output()
-            .unwrap()
+            .args(args);
+        cmd
     };
+    let run = |args: &[&str]| command(args).output().unwrap();
     let read = |args: &[&str]| -> Value {
         let result = run(args);
         assert!(
@@ -49,6 +55,10 @@ fn headless_cli_and_prompt_host_share_versions_and_undo() -> anyhow::Result<()> 
     let cli_snapshot = read(&["snapshot"]);
     assert_eq!(cli_snapshot["text"]["positive"], "我的输入");
     assert_eq!(cli_snapshot["version"], 1);
+    let initial = read(&["events", "0"]);
+    assert_eq!(initial["version"], 1);
+    assert_eq!(initial["origin"], "gui");
+    assert_eq!(initial["change"]["edit"]["negative"], "保留");
     let update = r#"{"op":"prompt","positive":"CLI 修改","negative":"保留"}"#;
     assert!(!run(&["apply", "1", update]).status.success());
     assert!(host.prompt_changes(1)?.events.is_empty());
@@ -86,6 +96,44 @@ fn headless_cli_and_prompt_host_share_versions_and_undo() -> anyhow::Result<()> 
     let restored =
         Store::open(&root.join("projects/storyboard.sqlite"))?.undo_prompt(3, 3, Origin::Gui)?;
     assert_eq!(restored.positive, "CLI 修改");
-    assert_eq!(read(&["events", "3"])["undo_of"], 3);
+    let last_consumed = read(&["events", "3"]);
+    assert_eq!(last_consumed["undo_of"], 3);
+    let resume_from = last_consumed["version"].as_i64().unwrap();
+    assert_eq!(resume_from, 4);
+
+    // A new watch process resumes from the last consumed version and receives
+    // the next committed event over a real pipe. Always reap it before asserting.
+    let mut host = Store::open(&root.join("projects/storyboard.sqlite"))?;
+    let mut watch = command(&["watch", &resume_from.to_string()])
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let pipe = watch.stdout.take().expect("watch stdout is piped");
+    let (send, recv) = mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let mut line = String::new();
+        let result = BufReader::new(pipe).read_line(&mut line).map(|_| line);
+        let _ = send.send(result);
+    });
+    let update = host.patch_prompt(
+        PromptPatch {
+            expected_version: resume_from,
+            positive: None,
+            negative: Some("新负向词".into()),
+        },
+        Origin::Gui,
+    );
+    let observed = recv.recv_timeout(Duration::from_secs(10));
+    let _ = watch.kill();
+    watch.wait()?;
+    reader.join().expect("watch stdout reader");
+    update?;
+    let next: Value = serde_json::from_str(&observed??)?;
+    assert_eq!(next["version"], 5);
+    assert_eq!(next["origin"], "gui");
+    assert_eq!(next["change"]["edit"]["positive"], "CLI 修改");
+    assert_eq!(next["change"]["edit"]["negative"], "新负向词");
+    let no_more = run(&["events", &next["version"].as_i64().unwrap().to_string()]);
+    assert!(no_more.status.success());
+    assert!(no_more.stdout.is_empty());
     Ok(())
 }

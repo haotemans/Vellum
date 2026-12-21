@@ -183,6 +183,7 @@ impl<'db> IllustrationTurn<'db> {
         let target = IllustrationSnapshot {
             model: match self.focus.model {
                 PromptModel::Anima => "Anima",
+                PromptModel::Natural => "Natural",
                 PromptModel::NovelAi => "NovelAI",
             }
             .into(),

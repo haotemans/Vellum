@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail, ensure};
-use huige_core::sync::{Origin, Store};
+use huige_core::sync::{Origin, Store, generation::{GenerationKey, GenerationPhase}};
 use huige_core::{
     agent_tools::{SelectedPanel, ToolCall, ToolContext, dispatch, prompt, tool_registry},
     tags::TagCatalog,
@@ -7,7 +7,7 @@ use huige_core::{
 use std::ffi::OsString;
 
 pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
-    const USAGE: &str = "用法: huige agent tools [--prompt-only] | tool-call <JSON> | tool-call - --prompt-only | snapshot | events <版本> | watch <版本> | apply <版本> <JSON> --approve | comic-note <操作>";
+    const USAGE: &str = "用法: huige agent tools [--prompt-only] | tool-call <JSON> | tool-call - --prompt-only | snapshot | events <版本> | watch <版本> | apply <版本> <JSON> --approve | comic-note <操作> | generation-status <操作ID>";
     match args.next().as_deref().and_then(|arg| arg.to_str()) {
         Some("tools") => {
             let registry = match args.next().as_deref() {
@@ -81,6 +81,31 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
             println!("{}", serde_json::to_string(&result)?);
         }
         Some("comic-note") => return comic_note(args),
+        Some("generation-status") => {
+            let id = args.next().context(USAGE)?.into_string().map_err(|_| anyhow::anyhow!("{USAGE}"))?;
+            ensure!(args.next().is_none() && !id.is_empty() && id.len() <= 100 &&
+                id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')), "{USAGE}");
+            let key = GenerationKey { project_id: "local-workbench".into(), session_id: "illustration".into(), operation_id: id };
+            let root = huige_core::storage::LocalStore::default_root().context("找不到本地数据目录")?;
+            let db = root.join("projects/storyboard.sqlite");
+            ensure!(db.is_file(), "尚未建立工作室，没有生成任务");
+            let store = Store::open(&db)?;
+            let (order, state) = store.generation(&key)?;
+            let phase = match state.phase {
+                GenerationPhase::Queued => "queued",
+                GenerationPhase::AwaitingReceipt => "awaiting_receipt",
+                GenerationPhase::Succeeded => "succeeded",
+                GenerationPhase::Cancelled => "cancelled",
+                GenerationPhase::NotSent => "not_sent",
+            };
+            let outputs = store.generation_outputs(&key)?.into_iter().map(|output|
+                serde_json::json!({"ordinal":output.ordinal,"asset_id":output.managed_id})).collect::<Vec<_>>();
+            println!("{}", serde_json::json!({
+                "operation_id":key.operation_id, "model":order.model_id,
+                "prompt_version":order.prompt_version.to_string(), "phase":phase,
+                "charged":state.charged, "outputs":outputs
+            }));
+        }
         Some("snapshot") => {
             ensure!(args.next().is_none(), "{USAGE}");
             println!("{}", serde_json::to_string(&Store::local()?.snapshot()?)?);

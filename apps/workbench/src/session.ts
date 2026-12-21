@@ -106,22 +106,24 @@ export function session(studio: Studio) {
   }
 
   async function send(request: () => Promise<Draft>, manual: boolean) {
-    if (!ready()) return;
+    if (!ready()) return false;
     wakePoll();
     epoch++;
     busy.set(true);
     writeError.set("");
     try {
       const result = await request();
-      if (disposed) return;
+      if (disposed) return false;
       cursor = result.version;
       if (manual) state.set(saved(state()!, result));
       else if (composing()) deferred = result;
       else accept(result);
+      return true;
     } catch (error) {
       // Do not resend a failed or uncertain write. Poll refreshes the CAS
       // base; conflicting fields still require explicit reconciliation.
       if (!disposed) writeError.set(error instanceof Error ? error.message : String(error));
+      return false;
     } finally {
       if (!disposed) {
         busy.set(false);
@@ -134,6 +136,14 @@ export function session(studio: Studio) {
     if (!ready()) return;
     const patch = change(state()!);
     if (patch) await send(() => studio.patch(patch), true);
+  }
+
+  // Explicitly install an isolated model draft into the shared project document.
+  // Never refresh a stale expectedVersion and retry behind the user's back.
+  async function activate(expectedVersion: string, positive: string, negative: string) {
+    if (!clean() || state()!.head.version !== expectedVersion) return false;
+    if (state()!.head.positive === positive && state()!.head.negative === negative) return true;
+    return await send(() => studio.patch({expectedVersion, positive, negative}), false);
   }
 
   function input(field: Field, value: string) {
@@ -193,5 +203,5 @@ export function session(studio: Studio) {
   });
   void poll();
   return { state, busy, composing, readError, writeError, highlight, pending, ready, clean,
-    input, compose, choose, save, undo, brief };
+    input, compose, choose, save, undo, brief, activate };
 }

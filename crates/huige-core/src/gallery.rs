@@ -134,36 +134,12 @@ impl Gallery {
             .tempdir_in(&directory)?;
         let copied = staging.path().join("incoming");
         fs::copy(source, &copied)?;
-        let reader = ImageReader::open(&copied)?.with_guessed_format()?;
-        let format = match reader.format() {
-            Some(ImageFormat::Png) => Format::Png,
-            Some(ImageFormat::Jpeg) => Format::Jpeg,
-            Some(ImageFormat::WebP) => Format::Webp,
-            _ => return Err(GalleryError::Unsupported),
-        };
-        let image = reader.decode()?;
-        image
-            .thumbnail(320, 320)
-            .save_with_format(staging.path().join("preview.png"), ImageFormat::Png)?;
-        let metadata = Metadata {
-            name: source
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned(),
-            width: image.width(),
-            height: image.height(),
-            imported_ms: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis() as u64,
-            format,
-        };
-        fs::rename(copied, original_path(staging.path(), format))?;
-        serde_json::to_writer(
-            fs::File::create(staging.path().join("entry.json"))?,
-            &metadata,
-        )?;
+        let name = source
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let metadata = prepare_entry(staging.path(), name, false)?;
         let suffix = staging
             .path()
             .file_name()
@@ -171,6 +147,80 @@ impl Gallery {
             .to_string_lossy();
         let committed = directory.join(format!("image-{}", suffix.trim_start_matches(".pending-")));
         fs::rename(staging.path(), &committed)?;
+        Ok(item(&committed, metadata))
+    }
+
+    /// Publish into the stable slot allocated by the SQLite outbox. A concurrent
+    /// publisher, or a crash after rename, reuses the verified original.
+    pub(crate) fn publish_received(&self, token: &str, bytes: &[u8]) -> io::Result<GalleryItem> {
+        if token.len() != 32
+            || !token
+                .bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let format = match image::guess_format(bytes).map_err(io::Error::other)? {
+            ImageFormat::Png => Format::Png,
+            ImageFormat::Jpeg => Format::Jpeg,
+            ImageFormat::WebP => Format::Webp,
+            _ => return Err(io::ErrorKind::Unsupported.into()),
+        };
+        let directory = self.root.join(GalleryKind::Output.directory());
+        let folder = format!("image-{token}");
+        let committed = directory.join(&folder);
+        let managed = format!("outputs-{folder}-{}", format.extension());
+        let verify = || -> io::Result<GalleryItem> {
+            let item = self.managed_item(&managed)?;
+            let mut original = fs::File::open(&item.original)?;
+            if original.metadata()?.len() != bytes.len() as u64 {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            let mut buf = [0u8; 8192];
+            for chunk in bytes.chunks(buf.len()) {
+                io::Read::read_exact(&mut original, &mut buf[..chunk.len()])?;
+                if chunk != &buf[..chunk.len()] {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+            }
+            Ok(item)
+        };
+        fs::create_dir_all(&directory)?;
+        if fs::symlink_metadata(&committed).is_ok() {
+            return verify();
+        }
+        let staging = tempfile::Builder::new()
+            .prefix(".pending-")
+            .tempdir_in(&directory)?;
+        fs::write(staging.path().join("incoming"), bytes)?;
+        let metadata = prepare_entry(
+            staging.path(),
+            format!("生成图片.{}", format.extension()),
+            true,
+        )
+        .map_err(io::Error::other)?;
+        // Flush staged files before the journal gives up its recovery copy.
+        for name in [
+            "entry.json",
+            "preview.png",
+            &format!("image.{}", format.extension()),
+        ] {
+            fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(staging.path().join(name))?
+                .sync_all()?;
+        }
+        #[cfg(unix)]
+        fs::File::open(staging.path())?.sync_all()?;
+        if let Err(err) = fs::rename(staging.path(), &committed) {
+            if fs::symlink_metadata(&committed).is_ok() {
+                return verify();
+            }
+            return Err(err);
+        }
+        #[cfg(unix)]
+        fs::File::open(&directory)?.sync_all()?;
         Ok(item(&committed, metadata))
     }
 
@@ -253,6 +303,57 @@ impl Gallery {
         });
         Ok(listing)
     }
+}
+
+/// Prepare one hidden directory. Only the final rename makes the item visible.
+fn prepare_entry(directory: &Path, name: String, bounded: bool) -> Result<Metadata, GalleryError> {
+    let copied = directory.join("incoming");
+    if bounded {
+        let (w, h) = ImageReader::open(&copied)?
+            .with_guessed_format()?
+            .into_dimensions()?;
+        if w == 0
+            || h == 0
+            || w > 16384
+            || h > 16384
+            || u64::from(w) * u64::from(h) > 32 * 1024 * 1024
+        {
+            return Err(
+                io::Error::new(io::ErrorKind::InvalidData, "图片超出受支持的解码预算").into(),
+            );
+        }
+    }
+    let mut reader = ImageReader::open(&copied)?.with_guessed_format()?;
+    if bounded {
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(16384);
+        limits.max_image_height = Some(16384);
+        limits.max_alloc = Some(256 * 1024 * 1024);
+        reader.limits(limits);
+    }
+    let format = match reader.format() {
+        Some(ImageFormat::Png) => Format::Png,
+        Some(ImageFormat::Jpeg) => Format::Jpeg,
+        Some(ImageFormat::WebP) => Format::Webp,
+        _ => return Err(GalleryError::Unsupported),
+    };
+    let image = reader.decode()?;
+    image
+        .thumbnail(320, 320)
+        .save_with_format(directory.join("preview.png"), ImageFormat::Png)?;
+    let metadata = Metadata {
+        name,
+        width: image.width(),
+        height: image.height(),
+        imported_ms: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64,
+        format,
+    };
+    fs::rename(copied, original_path(directory, format))?;
+    serde_json::to_writer(fs::File::create(directory.join("entry.json"))?, &metadata)?;
+    Ok(metadata)
 }
 
 fn original_path(directory: &Path, format: Format) -> PathBuf {

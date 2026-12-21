@@ -145,6 +145,7 @@ impl Workspace {
             title: format!("离线测试色卡 · v{version}"),
             detail: item.name,
             thumbnail: Some(thumbnail),
+            asset_id: None,
         })
     }
 }

@@ -7,6 +7,10 @@ use std::{io, time::Duration};
 use zed_reqwest::Url;
 
 pub mod comfy_workflow;
+pub mod image;
+mod gemini_image;
+mod gpt_image;
+mod novelai_image;
 
 const MAX_RESPONSE: usize = 160_000;
 

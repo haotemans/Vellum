@@ -1,5 +1,4 @@
-//! A narrow, local-only Native Shell adapter. No paths, origin flags, SQL,
-//! credentials, provider URLs, paid adapters or generic command dispatch.
+//! Native Shell bridge. No arbitrary files, raw endpoints, SQL or credentials enter JS.
 use std::{
     io::{self, Error, ErrorKind},
     sync::{Arc, Mutex},
@@ -12,8 +11,14 @@ use huige_core::{
 };
 use nsh_core::prelude::*;
 
+mod live_image;
+pub use live_image::{LiveCharacter, LiveImageEdit, LiveImageHistory, LiveImageOffer, LiveImageResult};
 mod sample;
 mod shelf;
+mod tag_shelf;
+pub use tag_shelf::TagHit;
+mod comic;
+use comic::{ComicState, ComicMutation};
 use shelf::{Card, Shelf};
 
 #[native_module("huige-native")]
@@ -141,6 +146,7 @@ fn profile(model: &str) -> io::Result<PromptModel> {
     match model {
         "novelai" => Ok(PromptModel::NovelAi),
         "anima" => Ok(PromptModel::Anima),
+        "natural" => Ok(PromptModel::Natural),
         _ => Err(Error::new(ErrorKind::InvalidInput, "未知的写词格式")),
     }
 }
@@ -206,6 +212,41 @@ impl Studio {
         run(this, move |ws| ws.sample_chart(&expected, &model)).await
     }
 
+    /// Display provider-specific local budget policy without a key.
+    pub fn image_offer(provider: String) -> LiveImageOffer {
+        live_image::offer(&provider)
+    }
+
+    /// Read digests of selected managed assets before the user confirms upload.
+    pub async fn image_input_versions(this: Instance<Self>, ids: Vec<String>) -> Result<Vec<String>, String> {
+        live_image::input_versions(this, ids).await
+    }
+
+    /// Submit one explicitly confirmed operation from the native desktop host.
+    pub async fn generate_image(this: Instance<Self>, request: LiveImageEdit) -> Result<LiveImageResult, String> {
+        live_image::generate(this, request).await
+    }
+
+    /// List only outputs whose encoded bytes were already staged locally.
+    pub async fn pending_image_saves(this: Instance<Self>) -> Result<Vec<String>, String> {
+        run(this, |ws| live_image::pending(ws.store()?)).await
+    }
+
+    /// Retry local publication only. This cannot contact a provider.
+    pub async fn resume_image_save(this: Instance<Self>, operation_id: String) -> Result<LiveImageResult, String> {
+        live_image::resume(this, operation_id).await
+    }
+
+    /// Read a previous generated asset's committed parameters without dispatch.
+    pub async fn image_history(this: Instance<Self>, asset_id: String) -> Result<Option<LiveImageHistory>, String> {
+        run(this, move |ws| live_image::history(ws.store()?, &asset_id)).await
+    }
+
+    /// Search the shared local standard tag library. Never uses the network.
+    pub async fn search_tags(this: Instance<Self>, query: String, category: String) -> Result<Vec<TagHit>, String> {
+        run(this, move |ws| ws.search_tags(&query, &category)).await
+    }
+
     /// Current prompt and opaque global revision, without unrelated project data.
     pub async fn snapshot(this: Instance<Self>) -> Result<Draft, String> {
         run(this, Workspace::snapshot).await
@@ -238,6 +279,19 @@ impl Studio {
         brief: String,
     ) -> Result<Draft, String> {
         run(this, move |ws| ws.write_brief(&expected, &model, &brief)).await
+    }
+
+    /// Read the current scene and selected panel, not the demo dialogue book.
+    pub async fn comic_snapshot(this: Instance<Self>) -> Result<ComicState, String> {
+        run(this, Workspace::comic_snapshot).await
+    }
+
+    pub async fn comic_changes(this: Instance<Self>, after: String) -> Result<Option<ComicState>, String> {
+        run(this, move |ws| ws.comic_changes(&after)).await
+    }
+
+    pub async fn comic_edit(this: Instance<Self>, edit: ComicMutation) -> Result<ComicState, String> {
+        run(this, move |ws| ws.comic_edit(edit)).await
     }
 
     /// Read a page of storyboard, artist-presets or gallery metadata.

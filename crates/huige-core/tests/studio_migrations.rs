@@ -16,7 +16,7 @@ const LEGACY_SYNC: &str = r#"CREATE TABLE studio(id INTEGER PRIMARY KEY,payload 
 // (including their indexes) and checkpoints, leaving the exact pre-V2 schema at the requested level.
 fn pre_queue(db: &Connection, version: i64) -> rusqlite::Result<()> {
     db.execute_batch(
-        "DROP TABLE generation_events; DROP TABLE generation_intents; DROP TABLE prompt_checkpoints;",
+        "DROP TABLE generation_outputs; DROP TABLE generation_details; DROP TABLE generation_events; DROP TABLE generation_intents; DROP TABLE prompt_checkpoints;",
     )?;
     db.pragma_update(None, "user_version", version)
 }
@@ -41,7 +41,7 @@ fn legacy_prompt_selection_cursor_and_undo_survive_upgrade() -> Result {
     };
     let raw = read()?;
     let store = Store::open(&path)?;
-    assert_eq!(schema(&path)?, 2);
+    assert_eq!(schema(&path)?, 3);
     assert_eq!(read()?, raw);
     let snapshot = store.snapshot()?;
     assert_eq!(snapshot.version, 2);
@@ -144,7 +144,7 @@ fn first_openers_serialize_and_later_readers_do_not_take_a_write_lock() -> Resul
             });
         }
     });
-    assert_eq!(schema(&path)?, 2);
+    assert_eq!(schema(&path)?, 3);
     db.execute_batch("BEGIN IMMEDIATE")?;
     let raw = fs::read(&path)?;
     assert!(Store::open(&path)?.events(0)?.is_empty());
@@ -210,7 +210,7 @@ fn v1_upgrade_has_no_retroactive_requests_or_cursor_changes() -> Result {
     drop(Store::open(&path)?);
     pre_queue(&db, 1)?;
     let store = Store::open(&path)?;
-    assert_eq!(schema(&path)?, 2);
+    assert_eq!(schema(&path)?, 3);
     assert_eq!(store.snapshot()?.version, 2);
     for sql in [
         "SELECT count(*) FROM generation_intents",
@@ -225,5 +225,50 @@ fn v1_upgrade_has_no_retroactive_requests_or_cursor_changes() -> Result {
     let original = fs::read(&path)?;
     assert!(Store::open(&path).is_err());
     assert!(fs::read(&path)? == original);
+    Ok(())
+}
+
+#[test]
+fn v2_additive_generation_asset_migration_preserves_queued_jobs() -> Result {
+    use huige_core::{
+        model::{Backend, Cost, CostUnit},
+        prompt_writer::PromptModel,
+        sync::generation::*,
+    };
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("studio.sqlite");
+    let mut old = Store::open(&path)?;
+    let snapshot = old.snapshot()?;
+    let quote = Cost {
+        unit: CostUnit::UsdMicros,
+        amount: 23,
+    };
+    let order = GenerationIntent {
+        key: GenerationKey {
+            project_id: "p".into(),
+            session_id: "s".into(),
+            operation_id: "old".into(),
+        },
+        focus_revision: 1,
+        prompt_version: snapshot.version,
+        positive: snapshot.text.positive,
+        negative: snapshot.text.negative,
+        prompt_model: PromptModel::Anima,
+        model_id: "fixture".into(),
+        backend: Backend::RustNative,
+        quote,
+        credit_pool: None,
+    };
+    let state = old.queue_generation(&order, quote, Origin::Cli)?;
+    drop(old);
+    let db = Connection::open(&path)?;
+    db.execute_batch(
+        "DROP TABLE generation_outputs; DROP TABLE generation_details; PRAGMA user_version=2",
+    )?;
+    let upgraded = Store::open(&path)?;
+    assert_eq!(upgraded.generation(&order.key)?.1, state);
+    assert_eq!(schema(&path)?, 3);
+    assert!(upgraded.generation_outputs(&order.key)?.is_empty());
+    assert!(upgraded.generation_details(&order.key)?.is_none());
     Ok(())
 }

@@ -181,7 +181,7 @@ export function Catalog(props: {
                 {item.detail || "未写备注"}
               </Text>
               <View style={{ ...row, justifyContent: "flex-end" }}>
-                {item.thumbnail ? (
+                {(item.thumbnail || item.assetId) ? (
                   <Action theme={t} compact primary label="在插画中打开" onPress={() => props.preview(item)} />
                 ) : null}
                 {props.section === "style" && item.detail && props.applyStyle ? (

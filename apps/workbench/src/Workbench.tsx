@@ -1,7 +1,7 @@
 import { cleanup, computed, effect, Image, keymap, Overlay, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
-import type { Card, Studio } from "huige-native";
+import { Studio, type Card, type LiveImageEdit, type LiveImageHistory } from "huige-native";
 import compare from "../icons/compare.svg";
 import gallery from "../icons/gallery.svg";
 import undo from "../icons/undo.svg";
@@ -19,6 +19,9 @@ import {
   type ThemePalette,
 } from "./ui";
 import { Catalog, type Section } from "./Shelf";
+import { ArtSwatch, sampleWorks, type ArtVariant, type DemoArtwork } from "./sampleArtwork";
+import { ComicWorkspace } from "./ComicWorkspace";
+import { freezeEdit, liveModels, serviceNames, type Service } from "./liveGeneration";
 import { session } from "./session";
 import { type Field, fields } from "./editor";
 import {
@@ -50,7 +53,7 @@ const labels = { positive: "正向提示词", negative: "负向提示词" };
 
 type InspectorTab = "prompt" | "refs" | "params" | "props";
 type ModalMode = null | "theme" | "api" | "all";
-type ArtVariant = "twilight" | "snow" | "cafe" | "forest";
+
 
 interface CharacterEntry {
   id: string;
@@ -81,53 +84,6 @@ interface VibeRefEntry {
   enabled: boolean;
 }
 
-interface ShotEntry {
-  id: string;
-  code: string;
-  title: string;
-  variant: ArtVariant;
-  note: string;
-}
-
-interface DemoArtwork {
-  id: string;
-  name: string;
-  variant: ArtVariant;
-  model: NovelAiModel;
-  ratio: AspectRatioId;
-  cfg: number;
-  steps: number;
-  seed: string;
-  positive: string;
-}
-
-const ART_GRADIENTS: Record<ArtVariant, { bg: string; sun: string; hill: string; label: string }> = {
-  twilight: {
-    bg: "linear-gradient(180deg, #2A2454 0%, #7E6BC4 56%, #F0B6C9 100%)",
-    sun: "#FFE1B5",
-    hill: "#1E1A36",
-    label: "暮色站台",
-  },
-  snow: {
-    bg: "linear-gradient(180deg, #4C6A92 0%, #A9BED9 58%, #F4EEE5 100%)",
-    sun: "#FFFFFF",
-    hill: "#2A384D",
-    label: "雪岭晴空",
-  },
-  cafe: {
-    bg: "linear-gradient(180deg, #58425B 0%, #C78E9B 58%, #EDCE9C 100%)",
-    sun: "#FFF4DC",
-    hill: "#2F2233",
-    label: "午后窗边",
-  },
-  forest: {
-    bg: "linear-gradient(180deg, #2C4D46 0%, #7BA592 58%, #DCE9D5 100%)",
-    sun: "#F4EEE5",
-    hill: "#1B302C",
-    label: "林间神社",
-  },
-};
-
 const QUICK_TAGS = [
   { en: "backlighting", zh: "逆光", cat: "general" },
   { en: "wind lift", zh: "风吹衣摆", cat: "general" },
@@ -148,48 +104,6 @@ const DIRECTOR_TOOLS = [
   { title: "去杂物", sub: "Declutter" },
 ] as const;
 
-function ArtSwatch(props: { variant: ArtVariant; width: number; height: number; radius?: number }) {
-  const p = ART_GRADIENTS[props.variant];
-  return (
-    <View
-      style={{
-        width: props.width,
-        height: props.height,
-        borderRadius: props.radius ?? 8,
-        backgroundImage: p.bg,
-        overflow: "hidden",
-        position: "relative",
-      }}
-    >
-      <View
-        style={{
-          position: "absolute",
-          right: Math.round(props.width * 0.18),
-          top: Math.round(props.height * 0.18),
-          width: Math.max(8, Math.round(props.width * 0.22)),
-          height: Math.max(8, Math.round(props.width * 0.22)),
-          borderRadius: 999,
-          backgroundColor: p.sun,
-          opacity: 0.88,
-        }}
-      />
-      <View
-        style={{
-          position: "absolute",
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: Math.round(props.height * 0.34),
-          backgroundColor: p.hill,
-          opacity: 0.72,
-          borderTopLeftRadius: Math.round(props.width * 0.35),
-          borderTopRightRadius: Math.round(props.width * 0.2),
-        }}
-      />
-    </View>
-  );
-}
-
 export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const editor = session(props.studio);
 
@@ -207,7 +121,174 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const drafting = signal(false);
   const writerModel = signal<"novelai" | "anima">("novelai");
   const confirmClose = signal(false);
+  const comicDirty = signal(false);
   const toast = signal("");
+
+  const service = signal<Service>("novelai");
+  const selectedModels = signal<Record<Service,string>>({novelai:liveModels.novelai[0], gpt_image:liveModels.gpt_image[0], gemini:liveModels.gemini[0]});
+  const selectedModel = () => selectedModels()[service()];
+  const boundModel = signal(selectedModel());
+  const ephemeral = new Set<string>();
+  const retained = new Map<string, {positive:string;negative:string}>();
+  const localText = signal({positive:"",negative:""});
+  const bindVersion = signal("");
+  const gptSize = signal("1024x1024");
+  const gptQuality = signal("auto");
+  const gptFormat = signal("png");
+  const googleAspect = signal("1:1");
+  const googleSize = signal("auto");
+  const selectedInputs = signal<{id:string;title:string}[]>([]);
+  const review = signal<{request:LiveImageEdit; quote:string; inputs:string; scope:number}|null>(null);
+  const generationNote = signal("");
+  const recoveryId = signal("");
+  const pendingSaves = signal<string[]>([]);
+  const preparing = signal(false);
+  let scope = 0;
+  let serial = 0;
+  const restorePending = signal(false);
+  const history = signal<LiveImageHistory|null>(null);
+  const historyNote = signal("");
+  effect(() => {
+    const id=image()?.assetId;
+    history.set(null); historyNote.set("");
+    if (!id || props.sample) return;
+    let active=true;
+    void props.studio.imageHistory(id).then(entry=>{
+      if(active) {history.set(entry ?? null); historyNote.set(entry?"":"无已核实生成参数");}
+    }).catch(()=>{if(active) historyNote.set("无法读取生成历史");});
+    return ()=>{active=false;};
+  });
+  const bound = () => selectedModel() === boundModel() && !restorePending();
+  const operationId = () => "gui-" + Date.now().toString(36) + "-" + (++serial).toString(36) + "-" + Math.random().toString(36).slice(2,12);
+
+  const profileControls = new Map<string,ReturnType<typeof currentControls>>();
+  function currentControls() {
+    return {ratio:ratio(), cfg:cfg(),steps:steps(),seed:seed(),sampler:sampler(),noise:noiseSchedule(),
+      people:characters().map(c=>({...c})),gptSize:gptSize(),quality:gptQuality(),format:gptFormat(),aspect:googleAspect(),pixels:googleSize()};
+  }
+  function selectProfile(s:Service, model:string) {
+    if (running() || editing() || !editor.clean() || (service() === s && selectedModel() === model)) return;
+    profileControls.set(selectedModel(),currentControls());
+    const prefs=profileControls.get(model);
+    if (s==="novelai") {ratio.set(prefs?.ratio ?? "832x1216");cfg.set(prefs?.cfg ?? 5);steps.set(prefs?.steps ?? 28);
+      seed.set(prefs?.seed ?? "");sampler.set(prefs?.sampler ?? "Euler Ancestral");noiseSchedule.set(prefs?.noise ?? "karras");characters.set(prefs?.people ?? []);}
+    else if(s==="gpt_image") {gptSize.set(prefs?.gptSize ?? "1024x1024");gptQuality.set(prefs?.quality ?? "auto");gptFormat.set(prefs?.format ?? "png");}
+    else {googleAspect.set(prefs?.aspect ?? "1:1");googleSize.set(prefs?.pixels ?? "auto");}
+    const current = bound() ? editor.state()!.text : localText();
+    retained.set(selectedModel(),{...current});
+    if (current.positive || current.negative) ephemeral.add(selectedModel());
+    localText.set({...(retained.get(model) ?? {positive:"",negative:""})});
+    bindVersion.set(editor.state()!.head.version);
+    restorePending.set(false); selectedModels.update(m=>({...m,[s]:model}));
+    service.set(s);
+    if (s === "novelai") {
+      naiModel.set(model.includes("4-5") ? (model.endsWith("curated") ? "v45_curated":"v45_full") : (model.endsWith("curated") ? "v5_curated":"v5_full"));
+    }
+    selectedInputs.set([]); review.set(null); generationNote.set(""); scope++;
+    activeToken.set(null); assistantOpen.set(false); inspectorTab.set("prompt");
+  }
+
+  function restoreHistory() {
+    const h=history();
+    if (!h || !editor.clean() || editing() || running()) return;
+    const p=h.provider as Service;
+    if (!Object.prototype.hasOwnProperty.call(liveModels,p) || !(liveModels[p] as readonly string[]).includes(h.model)) {
+      generationNote.set("历史模型不在当前已支持清单；原始记录仍保留"); return;
+    }
+    type ReceiptDetails = Partial<{
+      width:number;height:number;steps:number;seed:number;guidance:number;sampler:string;noise_schedule:string;
+      quality:string;output_format:string;aspect_ratio:string;image_size:string;
+      characters:{positive:string;negative:string;x?:number|null;y?:number|null}[];
+    }>;
+    let d:ReceiptDetails;
+    try {d=JSON.parse(h.details);} catch {generationNote.set("历史参数格式无法读取，未修改草稿");return;}
+    if (!d || typeof d!=="object" || (p==="novelai" && (
+      !["832x1216","1216x832","1024x1024"].includes(String(d.width)+"x"+String(d.height)) ||
+      !["ddim_v3","k_dpmpp_2m_sde","k_euler_ancestral"].includes(d.sampler ?? "") ||
+      !["karras","exponential","polyexponential"].includes(d.noise_schedule ?? "") ||
+      !Number.isFinite(d.guidance) || !Number.isInteger(d.steps) ||
+      (d.characters??[]).some(c=>[c.x,c.y].some(v=>v!=null && ![0.1,0.3,0.5,0.7,0.9].includes(v)))))) {
+      generationNote.set("这组历史参数不能由当前控件精确表示；未更改草稿，请在属性中查看原记录");return;
+    }
+    selectProfile(p,h.model);
+    restorePending.set(true);
+    localText.set({positive:h.positive,negative:h.negative}); bindVersion.set(editor.state()!.head.version);
+    if (p==="novelai") {
+      const sz=String(d.width)+"x"+String(d.height);
+      if (sz==="832x1216" || sz==="1024x1024" || sz==="1216x832") ratio.set(sz);
+      if (typeof d.steps==="number") steps.set(d.steps);
+      if (typeof d.guidance==="number") cfg.set(d.guidance);
+      seed.set(d.seed == null?"":String(d.seed));
+      const sm = d.sampler === "ddim_v3"?"DDIM":d.sampler === "k_dpmpp_2m_sde"?"DPM++ 2M SDE":"Euler Ancestral";
+      sampler.set(sm);
+      if (d.noise_schedule==="karras" || d.noise_schedule==="exponential" || d.noise_schedule==="polyexponential") noiseSchedule.set(d.noise_schedule);
+      characters.set((d.characters ?? []).map((c,i)=>({id:"restored-"+i,positive:c.positive,negative:c.negative,customPos:c.x!=null && c.y!=null,
+        gx:Math.round(((c.x??0.5)-0.1)*5),gy:Math.round(((c.y??0.5)-0.1)*5)})));
+    } else if(p==="gpt_image") {
+      gptSize.set(d.width && d.height?d.width+"x"+d.height:"auto");
+      gptQuality.set(d.quality || "auto");gptFormat.set(d.output_format || "png");
+    } else {
+      googleAspect.set(d.aspect_ratio || "1:1");googleSize.set(d.image_size || "auto");
+    }
+    selectedInputs.set([]); review.set(null); inspectorTab.set("prompt"); generationNote.set("已恢复至临时草稿；尚未替换项目、发送参考图或生成");
+  }
+
+  function makeRequest(id:string) {
+    if (!bound() || !editor.clean() || editing() || confirmClose() || section() !== "illustration" || !editor.state())
+      throw Error("请先结束输入、处理冲突并保存当前模型的提示词");
+    const head = editor.state()!.head;
+    return freezeEdit({
+      provider:service(), model:selectedModel(), expectedVersion:head.version, positive:head.positive,
+      negative:head.negative, size:service()==="novelai" ? ratio() : gptSize(), quality:gptQuality(),
+      aspectRatio:googleAspect(),imageSize:googleSize(),outputFormat:gptFormat(),steps:steps(),
+      guidance:cfg(),seed:seed(),sampler:({"Euler Ancestral":"k_euler_ancestral","DPM++ 2M SDE":"k_dpmpp_2m_sde","DDIM":"ddim_v3"})[sampler()],
+      noiseSchedule:noiseSchedule(),characters:characters().map(c=>({positive:c.positive,negative:c.negative,
+        ...(c.customPos ? {x:(2*c.gx+1)/10,y:(2*c.gy+1)/10}: {})})),assets:selectedInputs().map(a=>a.id),
+    },id);
+  }
+
+  async function prepareGeneration() {
+    if (preparing() || review() || running() || props.sample) return;
+    const startScope = scope;
+    preparing.set(true);
+    try {
+      const quote = Studio.imageOffer(service());
+      if (!quote.configured) throw Error(quote.message);
+      const request = makeRequest(operationId());
+      const before = JSON.stringify(request);
+      const versions = request.inputAssetIds?.length ? await props.studio.imageInputVersions(request.inputAssetIds) : undefined;
+      if (disposed || scope !== startScope || before !== JSON.stringify(makeRequest(request.operationId)))
+        throw Error("选择或提示词已变，请重新核对；尚未发送");
+      if (versions) request.inputAssetVersions = versions;
+      review.set({request, quote:quote.message, scope, inputs:selectedInputs().map(a=>a.title+" ("+a.id+")").join("、")});
+      generationNote.set("");
+    } catch (e) { if (!disposed) generationNote.set(e instanceof Error ? e.message : String(e)); }
+    finally { if (!disposed) preparing.set(false); }
+  }
+
+  async function dispatchGeneration() {
+    const r = review();
+    if (!r || running() || props.sample) return;
+    review.set(null);
+    try {
+      const offer = Studio.imageOffer(service());
+      if (r.scope !== scope || !offer.configured || offer.message !== r.quote ||
+          JSON.stringify({...makeRequest(r.request.operationId), inputAssetVersions:r.request.inputAssetVersions}) !== JSON.stringify(r.request))
+        throw Error("请求已改变，请重新核对；尚未发送");
+      running.set(true); generationNote.set("正在验证并执行此请求…");
+      const sourceImage = image();
+      const receipt = await props.studio.generateImage(r.request);
+      if (disposed) return;
+      generationNote.set(receipt.message+" · "+r.request.operationId);
+      if(receipt.phase==="save_failed") recoveryId.set(r.request.operationId);
+      if (receipt.card && r.scope === scope && image() === sourceImage && section() === "illustration" &&
+          !compareOpen() && !editing() && !confirmClose() && editor.clean() && selectedModel() === r.request.model &&
+          editor.state()?.head.version === r.request.expectedVersion && editor.state()?.head.positive === r.request.positive &&
+          (service() !== "novelai" || editor.state()?.head.negative === r.request.negative)) image.set(receipt.card);
+    } catch (e) {
+      if (!disposed) generationNote.set((e instanceof Error ? e.message : String(e))+" · "+r.request.operationId);
+    } finally { if (!disposed) running.set(false); }
+  }
 
   // Prompt & Tag Library state
   const activeToken = signal<{ field: Field; index: number } | null>(null);
@@ -222,10 +303,25 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const tagZh = signal(false);
   const tagFilter = signal<"all" | "artist" | "character" | "general">("all");
   const tagSearch = signal("");
+  const tagHits = signal<{en:string;zh:string}[]>([]);
+  const tagNote = signal("");
+  effect(() => {
+    const q = tagSearch().trim(), category = tagFilter();
+    tagHits.set([]); tagNote.set("");
+    if (!q || props.sample) return;
+    let active = true;
+    tagNote.set("正在查本地词库…");
+    const timer = setTimeout(() => void props.studio.searchTags(q, category).then(hits => {
+      if (!active) return;
+      tagHits.set(hits.map(h=>({en:h.token,zh:h.translation || h.name})));
+      tagNote.set(hits.length ? "" : "本地没有匹配标签");
+    }).catch(()=>{if(active)tagNote.set("本地词库不可用；未使用示例词替代");}), 180);
+    return ()=>{active=false; clearTimeout(timer);};
+  });
 
   // NovelAI 3-Gateway & Generation Parameters state
   const gateway = signal<NovelAiGateway>("official");
-  const naiModel = signal<NovelAiModel>("v5_full");
+  const naiModel = signal<NovelAiModel>(props.sample ? "v5_full" : "v45_full");
   const effort = signal<NovelAiEffort>("high");
   const genOp = signal<NovelAiOperation>("t2i");
   const ratio = signal<AspectRatioId>("832x1216");
@@ -241,7 +337,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const sampler = signal<"Euler Ancestral" | "DPM++ 2M SDE" | "DDIM">("Euler Ancestral");
   const noiseSchedule = signal<"karras" | "exponential" | "polyexponential">("karras");
   const cfgRescale = signal(0.0);
-  const seed = signal("39481024");
+  const seed = signal(props.sample ? "39481024" : "");
   const varietyPlus = signal(false);
 
   // Payload protection toggles
@@ -250,33 +346,21 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const quoteBeforeGenerate = signal(true);
 
   // Multi-Character Prompts & Reference Images
-  const characters = signal<CharacterEntry[]>([
+  const characters = signal<CharacterEntry[]>(!props.sample ? [] : [
     { id: "ch-1", positive: "girl, silver hair, school cardigan, smiling", negative: "hat", customPos: false, gx: 2, gy: 2 },
   ]);
   const refMode = signal<RefMode>("precise");
   const vibeNormalize = signal(true);
-  const preciseRefs = signal<PreciseRefEntry[]>([
+  const preciseRefs = signal<PreciseRefEntry[]>(!props.sample ? [] : [
     { id: "ref-1", name: "角色立绘_01.png", variant: "twilight", kind: "character", strength: 0.85, fidelity: 0.7, preferSameOutfit: false, enabled: true },
     { id: "ref-2", name: "校服参考_02.png", variant: "cafe", kind: "outfit", strength: 0.75, fidelity: 0.65, preferSameOutfit: false, enabled: true },
   ]);
-  const vibeRefs = signal<VibeRefEntry[]>([
+  const vibeRefs = signal<VibeRefEntry[]>(!props.sample ? [] : [
     { id: "vibe-1", name: "傍晚色调氛围.png", variant: "snow", strength: 0.6, infoExtracted: 0.8, enabled: true },
   ]);
 
   // Comic Storyboard & Recent Strip preview items
-  const shots = signal<ShotEntry[]>([
-    { id: "shot-1", code: "01", title: "站台远景", variant: "twilight", note: "傍晚逆光，电车刚进站，人物站在黄线后抬头看天空。" },
-    { id: "shot-2", code: "02", title: "风吹发丝特写", variant: "snow", note: "中近景，侧脸微风，突出冷暖光对比与眼神反光。" },
-    { id: "shot-3", code: "03", title: "咖啡馆窗边", variant: "cafe", note: "室内暖光，玻璃倒影与桌上的素描本。" },
-  ]);
-  const activeShotId = signal("shot-1");
-
-  const artworks = signal<DemoArtwork[]>([
-    { id: "art-1", name: "twilight_station_01.png", variant: "twilight", model: "v5_full", ratio: "832x1216", cfg: 5.0, steps: 28, seed: "39481024", positive: "1.15::artist:ask_(askzy)::, 0.95::artist:ciloranko::, 1girl, twilight train platform, painterly light" },
-    { id: "art-2", name: "snow_ridge_sketch.png", variant: "snow", model: "v5_full", ratio: "1216x832", cfg: 5.5, steps: 30, seed: "88210419", positive: "1girl, snowy mountain ridge, clear winter sky, scarf fluttering" },
-    { id: "art-3", name: "warm_cafe_window.png", variant: "cafe", model: "v45_full", ratio: "1024x1024", cfg: 4.5, steps: 24, seed: "12093411", positive: "cozy window seat cafe, late afternoon sunlight, warm pastel" },
-    { id: "art-4", name: "misty_forest_path.png", variant: "forest", model: "v45_full", ratio: "832x1216", cfg: 5.0, steps: 28, seed: "66310982", positive: "quiet forest shrine path, dappled sunlight, soft atmospheric haze" },
-  ]);
+  const artworks = () => sampleWorks;
   const activeArtId = signal("art-1");
 
   // Sample chart & lifecycle
@@ -296,12 +380,10 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   }
 
   const close = () => Window.get("main")?.close();
-  const editing = () => editor.composing() !== null || drafting();
+  const editing = () => editor.composing() !== null || drafting() || comicDirty();
   const theme = () => THEMES[themeId()];
   const rules = () => getBackendRules(gateway(), naiModel(), effort(), genOp());
   const activeArt = () => artworks().find(a => a.id === activeArtId()) ?? artworks()[0];
-  const activeShot = () => shots().find(s => s.id === activeShotId()) ?? shots()[0];
-
   const canSample = () => !!props.sample && !running() && !editing() && !confirmClose()
     && section() === "illustration" && !compareOpen() && editor.clean()
     && !!editor.state()?.head.positive.trim();
@@ -324,6 +406,9 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   }
 
   function applyArtParams(art: DemoArtwork) {
+    // Gallery cards do not provide verified generation parameters. Never let
+    // a stale button handler write unrelated sample parameters over the draft.
+    if (!props.sample || image()) return;
     selectModel(art.model);
     ratio.set(art.ratio);
     cfg.set(art.cfg);
@@ -397,7 +482,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                 onPress={() => { promptRawMode.update(v => !v); activeToken.set(null); }}
               />
             </View>
-          ) : (
+          ) : props.sample ? (
             <View style={{ ...row, gap: 3 }}>
               {([["heavy", "Heavy"], ["light", "Light"], ["none", "无"]] as const).map(([k, lbl]) => (
                 <Action
@@ -410,7 +495,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                 />
               ))}
             </View>
-          )}
+          ) : null}
         </View>
 
         {() => v5MedLocked() ? (
@@ -497,7 +582,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
           onChange={({ value }) => editor.input(field, value)}
           onCompositionChange={({ composing }) => editor.compose(field, composing)}
           style={{
-            minHeight: isPos ? 58 : 42,
+            minHeight: isPos ? 86 : 48,
             maxHeight: 110,
             padding: 8,
             borderRadius: 9,
@@ -527,11 +612,14 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
 
   // ===== Right Inspector Tabs =====
   function renderPromptTab(t: ThemePalette) {
-    const q = tagSearch().trim().toLowerCase();
-    const filtered = QUICK_TAGS.filter(
-      tg => (tagFilter() === "all" || tg.cat === tagFilter())
-        && (!q || tg.en.toLowerCase().includes(q) || tg.zh.includes(q)),
-    );
+    // Read the query inside the result list, not while creating the prompt tab.
+    // A tab-level signal read would remount its native Input on every keystroke.
+    const filtered = () => {
+      if (!props.sample) return tagHits();
+      const q = tagSearch().trim().toLowerCase();
+      return QUICK_TAGS.filter(tg => (tagFilter() === "all" || tg.cat === tagFilter())
+        && (!q || tg.en.toLowerCase().includes(q) || tg.zh.includes(q)));
+    };
 
     return (
       <View style={{ gap: 10 }}>
@@ -540,7 +628,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
 
         <View style={panelStyle(t)}>
           <View style={{ ...row, justifyContent: "space-between" }}>
-            <Text style={{ fontSize: 12.5, fontWeight: 600, color: t.ink }}>标签词库</Text>
+            <Text style={{ fontSize: 12.5, fontWeight: 600, color: t.ink }}>{props.sample?"标签词库示例":"本地标签词库"}</Text>
             <Action
               theme={t}
               compact
@@ -579,14 +667,15 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
             ))}
           </View>
           <View style={{ ...row, flexWrap: "wrap", gap: 5 }}>
-            {filtered.map(tg => (
+            {tagNote() ? <Text style={{fontSize:11,color:t.muted}}>{tagNote()}</Text> : null}
+            {() => filtered().map(tg => (
               <Button
                 accessibilityLabel={`添加标签 ${tg.en}`}
                 tooltip={hintTooltip(tg.zh, t)}
                 onPress={() => {
                   const next = appendPromptTag(editor.state()?.text.positive ?? "", tg.en, true);
                   editor.input("positive", next);
-                  showToast(`已加入标签：${tg.en}`);
+
                 }}
                 style={{
                   height: 25,
@@ -629,9 +718,10 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               compact
               bordered
               label="+ 角色"
+              disabled={characters().length >= (isV5 ? 22 : 6)}
               onPress={() => characters.update(list => [
                 ...list,
-                { id: "ch-" + Date.now(), positive: "boy, dark coat, standing beside", negative: "", customPos: false, gx: 3, gy: 2 },
+                { id: "ch-" + Date.now(), positive: "", negative: "", customPos: false, gx: 3, gy: 2 },
               ])}
             />
           </View>
@@ -675,6 +765,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                 <View style={{ flex: 1, gap: 5 }}>
                   <Input
                     accessibilityLabel={`角色 ${idx + 1} 正向词`}
+                    onCompositionChange={({composing})=>drafting.set(composing)}
                     value={ch.positive}
                     placeholder="角色外观、服装与动作…"
                     onChange={({ value }) => characters.update(list => list.map(c => c.id === ch.id ? { ...c, positive: value } : c))}
@@ -691,6 +782,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                   />
                   <Input
                     accessibilityLabel={`角色 ${idx + 1} 负向词`}
+                    onCompositionChange={({composing})=>drafting.set(composing)}
                     value={ch.negative}
                     placeholder="该角色排除词（可选）…"
                     onChange={({ value }) => characters.update(list => list.map(c => c.id === ch.id ? { ...c, negative: value } : c))}
@@ -743,8 +835,8 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
           ))}
         </View>
 
-        {/* Reference Images Card */}
-        <View style={panelStyle(t)}>
+        {/* References without asset IDs are available only in the isolated design fixture. */}
+        {props.sample ? <View style={panelStyle(t)}>
           <View style={{ ...row, justifyContent: "space-between" }}>
             <Text style={{ fontSize: 12.5, fontWeight: 600, color: t.ink }}>
               {`参考图 · ${isV5 ? "V5" : "V4.5"}`}
@@ -957,7 +1049,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               ))}
             </View>
           )}
-        </View>
+        </View> : null}
       </View>
     );
   }
@@ -1295,6 +1387,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
 
   function renderPropsTab(t: ThemePalette) {
     const art = activeArt();
+    const preview = image();
     const activeRefs = refMode() === "precise"
       ? preciseRefs().filter(x => x.enabled).length
       : vibeRefs().filter(x => x.enabled).length;
@@ -1315,21 +1408,23 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
         <View style={panelStyle(t)}>
           <Text style={{ fontSize: 12.5, fontWeight: 600, color: t.ink }}>当前图像属性</Text>
           {([
-            ["文件名", image()?.title ?? art.name],
-            ["原始分辨率", art.ratio.replace("x", " × ")],
-            ["生成模型", MODEL_LABELS[art.model]],
-            ["CFG / Steps", `${art.cfg} / ${art.steps}`],
-            ["Seed", art.seed],
+            ["文件名", preview?.title ?? (props.sample ? art.name : "—")],
+            ["原始分辨率", preview || !props.sample ? "—" : art.ratio.replace("x", " × ")],
+            ["生成模型", preview || !props.sample ? history()?.model ?? "—" : MODEL_LABELS[art.model]],
+            ["CFG / Steps", preview || !props.sample ? "—" : `${art.cfg} / ${art.steps}`],
+            ["Seed", preview || !props.sample ? "—" : art.seed],
           ] as const).map(([k, v]) => (
             <View style={{ ...row, justifyContent: "space-between" }}>
               <Text style={{ fontSize: 11.5, color: t.muted }}>{k}</Text>
               <Text style={{ fontSize: 11.5, fontWeight: 600, color: t.ink }}>{v}</Text>
             </View>
           ))}
-          <Action theme={t} primary label="套用此图参数到工作台" onPress={() => applyArtParams(art)} />
+          <Action theme={t} primary label="套用此图参数到工作台" disabled={props.sample ? preview!==null : !history() || !editor.clean() || editing() || running()} onPress={()=>props.sample?applyArtParams(art):restoreHistory()} />
+          {history() ? <Text style={{fontSize:11,color:t.muted,userSelect:"text"}}>{"请求："+history()!.operationId+"\n"+history()!.details}</Text>:
+           historyNote()?<Text style={{fontSize:11,color:t.muted}}>{historyNote()}</Text>:null}
         </View>
 
-        <View style={panelStyle(t)}>
+        {props.sample ? <View style={panelStyle(t)}>
           <View style={{ ...row, justifyContent: "space-between" }}>
             <Text style={{ fontSize: 12.5, fontWeight: 600, color: t.ink }}>当前接口发包预览</Text>
             <Action theme={t} compact bordered label="兼容设置" onPress={() => modalMode.set("api")} />
@@ -1352,70 +1447,117 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
             <Text style={{ fontSize: 11, color: t.inkSoft, userSelect: "text" }}>{`询价机制：${ps.quoteNote}`}</Text>
             <Text style={{ fontSize: 11, color: t.inkSoft, userSelect: "text" }}>{`严格过滤：${ps.omitted}`}</Text>
           </View>
-        </View>
+        </View> : <Text style={{fontSize:11,color:t.muted}}>{serviceNames[service()]+" · "+selectedModel()}</Text>}
       </View>
     );
   }
 
+  function chips(t:ThemePalette,label:string,values:readonly string[],value:string,set:(v:string)=>void) {
+    return <View style={{gap:5}}><Text style={{fontSize:11,color:t.muted}}>{label}</Text>
+      <View style={{...row,flexWrap:"wrap",gap:4}}>{values.map(v=><Action theme={t} compact bordered
+        label={v} selected={value===v} onPress={()=>set(v)} />)}</View></View>;
+  }
+
+  function renderDraft(t:ThemePalette) {
+    const detached = !bound();
+    // Keep value reactive at the native field, not at the surrounding tab.
+    const text = (f:Field) => detached ? localText()[f] : (editor.state()?.text[f] ?? "");
+    const field = (f:Field,label:string) => <Input multiline testID={detached?"model-draft-"+f:f}
+      accessibilityLabel={label} readonly={editor.busy()} value={text(f)} placeholder={f==="positive"?"描述想画的画面或想修改什么…":"排除的内容…"}
+      onCompositionChange={({composing})=> detached ? drafting.set(composing) : editor.compose(f,composing)}
+      onChange={({value})=>{if(detached){localText.update(d=>({...d,[f]:value}));ephemeral.add(selectedModel());} else editor.input(f,value);}}
+      style={{minHeight:f==="positive"?108:45,padding:8,borderRadius:9,fontSize:13,lineHeight:20,color:t.ink,backgroundColor:t.inputBg}}/>;
+    return <View style={{...panelStyle(t),gap:8}}>
+      <Text style={{fontSize:12.5,fontWeight:600,color:t.ink}}>{serviceNames[service()]+" · "+(detached?"本模型临时草稿":"项目提示词")}</Text>
+      {field("positive","创作描述")}
+      {detached && service()==="novelai" ? field("negative","负向提示词"):null}
+      {detached ? <View style={{gap:5}}>
+        <Text style={{fontSize:11,color:t.muted}}>切换不会替换项目或发送图片。载入后可与 CLI、Agent 一起编辑，并可撤销。</Text>
+        <Text style={{fontSize:11,color:t.muted,userSelect:"text"}}>{"将替换的当前提示词："+(editor.state()?.head.positive || "（空）")+"\n负向："+(editor.state()?.head.negative || "（空）")}</Text>
+        {bindVersion() !== editor.state()?.head.version ? <Action theme={t} bordered label="重新核对当前项目版本" disabled={!editor.clean() || drafting()}
+          onPress={()=>{if(editor.clean())bindVersion.set(editor.state()!.head.version);}}/>:
+          <Action theme={t} bordered label="将本模型草稿载入项目" disabled={!editor.clean() || drafting() || !localText().positive.trim()} onPress={async()=>{
+            const model=selectedModel(), d={...localText()};
+            if (await editor.activate(bindVersion(), d.positive, service()==="novelai"?d.negative:"") && model===selectedModel()) { boundModel.set(model); restorePending.set(false); ephemeral.delete(model); }
+          }}/>}
+      </View>:editor.state()?.conflicts.includes("positive") ? <View style={{gap:4}}>
+        <Text style={{fontSize:11,color:t.alert}}>{"外部版本："+editor.state()!.head.positive}</Text>
+        <Action theme={t} bordered label="保留我的" onPress={()=>editor.choose("positive","mine")}/>
+        <Action theme={t} bordered label="采用外部版本" onPress={()=>editor.choose("positive","theirs")}/>
+      </View>:null}
+    </View>;
+  }
+
+  function inputAssets(t:ThemePalette) {
+    const chosen = selectedInputs(), current=image(), max=service()==="gpt_image"?16:selectedModel()==="gemini-2.5-flash-image"?3:14;
+    return <View style={{...panelStyle(t),gap:7}}>
+      <Text style={{fontSize:12.5,fontWeight:600,color:t.ink}}>发送给{serviceNames[service()]}的参考图</Text>
+      <Text style={{fontSize:11,color:t.muted}}>只发送以下勾选的图库原图；查看画布或切换模型不会上传。</Text>
+      {chosen.map(a=><Action theme={t} compact bordered label={"移除："+a.title} onPress={()=>selectedInputs.update(l=>l.filter(x=>x.id!==a.id))}/>)}
+      <Action theme={t} compact bordered label="加入当前画布图片" disabled={!current?.assetId || chosen.some(a=>a.id===current.assetId) || chosen.length>=max}
+        onPress={()=>{const c=image(); if(c?.assetId && !selectedInputs().some(a=>a.id===c.assetId) && selectedInputs().length<max)
+          selectedInputs.update(l=>[...l,{id:c.assetId!,title:c.title}]);}}/>
+      <Action theme={t} compact bordered label="从图库选择作品" onPress={()=>{scope++;review.set(null);section.set("outputs");}}/>
+    </View>;
+  }
+
+  function liveParams(t:ThemePalette) {
+    const p=service();
+    return <View style={{...panelStyle(t),gap:11}}>
+      {chips(t,"官方模型 ID",liveModels[p],selectedModel(),v=>selectProfile(p,v))}
+      {p==="novelai"?<>
+        {chips(t,"分辨率",["832x1216","1024x1024","1216x832"],ratio(),v=>ratio.set(v as AspectRatioId))}
+        <CapsuleSlider theme={t} label="Guidance" value={cfg()} min={0} max={15} step={0.1} valueText={cfg().toFixed(1)} onChange={cfg.set}/>
+        <CapsuleSlider theme={t} label="Steps" value={steps()} min={1} max={50} step={1} valueText={String(steps())} onChange={v=>steps.set(Math.round(v))}/>
+        <Input accessibilityLabel="Seed" placeholder="留空为随机 Seed" value={seed()} onChange={({value})=>seed.set(value)}
+          onCompositionChange={({composing})=>drafting.set(composing)} style={{height:32,color:t.ink,backgroundColor:t.inputBg}}/>
+        {chips(t,"Sampler",["Euler Ancestral","DPM++ 2M SDE","DDIM"],sampler(),v=>sampler.set(v as ReturnType<typeof sampler>))}
+        {chips(t,"Noise Schedule",["karras","exponential","polyexponential"],noiseSchedule(),v=>noiseSchedule.set(v as ReturnType<typeof noiseSchedule>))}
+      </>:p==="gpt_image"?<>
+        {chips(t,"尺寸",["auto","1024x1024","1536x1024","1024x1536"],gptSize(),gptSize.set)}
+        {chips(t,"质量",["auto","low","medium","high","xhigh","max"],gptQuality(),gptQuality.set)}
+        {chips(t,"输出格式",["png","jpeg","webp"],gptFormat(),gptFormat.set)}
+      </>:<>
+        {chips(t,"画幅比例",["1:1","2:3","3:2","3:4","4:3","4:5","5:4","9:16","16:9","21:9"],googleAspect(),googleAspect.set)}
+        {selectedModel()!=="gemini-2.5-flash-image"?chips(t,"输出尺寸",["auto","1K","2K","4K"],googleSize(),googleSize.set):null}
+      </>}
+    </View>;
+  }
+
+  function liveFooter(t:ThemePalette) {
+    const r=review();
+    const offer=Studio.imageOffer(service());
+    return <View style={{gap:6}}>
+      <Text style={{fontSize:11,color:offer.configured?t.muted:t.alert,userSelect:"text"}}>{(offer.label || serviceNames[service()]+" 官方")+" · "+offer.message}</Text>
+      {r?<View style={{...panelStyle(t),gap:6}}>
+        <Text style={{fontSize:12,fontWeight:600,color:t.ink}}>确认发送到 {serviceNames[service()]} 官方 · 1 次请求</Text>
+        <Scroll style={{maxHeight:110}} contentStyle={{gap:3}}>
+          <Text style={{fontSize:11,color:t.ink,userSelect:"text"}}>{r.request.model+"\n"+r.request.positive+(r.request.negative?"\n负向："+r.request.negative:"")+"\n图片："+(r.inputs || "不发送图片")+"\n"+r.quote}</Text>
+          <Text style={{fontSize:10,color:t.muted,userSelect:"text"}}>{JSON.stringify(r.request)}</Text>
+        </Scroll>
+        <View style={{...row,gap:6}}><Action theme={t} compact bordered label="取消发送" onPress={()=>review.set(null)}/>
+          <Action theme={t} compact primary label="授权并发送一次" disabled={running() || !editor.clean() || editing()} onPress={()=>void dispatchGeneration()}/></View>
+      </View>:<Action theme={t} primary pill label={running()?"等待实际结果…":"生成图像"}
+        disabled={preparing() || running() || !offer.configured || !bound() || !editor.clean() || editing() || !editor.state()?.head.positive.trim()}
+        onPress={()=>void prepareGeneration()}/>}
+      {pendingSaves().map(id=><Action theme={t} compact bordered label={"选择待保存："+id} onPress={()=>recoveryId.set(id)}/>)}
+      {!recoveryId() && !running() && !r ? <Action theme={t} compact label="检查本地待保存项" onPress={async()=>{
+        try {const ids=await props.studio.pendingImageSaves(); if(!disposed) {pendingSaves.set(ids); generationNote.set(ids.length?"已找到暂存原图；选择对应记录以恢复保存":"没有待恢复的暂存原图");}}
+        catch {if(!disposed)generationNote.set("读取本地待保存项失败；没有发送请求");}
+      }}/>:null}
+      {recoveryId()?<Action theme={t} compact bordered label="仅核对或恢复本地保存" disabled={running()} onPress={async()=>{
+        if (running()) return; running.set(true);
+        try { const saved=await props.studio.resumeImageSave(recoveryId());
+          if(!disposed) {generationNote.set(saved.message); if(saved.card){pendingSaves.update(ids=>ids.filter(id=>id!==recoveryId()));recoveryId.set("");}}
+        } catch {if(!disposed) generationNote.set("未找到可恢复的本地回执；没有重新发送");}
+        finally {if(!disposed) running.set(false);}
+      }}/>:null}
+      {generationNote()?<Text style={{fontSize:11,color:t.inkSoft,userSelect:"text"}}>{generationNote()}</Text>:null}
+    </View>;
+  }
+
   // ===== Right Single Inspector (always open in Illustration & Comic) =====
   function renderRightInspector(t: ThemePalette) {
-    // Comic workspace panel (when assistant is closed)
-    if (section() === "comic" && !assistantOpen()) {
-      const shot = activeShot();
-      return (
-        <View
-          style={{
-            ...island(t, 18),
-            width: t.inspectorWidth,
-            marginTop: 10,
-            marginRight: 12,
-            marginBottom: 12,
-            overflow: "hidden",
-          }}
-        >
-          <View style={{ padding: 12, borderBottomWidth: 1, borderColor: t.edge }}>
-            <Text style={{ fontSize: 13, fontWeight: 600, color: t.ink }}>{`分镜 ${shot.code} · ${shot.title}`}</Text>
-          </View>
-          <Scroll style={{ flex: 1 }} contentStyle={{ padding: 10, gap: 10 }}>
-            <View style={panelStyle(t)}>
-              <View style={{ ...row, justifyContent: "space-between" }}>
-                <Text style={{ fontSize: 12.5, fontWeight: 600, color: t.ink }}>画面与镜头备注</Text>
-                <Text style={{ fontSize: 11, color: t.muted }}>本地自动保存</Text>
-              </View>
-              <Input
-                multiline
-                accessibilityLabel="分镜备注"
-                value={shot.note}
-                onChange={({ value }) => shots.update(l => l.map(s => s.id === shot.id ? { ...s, note: value } : s))}
-                style={{
-                  minHeight: 110,
-                  padding: 8,
-                  borderRadius: 9,
-                  borderWidth: 1,
-                  borderColor: t.edge,
-                  backgroundColor: t.inputBg,
-                  fontSize: 12.5,
-                  color: t.ink,
-                }}
-              />
-              <View style={{ ...row, justifyContent: "flex-end" }}>
-                <Action theme={t} compact primary label="保存分镜备注" onPress={() => showToast("分镜备注已保存到本地")} />
-              </View>
-            </View>
-            <View style={panelStyle(t)}>
-              <Text style={{ fontSize: 12.5, fontWeight: 600, color: t.ink }}>对白气泡（快速定位）</Text>
-              <Text style={{ fontSize: 11.5, color: t.muted }}>当前分镜支持方向微调与 4K 导出。</Text>
-              <View style={row}>
-                <Action theme={t} compact bordered label="上移" onPress={() => showToast("已执行：对白气泡上移")} />
-                <Action theme={t} compact bordered label="下移" onPress={() => showToast("已执行：对白气泡下移")} />
-                <Action theme={t} compact bordered label="导出 4K PNG" onPress={() => showToast("请通过 CLI 或导出工具执行 4K 导出")} />
-              </View>
-            </View>
-          </Scroll>
-        </View>
-      );
-    }
-
     // In-place Assistant View (replaces inspector, never side-by-side)
     if (assistantOpen()) {
       return (
@@ -1434,12 +1576,12 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               <Text style={{ fontSize: 13.5, fontWeight: 600, color: t.ink }}>创作助手</Text>
               <Action theme={t} compact bordered label="返回工作栏" onPress={() => assistantOpen.set(false)} />
             </View>
-            <Text style={{ fontSize: 11, color: t.muted }}>{`当前对象：插画工作台 · ${MODEL_LABELS[naiModel()]}`}</Text>
+            <Text style={{ fontSize: 11, color: t.muted }}>{`当前对象：插画工作台 · ${props.sample ? MODEL_LABELS[naiModel()] : selectedModel()}`}</Text>
           </View>
           <View style={{ flex: 1, padding: 12, gap: 10 }}>
             <View style={panelStyle(t)}>
               <Text style={{ fontSize: 12.5, fontWeight: 600, color: t.ink }}>离线写词档案</Text>
-              <Segmented
+              {props.sample ? <Segmented
                 theme={t}
                 value={writerModel()}
                 items={[
@@ -1447,7 +1589,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                   { id: "anima", label: "Anima", disabled: editor.busy() || running() },
                 ]}
                 onChange={v => writerModel.set(v)}
-              />
+              /> : <Text style={{fontSize:11,color:t.muted}}>{service()==="novelai"?"NovelAI 标签写词":"自然语言写词"}</Text>}
               <Input
                 testID="brief"
                 accessibilityLabel="写词要求"
@@ -1455,7 +1597,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                 value={brief()}
                 autoCorrect={false}
                 autoCapitalize="none"
-                placeholder={"质量：masterpiece\n画师：\n角色：\n主体：\n标签：\n负面："}
+                placeholder={props.sample || service()==="novelai" ? "质量：masterpiece\n画师：\n角色：\n主体：\n标签：\n负面：" : "主体：描述画面和创作意图"}
                 onCompositionChange={({ composing }) => drafting.set(composing)}
                 onChange={({ value }) => brief.set(value)}
                 style={{
@@ -1475,12 +1617,13 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                 primary
                 pill
                 label="填写提示词"
-                disabled={!editor.clean() || !brief().trim() || drafting() || running()}
+                disabled={!editor.clean() || !brief().trim() || drafting() || running() || (!props.sample && !bound())}
                 onPress={() => {
-                  editor.brief(writerModel(), brief());
+                  if (!props.sample && !bound()) return;
+                  editor.brief(props.sample ? writerModel() : service()==="novelai" ? "novelai" : "natural", brief());
                   assistantOpen.set(false);
                   inspectorTab.set("prompt");
-                  showToast("已将离线写词结果写入提示词");
+                  // Session surfaces the actual write acknowledgement or conflict.
                 }}
               />
             </View>
@@ -1518,6 +1661,10 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
           overflow: "hidden",
         }}
       >
+        {!props.sample ? <View style={{paddingHorizontal:10,paddingTop:8}}>
+          <Segmented theme={t} value={service()} items={(Object.keys(serviceNames) as Service[]).map(s=>({id:s,label:serviceNames[s],disabled:editing() || running() || !editor.clean()}))}
+            onChange={s=>selectProfile(s,selectedModels()[s])}/>
+        </View>:null}
         {/* 4-Tab Segmented Header */}
         <View style={{ padding: 10, borderBottomWidth: 1, borderColor: t.edge }}>
           <Segmented
@@ -1525,7 +1672,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
             value={inspectorTab()}
             items={[
               { id: "prompt", label: "提示词" },
-              { id: "refs", label: "角色", badge: activeRefCount },
+              { id: "refs", label: service()==="novelai" ? "角色" : "参考图", badge: service()==="novelai" ? activeRefCount : selectedInputs().length },
               { id: "params", label: "参数" },
               { id: "props", label: "属性" },
             ]}
@@ -1536,11 +1683,11 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
         {/* Scrollable Tab Body (isolated reactive scope so footer/status changes never remount Input) */}
         <Scroll style={{ flex: 1 }} contentStyle={{ padding: 10, paddingBottom: 14 }}>
           {() => inspectorTab() === "prompt"
-            ? renderPromptTab(t)
+            ? (props.sample || (bound() && service()==="novelai") ? renderPromptTab(t) : renderDraft(t))
             : inspectorTab() === "refs"
-              ? renderRefsTab(t)
+              ? (service()==="novelai" ? renderRefsTab(t) : inputAssets(t))
               : inspectorTab() === "params"
-                ? renderParamsTab(t)
+                ? (props.sample ? renderParamsTab(t) : liveParams(t))
                 : renderPropsTab(t)}
         </Scroll>
 
@@ -1554,7 +1701,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
             gap: 7,
           }}
         >
-          <View style={{ ...row, justifyContent: "space-between" }}>
+          {props.sample ? <View style={{ ...row, justifyContent: "space-between" }}>
             <Text style={{ fontSize: 11, color: t.muted }}>
               {`${GATEWAY_PROFILES[gateway()].short} · ${genOp() === "t2i" ? "文生图" : genOp() === "i2i" ? "图生图" : "局部重绘"} · ${cost.shownSamples} 张 · ${cost.shownSteps} 步`}
             </Text>
@@ -1570,7 +1717,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                 {cost.text}
               </Text>
             </View>
-          </View>
+          </View> : null}
 
           {props.sample ? (
             <View style={{ gap: 5 }}>
@@ -1598,25 +1745,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                 </Text>
               </Button>
             </View>
-          ) : (
-            <Button
-              accessibilityLabel={genOp() === "inpaint" ? "局部重绘图像" : "生成图像"}
-              onPress={() => showToast(`离线规则校验通过 · ${GATEWAY_PROFILES[gateway()].name} (${cost.text})`)}
-              style={{
-                height: 38,
-                borderRadius: 999,
-                backgroundColor: t.purple,
-                backgroundImage: t.purpleGrad,
-                alignItems: "center",
-                justifyContent: "center",
-                boxShadow: "0 6px 16px rgba(104, 88, 220, 0.28)",
-              }}
-            >
-              <Text style={{ fontSize: 13.5, fontWeight: 600, color: "#FFFFFF" }}>
-                {genOp() === "inpaint" ? "局部重绘图像" : "生成图像"}
-              </Text>
-            </Button>
-          )}
+          ) : liveFooter(t)}
         </View>
       </View>
     );
@@ -1625,8 +1754,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   // ===== Central Canvas Stage (Illustration & Comic) =====
   function renderCanvasStage(t: ThemePalette) {
     const art = activeArt();
-    const shot = activeShot();
-    const variant = section() === "comic" ? shot.variant : art.variant;
+    const variant = art.variant;
     const frameW = ratio() === "1216x832" ? 360 : ratio() === "1024x1024" ? 300 : 268;
     const frameH = ratio() === "1216x832" ? 248 : ratio() === "1024x1024" ? 300 : 374;
 
@@ -1676,7 +1804,8 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               compact
               pill
               selected={directorOpen()}
-              label="Director 工具"
+              disabled={!props.sample}
+              label={props.sample ? "Director 工具" : "Director 工具（未接入）"}
               onPress={() => directorOpen.update(v => !v)}
             />
           </View>
@@ -1765,6 +1894,11 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                 style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 12 }}
               />
             </View>
+          ) : !props.sample ? (
+            <View style={{ alignItems:"center", gap:8 }}>
+              <Text style={{fontSize:14,color:t.muted}}>{image() ? "此图没有可用预览" : "画布尚未选择作品"}</Text>
+              <Action theme={t} compact bordered label="从资产中心选择预览" disabled={editing()} onPress={() => section.set("outputs")} />
+            </View>
           ) : (
             <View
               style={{
@@ -1826,7 +1960,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
             }}
           >
             <View style={{ ...row, gap: 7 }}>
-              {artworks().map(a => {
+              {(props.sample ? artworks() : []).map(a => {
                 const active = a.id === activeArtId();
                 return (
                   <Button
@@ -1847,13 +1981,13 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
             <View style={{ ...row, gap: 8 }}>
               <View style={{ alignItems: "flex-end" }}>
                 <Text style={{ fontSize: 12, fontWeight: 600, color: t.ink }}>
-                  {image()?.title ?? art.name}
+                  {image()?.title ?? (props.sample ? art.name : "未选择作品")}
                 </Text>
                 <Text style={{ fontSize: 11, color: t.muted }}>
-                  {`${MODEL_LABELS[art.model]} · ${art.ratio.replace("x", "×")}`}
+                  {history() ? history()!.model : image() || !props.sample ? "此图无可套用参数" : `${MODEL_LABELS[art.model]} · ${art.ratio.replace("x", "×")}`}
                 </Text>
               </View>
-              <Action theme={t} compact primary label="套用参数" onPress={() => applyArtParams(art)} />
+              <Action theme={t} compact primary label="套用参数" disabled={props.sample?image()!==null:!history() || !editor.clean() || editing() || running()} onPress={() => props.sample?applyArtParams(art):restoreHistory()} />
             </View>
           </View>
         ) : null}
@@ -2182,8 +2316,8 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               {mode === "api" || mode === "all" ? (
                 <View style={{ gap: 10 }}>
                   <View style={{ ...row, justifyContent: "space-between" }}>
-                    <Text style={{ fontSize: 12, color: t.muted }}>仅兼容以下 3 个生图接口</Text>
-                    <Text style={{ fontSize: 11.5, fontWeight: 600, color: t.ink }}>实时适配规则与计费</Text>
+                    <Text style={{ fontSize: 12, color: t.muted }}>NovelAI 渠道资料</Text>
+                    <Text style={{ fontSize: 11.5, fontWeight: 600, color: t.ink }}>离线规则，不是实时报价</Text>
                   </View>
                   <View style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
                     {(["official", "langbai", "yesnai"] as NovelAiGateway[]).map(id => {
@@ -2193,6 +2327,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                         <Button
                           accessibilityLabel={p.name}
                           selected={active}
+                          disabled={!props.sample && id !== "official"}
                           onPress={() => selectGateway(id)}
                           style={{
                             borderRadius: 14,
@@ -2232,7 +2367,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                       <IosSwitch theme={t} checked={strictSchemaFilter()} label="严格校验" onChange={v => strictSchemaFilter.set(v)} />
                     </View>
                     <View style={{ ...row, justifyContent: "space-between" }}>
-                      <Text style={{ fontSize: 11.5, color: t.inkSoft, flex: 1 }}>生图前自动调用中转询价端点（0 扣费预估）</Text>
+                      <Text style={{ fontSize: 11.5, color: t.inkSoft, flex: 1 }}>中转询价规则预览（不发起请求）</Text>
                       <IosSwitch theme={t} checked={quoteBeforeGenerate()} label="中转询价" onChange={v => quoteBeforeGenerate.set(v)} />
                     </View>
                   </View>
@@ -2240,7 +2375,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               ) : null}
 
               <Text style={{ fontSize: 11, color: t.muted, lineHeight: 16 }}>
-                三家均支持 Director 工具（/augment-image）与独立放大（/upscale）；切换站点后，「参数 / 角色 / 属性」与底部估算会立即按各站规则联动。
+                中转渠道与 Director 为离线规则参考，未开放真实调用。正式生成使用所选官方服务，密钥和预算由本机 Rust 后端管理。
               </Text>
             </Scroll>
           </View>
@@ -2254,7 +2389,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     const t = theme();
     const navValue: "illustration" | "comic" | "style" | "outputs" =
       section() === "materials" ? "outputs" : section() as "illustration" | "comic" | "style" | "outputs";
-    const isCanvasWs = section() === "illustration" || section() === "comic";
+    const isCanvasWs = section() === "illustration";
     const showRight = isCanvasWs || assistantOpen();
 
     return (
@@ -2310,7 +2445,8 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
             ]}
             onChange={v => {
               section.set(v);
-              if (v === "style" || v === "outputs") assistantOpen.set(false);
+              scope++; review.set(null);
+              if (v !== "illustration") assistantOpen.set(false);
             }}
           />
 
@@ -2321,7 +2457,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               bordered
               selected={assistantOpen()}
               label="创作助手"
-              disabled={editing()}
+              disabled={editing() || section() === "comic" || (!props.sample && !bound())}
               onPress={() => assistantOpen.update(v => !v)}
             />
             <Action
@@ -2359,14 +2495,14 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               borderColor: t.alertEdge,
             }}
           >
-            <Text style={{ fontSize: 12, color: t.alert, flex: 1 }}>还有未保存的内容</Text>
+            <Text style={{ fontSize: 12, color: t.alert, flex: 1 }}>{ephemeral.size || restorePending() ? "其他模型的临时草稿尚未保存，关闭将丢弃。" : "还有未保存的内容"}</Text>
             <Action theme={t} compact bordered label="继续编辑" onPress={() => confirmClose.set(false)} />
             <Action
               theme={t}
               compact
               primary
               label="放弃未保存内容并关闭"
-              disabled={editor.busy() || editing() || running()}
+              disabled={editor.busy() || editor.composing() !== null || drafting() || running()}
               onPress={close}
             />
           </View>
@@ -2374,84 +2510,23 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
 
         {/* Main Workspace Body */}
         <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
-          {/* Comic Left Storyboard Sidebar (B0) */}
-          {section() === "comic" ? (
-            <View
-              style={{
-                ...island(t, 18),
-                width: 224,
-                marginTop: 10,
-                marginLeft: 12,
-                marginBottom: 12,
-                overflow: "hidden",
-              }}
-            >
-              <View style={{ ...row, justifyContent: "space-between", padding: 11, borderBottomWidth: 1, borderColor: t.edge }}>
-                <Text style={{ fontSize: 12.5, fontWeight: 600, color: t.ink }}>第一幕 · 雨夜站台</Text>
-                <Action
-                  theme={t}
-                  compact
-                  bordered
-                  label="+ 分镜"
-                  onPress={() => {
-                    const n = shots().length + 1;
-                    const id = "shot-" + n;
-                    shots.update(l => [
-                      ...l,
-                      { id, code: String(n).padStart(2, "0"), title: `新建分镜 ${n}`, variant: "forest", note: "在这里填写画面、镜头或对白备注。" },
-                    ]);
-                    activeShotId.set(id);
-                    showToast(`已新建分镜 ${String(n).padStart(2, "0")}`);
-                  }}
-                />
-              </View>
-              <Scroll style={{ flex: 1 }} contentStyle={{ padding: 9, gap: 8 }}>
-                {shots().map(s => {
-                  const active = s.id === activeShotId();
-                  return (
-                    <Button
-                      accessibilityLabel={`分镜 ${s.code} ${s.title}`}
-                      selected={active}
-                      onPress={() => activeShotId.set(s.id)}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 9,
-                        padding: 7,
-                        borderRadius: 11,
-                        borderWidth: 1,
-                        borderColor: active ? t.purple : t.edge,
-                        backgroundColor: active ? t.tint : t.cardBg,
-                      }}
-                    >
-                      <ArtSwatch variant={s.variant} width={40} height={48} radius={6} />
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={{ fontSize: 12, fontWeight: 600, color: t.ink }}>{`分镜 ${s.code}`}</Text>
-                        <Text style={{ fontSize: 11, color: t.muted }}>{s.title}</Text>
-                      </View>
-                    </Button>
-                  );
-                })}
-              </Scroll>
-            </View>
-          ) : null}
-
           {/* Center Canvas or Full-Width Style / Assets Catalog (isolated reactive scope) */}
-          {() => isCanvasWs ? (
+          {() => section() === "comic" ? <ComicWorkspace studio={props.studio} theme={t} onDirty={v=>comicDirty.set(v)} /> : isCanvasWs ? (
             renderCanvasStage(t)
           ) : (
             <Catalog
               studio={props.studio}
               section={section()}
               theme={t}
-              selectSection={section.set}
+              selectSection={s=>{scope++;review.set(null);section.set(s);}}
               preview={item => {
-                image.set(item);
+                scope++; review.set(null); image.set(item);
                 result.set("");
                 compareOpen.set(false);
                 section.set("illustration");
               }}
               applyStyle={(styleCode, title) => {
+                if (!props.sample && (service() !== "novelai" || !bound() || !editor.clean())) {showToast("先载入并保存 NovelAI 提示词，再套用画师串");return;}
                 const cur = editor.state()?.text.positive ?? "";
                 editor.input("positive", cur ? `${styleCode}, ${cur}` : styleCode);
                 section.set("illustration");
@@ -2509,7 +2584,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       backdrop="window"
       closeOnPress={false}
       onClosePress={() => {
-        if (editing() || editor.busy() || editor.pending() || brief().trim() || running()) confirmClose.set(true);
+        if (editing() || editor.busy() || editor.pending() || ephemeral.size || restorePending() || brief().trim() || running()) confirmClose.set(true);
         else close();
       }}
     >

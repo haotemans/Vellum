@@ -17,8 +17,8 @@ cargo test --locked -p huige-core -p huige-agent -p huige-provider -p huige-cli
 
 if [ "$with_nsh" = 1 ]; then
   case "$(nsh --version)" in
-    'nsh 0.9.0'|'nsh 0.9.0 '*) ;;
-    *) printf 'Expected official nsh 0.9.0; see apps/workbench/README.md\n' >&2; exit 2 ;;
+    'nsh 0.10.1'|'nsh 0.10.1 '*) ;;
+    *) printf 'Expected official nsh 0.10.1; see apps/workbench/README.md\n' >&2; exit 2 ;;
   esac
   cd "$root/apps/workbench"
   nsh build

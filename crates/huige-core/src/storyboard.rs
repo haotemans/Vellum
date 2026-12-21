@@ -1,5 +1,6 @@
 //! Local storyboard outline. Sample-page artwork/dialogue are separate from user drafts.
 pub mod outline;
+mod identity;
 use serde::{Deserialize, Serialize};
 use rusqlite::{Connection, OptionalExtension, params};
 use crate::panel_canvas::PanelCanvas;
@@ -18,6 +19,10 @@ pub struct Storyboard {
 #[serde(deny_unknown_fields)]
 pub struct Scene {
     pub panels: Vec<String>,
+    // New workbench panels carry their identity in the same board and undo journal.
+    // Legacy panels continue to load with no rewrite on open.
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
+    panel_ids: BTreeMap<usize,String>,
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
     canvases: BTreeMap<usize,PanelCanvas>,
 }
@@ -28,7 +33,7 @@ impl Storyboard {
     pub fn add_scene(&mut self) -> io::Result<(usize, usize)> {
         if self.scenes.len() >= MAX_SCENES { return Err(invalid("已达到幕数上限")); }
         let index = self.scenes.len();
-        self.scenes.push(Scene { panels: vec![String::new()], canvases:BTreeMap::new() });
+        self.scenes.push(Scene { panels: vec![String::new()], panel_ids:BTreeMap::new(), canvases:BTreeMap::new() });
         Ok((index, 0))
     }
 
@@ -88,6 +93,7 @@ impl Storyboard {
             return Err(invalid("本幕已被修改，不会撤销以免覆盖新内容"));
         }
         scene.panels.truncate(length);
+        scene.panel_ids.retain(|p,_|*p<length);
         scene.canvases.retain(|p,_|*p<length);
         Ok(())
     }
@@ -104,14 +110,19 @@ impl Storyboard {
             .optional().map_err(db_error)?;
         let Some(value) = value else { return Ok(Self::default()); };
         let result: Self = serde_json::from_str(&value).map_err(io::Error::other)?;
-        if result.scenes.len() > MAX_SCENES || result.scenes.iter().any(|scene| {
+        result.validate()?;
+        Ok(result)
+    }
+
+    fn validate(&self) -> io::Result<()> {
+        if !self.valid_identities() || self.scenes.len() > MAX_SCENES || self.scenes.iter().any(|scene| {
             scene.panels.is_empty() || scene.panels.len() > MAX_PANELS ||
                 scene.panels.iter().any(|note| note.chars().count() > MAX_NOTE) ||
                 scene.canvases.iter().any(|(&p,c)|p>=scene.panels.len()||c.validate().is_err())
         }) {
             return Err(invalid("分镜草稿格式无效"));
         }
-        Ok(result)
+        Ok(())
     }
 
     pub fn save(&self, path: &Path, expected: &Self) -> io::Result<()> {
@@ -119,6 +130,7 @@ impl Storyboard {
     }
 
     pub(crate) fn write(&self,tx:&Connection)->io::Result<()> {
+        self.validate()?;
         tx.execute("INSERT INTO storyboard (id, payload) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
             params![serde_json::to_string(self).map_err(io::Error::other)?]).map_err(db_error)?;
         Ok(())
