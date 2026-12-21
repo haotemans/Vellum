@@ -223,11 +223,12 @@ export const colors = {
   purple: "#6858DC", tint: "rgba(104, 88, 220, 0.13)", wash: "#F5F5F7", alert: "#925016",
 };
 
-export function glassIslandStyle(t: ThemePalette, radius = 18): ViewStyle {
+export function glassIslandStyle(t: ThemePalette, radius = 18, flat = false): ViewStyle {
   return {
-    backgroundColor: t.glass,
-    backdropFilter: "blur(36px)",
-    glassEffect: "regular",
+    // Overlapping backdrop filters expand a thumb's dirty region across the window.
+    backgroundColor: flat ? t.glassStrong : t.glass,
+    backdropFilter: flat ? undefined : "blur(36px)",
+    glassEffect: flat ? undefined : "regular",
     borderWidth: 1,
     borderColor: t.glassBorder,
     borderRadius: radius,
@@ -495,8 +496,8 @@ export function CapsuleSlider(props: {
           if (typeof value === "number") props.onChangeEnd?.(value);
         }}
         style={{ width: "100%", height: h }}
-        trackStyle={{ width: "100%", height: h, justifyContent: "center" }}
-        indicatorStyle={{ width: "100%", height: h, borderRadius: h >= 44 ? 16 : 11, overflow: "hidden" }}
+        trackStyle={{ width: "100%", height: h, justifyContent: "center", paddingHorizontal: h >= 44 ? 4 : 0 }}
+        indicatorStyle={{ width: "100%", height: h, borderRadius: h >= 44 ? 16 : 11, overflow: h >= 44 ? "visible" : "hidden" }}
         rangeStyle={{
           height: h,
           borderRadius: h >= 44 ? 16 : 11,

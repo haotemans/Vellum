@@ -1,4 +1,4 @@
-import { cleanup, computed, Image, keymap, Overlay, Scroll, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, Image, keymap, Overlay, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import type { Card, Studio } from "huige-native";
@@ -33,6 +33,7 @@ import {
   MODEL_LABELS,
   parsePromptTokens,
   parseWeightInput,
+  roundWeight,
   updatePromptTokenWeight,
   WEIGHT_LIMIT,
   WEIGHT_STEP,
@@ -215,6 +216,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     const sel = activeToken();
     return sel ? editor.state()?.text[sel.field] : undefined;
   });
+  const island = (t: ThemePalette, radius: number) => glassIslandStyle(t, radius, !!activeToken());
   const promptRawMode = signal(false);
   const ucPreset = signal<"heavy" | "light" | "none">("heavy");
   const tagZh = signal(false);
@@ -364,6 +366,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   // ===== Tokenized Prompt Card (Positive / Negative) =====
   function promptCard(field: Field, t: ThemePalette) {
     const isPos = field === "positive";
+    const promptText = computed(() => editor.state()?.text[field] ?? "");
     const conflict = () => editor.state()?.conflicts.includes(field);
     const v5MedLocked = () => !isPos && naiModel() === "v5_full" && effort() === "medium";
 
@@ -420,7 +423,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
 
         {() => {
           if (promptRawMode()) return null;
-          const tokens = parsePromptTokens(editor.state()?.text[field] ?? "");
+          const tokens = parsePromptTokens(promptText());
           if (!tokens.length) return null;
           return (
             <View style={{ ...row, flexWrap: "wrap", gap: 5, opacity: v5MedLocked() ? 0.45 : 1 }}>
@@ -1362,7 +1365,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       return (
         <View
           style={{
-            ...glassIslandStyle(t, 18),
+            ...island(t, 18),
             width: t.inspectorWidth,
             marginTop: 10,
             marginRight: 12,
@@ -1418,7 +1421,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       return (
         <View
           style={{
-            ...glassIslandStyle(t, 18),
+            ...island(t, 18),
             width: t.inspectorWidth,
             marginTop: 10,
             marginRight: 12,
@@ -1507,7 +1510,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     return (
       <View
         style={{
-          ...glassIslandStyle(t, 18),
+          ...island(t, 18),
           width: t.inspectorWidth,
           marginTop: 10,
           marginRight: 12,
@@ -1633,7 +1636,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
         <View style={{ alignItems: "center", zIndex: 20 }}>
           <View
             style={{
-              ...glassIslandStyle(t, 999),
+              ...island(t, 999),
               flexDirection: "row",
               alignItems: "center",
               paddingHorizontal: 8,
@@ -1684,7 +1687,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
           <View style={{ alignItems: "center", zIndex: 25 }}>
             <View
               style={{
-                ...glassIslandStyle(t, 20),
+                ...island(t, 20),
                 backgroundColor: t.glassStrong,
                 width: 344,
                 padding: 12,
@@ -1814,7 +1817,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
         {section() === "illustration" ? (
           <View
             style={{
-              ...glassIslandStyle(t, 14),
+              ...island(t, 14),
               flexDirection: "row",
               alignItems: "center",
               justifyContent: "space-between",
@@ -1862,18 +1865,30 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   function renderWeightPopover(t: ThemePalette) {
     const sel = activeToken();
     if (!sel) return null;
-    const raw = activePrompt() ?? "";
+    // Keep the native slider mounted through our own edits. A different source
+    // invalidates the index, so a late release must not overwrite it.
+    let raw = untracked(activePrompt) ?? "";
+    effect(() => {
+      if (activeToken() === sel && activePrompt() !== raw) activeToken.set(null);
+    });
     const tokens = parsePromptTokens(raw);
     const tok = tokens[sel.index];
     if (!tok) return null;
 
+    const committed = signal(tok.weight);
     const preview = signal(tok.weight);
+    const atDefault = computed(() => preview() === 1);
     const draft = signal<string | null>(null);
     const setW = (nextW: number) => {
       draft.set(null);
       if (activeToken() !== sel || activePrompt() !== raw) return;
+      nextW = roundWeight(nextW);
       const updated = updatePromptTokenWeight(raw, sel.index, nextW);
-      if (updated !== raw) editor.input(sel.field, updated);
+      committed.set(nextW);
+      preview.set(nextW);
+      if (updated === raw) return;
+      raw = updated;
+      editor.input(sel.field, updated);
     };
     const finishTyping = () => {
       const text = draft();
@@ -1910,12 +1925,10 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               width: 316,
               padding: 16,
               borderRadius: 26,
-              backgroundColor: t.glassStrong,
-              backdropFilter: "blur(44px)",
-              glassEffect: "regular",
+              backgroundColor: t.paper,
               borderWidth: 1,
               borderColor: t.glassBorder,
-              boxShadow: "0 24px 56px rgba(24, 20, 48, 0.24)",
+              boxShadow: "0 8px 24px rgba(24, 20, 48, 0.15)",
               gap: 13,
               zIndex: 2,
             }}
@@ -1953,7 +1966,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                   pill
                   bordered
                   label="1×"
-                  disabled={preview() === 1}
+                  disabled={atDefault()}
                   onPress={() => { setW(1.0); showToast("已恢复默认权重 1.00×"); }}
                 />
                 <Action
@@ -1975,8 +1988,8 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
             <View style={{ ...row, gap: 8 }}>
               <Button
                 accessibilityLabel={`减少权重 ${WEIGHT_STEP}`}
-                disabled={tok.weight <= -WEIGHT_LIMIT}
-                onPress={() => setW(tok.weight - WEIGHT_STEP)}
+                disabled={committed() <= -WEIGHT_LIMIT}
+                onPress={() => setW(committed() - WEIGHT_STEP)}
                 style={{
                   width: 34,
                   height: 34,
@@ -1999,17 +2012,17 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                   accessibilityLabel="提示词权重"
                   valueText=""
                   value={preview()}
-                  min={tok.weight < 0 ? -WEIGHT_LIMIT : 0}
-                  max={tok.weight > 2 ? WEIGHT_LIMIT : 2}
+                  min={committed() < 0 ? -WEIGHT_LIMIT : 0}
+                  max={committed() > 2 ? WEIGHT_LIMIT : 2}
                   step={WEIGHT_STEP}
-                  onChange={v => preview.set(Math.round(v * 100) / 100)}
+                  onChange={v => preview.set(roundWeight(v))}
                   onChangeEnd={setW}
                 />
               </View>
               <Button
                 accessibilityLabel={`增加权重 ${WEIGHT_STEP}`}
-                disabled={tok.weight >= WEIGHT_LIMIT}
-                onPress={() => setW(tok.weight + WEIGHT_STEP)}
+                disabled={committed() >= WEIGHT_LIMIT}
+                onPress={() => setW(committed() + WEIGHT_STEP)}
                 style={{
                   width: 34,
                   height: 34,
@@ -2029,7 +2042,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
             {/* 4 Preset Pills */}
             <View style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6 }}>
               {[0.7, 1.0, 1.25, 1.5].map(w => {
-                const active = () => preview() === w;
+                const active = computed(() => preview() === w);
                 return (
                   <Button
                     accessibilityLabel={`设为 ${w.toFixed(2)} 倍`}
@@ -2256,7 +2269,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
         {/* Floating Centered Liquid Glass Topbar (A1 — NO red/yellow/green window dots) */}
         <View
           style={{
-            ...glassIslandStyle(t, 16),
+            ...island(t, 16),
             marginTop: 10,
             marginHorizontal: 12,
             height: 46,
@@ -2334,7 +2347,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
         {confirmClose() ? (
           <View
             style={{
-              ...glassIslandStyle(t, 12),
+              ...island(t, 12),
               marginTop: 8,
               marginHorizontal: 12,
               paddingHorizontal: 12,
@@ -2365,7 +2378,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
           {section() === "comic" ? (
             <View
               style={{
-                ...glassIslandStyle(t, 18),
+                ...island(t, 18),
                 width: 224,
                 marginTop: 10,
                 marginLeft: 12,

@@ -268,7 +268,7 @@ export interface PromptToken {
 export const WEIGHT_STEP = 0.01;
 export const WEIGHT_LIMIT = 3;
 
-function roundWeight(value: number): number {
+export function roundWeight(value: number): number {
   return Math.round(Math.max(-WEIGHT_LIMIT, Math.min(WEIGHT_LIMIT, value)) * 100) / 100;
 }
 

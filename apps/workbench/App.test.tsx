@@ -76,6 +76,14 @@ test("artist weight popover steps, drags, accepts exact values and resets", asyn
   expect(app.value("positive")).toBe("0.71::artist:ciloranko::, fog");
   await app.drag("label:提示词权重", { x: 160 });
   expect(app.value("positive")).toBe("2.00::artist:ciloranko::, fog");
+  // Reverse immediately on the same control, then keep dragging after autosave.
+  await app.drag("label:提示词权重", { x: -135 });
+  const low = Number(app.value("weight-value"));
+  expect(low > 0 && low < 1).toBe(true);
+  expect(app.value("positive")).toBe(`${low.toFixed(2)}::artist:ciloranko::, fog`);
+  await app.wait(500);
+  await app.drag("label:提示词权重", { x: 180 });
+  expect(app.value("positive")).toBe("2.00::artist:ciloranko::, fog");
   await app.clear("weight-value");
   await app.type("weight-value", "3.01");
   await app.submit("weight-value");
