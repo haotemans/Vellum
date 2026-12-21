@@ -432,6 +432,32 @@ impl Studio {
         if let Ok(mut session) = self.agent.lock() { session.outcome(applied); }
     }
 
+    /// Local generation and assistant history. No credentials or original bytes.
+    pub async fn activity(this: Instance<Self>) -> Result<String,String>{
+        run(this,|ws|{
+            let db=huige_core::sync::activity::Activity::open(&ws.data_root()?)?;
+            Ok(db.snapshot(ws.store()?)?.to_string())
+        }).await
+    }
+
+    /// Save a versioned rating and favourite for a published work.
+    pub async fn rate_work(this: Instance<Self>,asset:String,fav:bool,stars:u32,version:String)->Result<String,String>{
+        run(this,move |ws|{
+            let mut db=huige_core::sync::activity::Activity::open(&ws.data_root()?)?;
+            Ok(db.mark(ws.store()?,&asset,fav,stars,revision(&version)?,"gui")?.to_string())
+        }).await
+    }
+
+    /// Load one managed preview only when a page is shown.
+    pub async fn work_preview(this:Instance<Self>,asset:String)->Result<Card,String>{
+        run(this,move |ws|{
+            let gallery=huige_core::gallery::Gallery::new(ws.data_root()?);
+            let item=gallery.managed_item(&asset)?;
+            Ok(Card{title:item.name,asset_id:Some(asset),thumbnail:shelf::thumbnail(&item.thumbnail),
+                detail:format!("{} × {}",item.width,item.height)})
+        }).await
+    }
+
     /// Read a page of storyboard, artist-presets or gallery metadata.
     pub async fn shelf(
         this: Instance<Self>,

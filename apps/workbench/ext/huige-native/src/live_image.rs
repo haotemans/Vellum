@@ -337,7 +337,7 @@ fn generate_once(
         .map(|(id, hash)| serde_json::json!({"id": id, "sha256": hash}))
         .collect();
     let details = serde_json::json!({
-        "service":edit.provider, "channel":"official", "input_assets":inputs_evidence,
+        "service":edit.provider, "channel":if config.relay.is_some() {"relay"} else {"direct"}, "input_assets":inputs_evidence,
         "width":edit.width, "height":edit.height, "aspect_ratio":edit.aspect_ratio,
         "image_size":edit.image_size,"quality":edit.quality,"output_format":edit.output_format,
         "seed":edit.seed,"steps":edit.steps,"guidance":edit.guidance,"sampler":edit.sampler,
@@ -406,7 +406,14 @@ fn generate_once(
     let cap = config.limit;
     if prior.phase == GenerationPhase::Queued {
         let send = |_: &GenerationIntent| {
+            let at=huige_core::sync::activity::now_ms();
+            let started=std::time::Instant::now();
             let received = image::generate_at(config.service, &request, &config.key, config.relay.as_deref());
+            let ms=started.elapsed().as_millis() as u64;
+            if let Some(root)=root && let Ok(log)=huige_core::sync::activity::Activity::open(root) {
+                let msg=received.as_ref().err().map(|err|err.to_string()).unwrap_or_default();
+                let _=log.record_image(&order.key.operation_id,at,ms,&msg);
+            }
             let outcome = match &received {
                 Err(
                     image::ImageError::TransportSetup

@@ -16,6 +16,22 @@ pub fn run(flag: &OsStr, mut args: impl Iterator<Item = OsString>) -> Result<()>
             println!("{}", dir.display());
             Ok(())
         }
+        Some("activity") => {
+            use huige_core::sync::{activity::Activity,Store};
+            let root=LocalStore::default_root().context("找不到本地数据目录")?;
+            let store=Store::local()?;
+            let mut db=Activity::open(&root)?;
+            match args.next().and_then(|s|s.into_string().ok()).as_deref() {
+                None=>println!("{}",db.snapshot(&store)?),
+                Some("mark")=>{
+                    let values:Vec<_>=args.map(|v|v.to_string_lossy().into_owned()).collect();
+                    ensure!(values.len()==4,"activity mark <asset> <true|false> <0-5> <version>");
+                    println!("{}",db.mark(&store,&values[0],values[1].parse()?,values[2].parse()?,values[3].parse()?,"cli")?);
+                }
+                _=>bail!("activity [mark <asset> <true|false> <0-5> <version>]"),
+            }
+            Ok(())
+        }
         Some("tag") => tag_cli::run(args),
         Some("gallery") => gallery_cli::run(args),
         Some("agent") => agent_cli::run(args),
@@ -29,5 +45,5 @@ pub fn run(flag: &OsStr, mut args: impl Iterator<Item = OsString>) -> Result<()>
 }
 
 pub const fn usage() -> &'static str {
-    "用法: huige-cli [--data-dir | tag <command> | gallery <command> | agent <command>]"
+    "用法: huige-cli [--data-dir | activity [mark ...] | tag <command> | gallery <command> | agent <command>]"
 }

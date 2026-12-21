@@ -20,6 +20,7 @@ import {
 } from "./ui";
 import { Catalog, type Section } from "./Shelf";
 import { ArtSwatch, sampleWorks, type ArtVariant, type DemoArtwork } from "./sampleArtwork";
+import { CallCenter } from "./CallCenter";
 import { ApiSettings, type SettingsSection } from "./ApiSettings";
 import { ComicWorkspace } from "./ComicWorkspace";
 import { offerSummary, freezeEdit, retainPrompt, liveModels, serviceNames, type Service } from "./liveGeneration";
@@ -113,6 +114,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const inspectorTab = signal<InspectorTab>("prompt");
   const assistantOpen = signal(false);
   const themeOpen = signal(false);
+  const centerOpen = signal(false);
   const settingsOpen = signal(false);
   const settingsSection = signal<SettingsSection>(props.sample ? "compat" : "novelai");
   const apiSnapshot = signal<ApiSettingsSnapshot | null>(null);
@@ -192,8 +194,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     if (inspectorTab() !== "params") inspectorTab.set("prompt");
   }
 
-  function restoreHistory() {
-    const h=history();
+  function restoreHistory(h=history()) {
     if (!h || !editor.clean() || editing() || running()) return;
     newSession();
     const p=h.provider as Service;
@@ -407,6 +408,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   refreshApi();
 
   function openSettings(target?: SettingsSection) {
+    centerOpen.set(false);
     settingsSection.set(target ?? (props.sample ? "compat" : service()));
     themeOpen.set(false);
     assistantOpen.set(false);
@@ -2826,7 +2828,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               { id: "outputs", label: "资产", accessibilityLabel: "资产中心", disabled: editing() },
             ]}
             onChange={v => {
-              settingsOpen.set(false);
+              settingsOpen.set(false); centerOpen.set(false);
               section.set(v);
               scope++; review.set(null);
               if (v !== "illustration") assistantOpen.set(false);
@@ -2840,7 +2842,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               bordered
               selected={assistantOpen()}
               label="创作助手"
-              disabled={editing() || settingsOpen() || section() === "comic"}
+              disabled={editing() || settingsOpen() || centerOpen() || section() === "comic"}
               onPress={() => assistantOpen.update(v => !v)}
             />
             <Action
@@ -2851,6 +2853,9 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               disabled={editing()}
               onPress={() => themeOpen.update(v => !v)}
             />
+            {!props.sample?<Action theme={t} bordered selected={centerOpen()} label="调用中心"
+              disabled={editing()||running()||preparing()||importing()}
+              onPress={()=>{settingsOpen.set(false);review.set(null);centerOpen.update(v=>!v)}}/>:null}
             <Action
               theme={t}
               bordered
@@ -2893,7 +2898,28 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
 
         {/* Main Workspace Body */}
         <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
-          {() => settingsOpen() ? (
+          {() => centerOpen() ? <CallCenter studio={props.studio} theme={t} back={()=>centerOpen.set(false)}
+            preview={async(card,restore)=>{
+              const original=scope;
+              try {
+                const h=restore && card.assetId?await props.studio.imageHistory(card.assetId):null;
+                if(disposed || !centerOpen() || original!==scope)return;
+                if(restore && (!h || !editor.clean() || running() || editing())){showToast("请先保存当前内容，并确认作品有参数记录");return;}
+                scope++;review.set(null);image.set(card);result.set("");compareOpen.set(false);
+                assistantOpen.set(false);section.set("illustration");centerOpen.set(false);
+                if(h)restoreHistory(h);
+              }catch{showToast("无法读取作品参数")}
+            }}
+            apply={code=>{
+              if(service()!=="novelai" || !bound() || !editor.clean() || editing() || running()){
+                showToast("请先载入并保存 NovelAI 项目提示词");return;
+              }
+              const cur=editor.state()?.text.positive??"";
+              editor.input("positive",cur?code+", "+cur:code);
+              assistantOpen.set(false);section.set("illustration");inspectorTab.set("prompt");centerOpen.set(false);
+              showToast("已将画师串加入正向提示词");
+            }}
+          /> : settingsOpen() ? (
             <ApiSettings
               studio={props.studio}
               theme={t}

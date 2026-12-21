@@ -61,6 +61,12 @@ impl TextProvider for ChatCompletions<'_> {
 
 impl ToolProvider for ChatCompletions<'_> {
     fn turn(&self, model: &str, messages: &[Value], tools: &[Value]) -> io::Result<Value> {
+        self.measured_turn(model,messages,tools).map(|v|v.0)
+    }
+}
+
+impl ChatCompletions<'_> {
+    pub fn measured_turn(&self, model:&str,messages:&[Value],tools:&[Value])->io::Result<(Value,Option<u64>)>{
         let model = self.route.checked_model(model)?;
         let mut body = json!({"model":model,"stream":false,"messages":messages});
         if !tools.is_empty() {
@@ -77,7 +83,7 @@ fn request_at(
     system: &str,
     input: &str,
 ) -> io::Result<String> {
-    let message = request_message(
+    let (message, _) = request_message(
         url,
         key,
         json!({
@@ -93,7 +99,7 @@ fn request_at(
         .ok_or_else(|| invalid("模型 API 没有返回文字提案"))
 }
 
-fn request_message(url: Url, key: &SessionKey<'_>, body: Value) -> io::Result<Value> {
+fn request_message(url: Url, key: &SessionKey<'_>, body: Value) -> io::Result<(Value, Option<u64>)> {
     key.check_json(&body)?;
     let body = body.to_string();
     // No redirects: never forward the configured key or project data to a different host.
@@ -138,7 +144,8 @@ fn request_message(url: Url, key: &SessionKey<'_>, body: Value) -> io::Result<Va
         }
         let result: Value =
             serde_json::from_slice(&bytes).map_err(|_| invalid("模型 API 回复不是 JSON"))?;
-        checked_message(result, key)
+        let usage=result.pointer("/usage/total_tokens").and_then(Value::as_u64);
+        Ok((checked_message(result, key)?,usage))
     })
 }
 

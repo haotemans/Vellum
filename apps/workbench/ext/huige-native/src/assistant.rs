@@ -1,6 +1,35 @@
 //! Illustration tools produce proposals only. The editor owns the versioned commit.
 use super::*;
-use huige_agent::creation_task::{self, Conversation, ConversationScope, IllustrationSnapshot, TaskDraft, TaskTarget};
+use huige_core::sync::activity::{Activity, now_ms};
+use serde_json::Value;
+use std::cell::Cell;
+struct Meter<'a> {
+    chat: huige_provider::ChatCompletions<'a>,
+    tokens: Cell<Option<u64>>,
+    tools: Cell<u32>,
+    turns: Cell<u32>,
+}
+impl huige_provider::ToolProvider for Meter<'_> {
+    fn turn(&self, model: &str, messages: &[Value], tools: &[Value]) -> io::Result<Value> {
+        self.turns.set(self.turns.get() + 1);
+        let result = self.chat.measured_turn(model, messages, tools);
+        let usage = result.as_ref().ok().and_then(|v| v.1);
+        self.tokens.set(
+            self.tokens
+                .get()
+                .zip(usage)
+                .and_then(|(a, b)| a.checked_add(b)),
+        );
+        let (message, _) = result?;
+        if let Some(calls) = message.get("tool_calls").and_then(Value::as_array) {
+            self.tools.set(self.tools.get() + calls.len() as u32);
+        }
+        Ok(message)
+    }
+}
+use huige_agent::creation_task::{
+    self, Conversation, ConversationScope, IllustrationSnapshot, TaskDraft, TaskTarget,
+};
 
 #[derive(Default)]
 pub(super) struct Session {
@@ -31,7 +60,10 @@ pub struct AgentReply {
 
 impl Session {
     pub(super) fn reset(&mut self) {
-        *self = Self { epoch: self.epoch + 1, ..Self::default() };
+        *self = Self {
+            epoch: self.epoch + 1,
+            ..Self::default()
+        };
     }
 
     pub(super) fn progress(&self) -> Vec<String> {
@@ -39,7 +71,11 @@ impl Session {
     }
 
     pub(super) fn outcome(&mut self, applied: bool) {
-        self.history.record_outcome(if applied { "用户已采用" } else { "用户未采用" });
+        self.history.record_outcome(if applied {
+            "用户已采用"
+        } else {
+            "用户未采用"
+        });
     }
 }
 
@@ -49,8 +85,17 @@ pub(super) async fn ask(this: Instance<Studio>, task: AgentTask) -> Result<Agent
         let mut state = session.lock().map_err(|_| "会话不可用")?;
         state.epoch += 1;
         state.progress.clear();
-        let scope = ConversationScope::new(&task.endpoint, &task.chat_model, 0, &TaskTarget::Chat(task.model.clone()));
-        let Session { scope: active, history, .. } = &mut *state;
+        let scope = ConversationScope::new(
+            &task.endpoint,
+            &task.chat_model,
+            0,
+            &TaskTarget::Chat(task.model.clone()),
+        );
+        let Session {
+            scope: active,
+            history,
+            ..
+        } = &mut *state;
         scope.bind(active, history);
         (state.epoch, state.history.clone())
     };
@@ -58,36 +103,92 @@ pub(super) async fn ask(this: Instance<Studio>, task: AgentTask) -> Result<Agent
         let endpoint = task.endpoint.clone();
         let model = task.chat_model.clone();
         move |ws| {
-            if ws.scratch.is_some() { return Err(Error::new(ErrorKind::InvalidInput, "测试工作区不联网")); }
+            if ws.scratch.is_some() {
+                return Err(Error::new(ErrorKind::InvalidInput, "测试工作区不联网"));
+            }
             api_config::chat_key(&ws.data_root()?, &ws.session_secrets, &endpoint, &model)
         }
-    }).await?;
+    })
+    .await?;
     blocking(move || {
         let target = TaskTarget::Illustration(IllustrationSnapshot {
             model: if task.novelai { "NovelAI" } else { "Natural" }.into(),
             positive: task.positive,
             negative: task.negative,
         });
-        let result = creation_task::chat(target, &task.endpoint, &key, &task.chat_model,
-            &task.instruction, &history,
+        let meter = Meter {
+            chat: huige_provider::ChatCompletions::new(&task.endpoint, &key).map_err(message)?,
+            tokens: Cell::new(Some(0)),
+            tools: Cell::new(0),
+            turns: Cell::new(0),
+        };
+        let start = std::time::Instant::now();
+        let at = now_ms();
+        let result = creation_task::run_dialogue(
+            target,
+            &meter,
+            &task.chat_model,
+            &task.instruction,
+            &history,
             || session.lock().map_or(true, |s| s.epoch != epoch),
             |step| {
-                if let Ok(mut s) = session.lock() && s.epoch == epoch { s.progress.push(step); }
-            }).map_err(|_| String::from("任务未完成，请检查对话接口、模型和工具调用支持"))?;
+                if let Ok(mut s) = session.lock()
+                    && s.epoch == epoch
+                {
+                    s.progress.push(step);
+                }
+            },
+        );
+        if meter.turns.get() > 0
+            && let Some(root) = LocalStore::default_root()
+            && let Ok(db) = Activity::open(&root)
+        {
+            let status = match result.as_ref().map(|r| &r.draft) {
+                Ok(TaskDraft::Reply(_)) => "回复",
+                Ok(_) => "提案",
+                Err(_) => "未完成",
+            };
+            let _ = db.record_agent(
+                at,
+                start.elapsed().as_millis() as u64,
+                &task.chat_model,
+                status,
+                meter.tools.get(),
+                meter.tokens.get(),
+            );
+        }
+        let result =
+            result.map_err(|_| String::from("任务未完成，请检查对话接口、模型和工具调用支持"))?;
         let mut state = session.lock().map_err(|_| "会话不可用")?;
-        if state.epoch != epoch { return Err("任务已停止".to_owned()); }
+        if state.epoch != epoch {
+            return Err("任务已停止".to_owned());
+        }
         let (text, positive, negative) = match result.draft {
             TaskDraft::Reply(text) => (text, None, None),
-            TaskDraft::Illustration { positive, negative, .. } => {
-                ("提示词提案".into(), Some(positive), negative.filter(|_| task.novelai))
-            }
+            TaskDraft::Illustration {
+                positive, negative, ..
+            } => (
+                "提示词提案".into(),
+                Some(positive),
+                negative.filter(|_| task.novelai),
+            ),
             _ => return Err("提案超出当前插画范围".to_owned()),
         };
         let answer = match &positive {
-            Some(p) => format!("待确认提案：{p}\n负向：{}", negative.as_deref().unwrap_or("保持原样")),
+            Some(p) => format!(
+                "待确认提案：{p}\n负向：{}",
+                negative.as_deref().unwrap_or("保持原样")
+            ),
             None => text.clone(),
         };
         state.history.push(task.instruction, answer);
-        Ok(AgentReply { text, positive, negative, steps: state.progress.clone() })
-    }).await.map_err(|_| "会话中断".to_owned())?
+        Ok(AgentReply {
+            text,
+            positive,
+            negative,
+            steps: state.progress.clone(),
+        })
+    })
+    .await
+    .map_err(|_| "会话中断".to_owned())?
 }

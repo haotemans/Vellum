@@ -52,6 +52,35 @@ fn claim(db: &mut Store, id: &str, cap: u64) -> io::Result<GenerationKey> {
     )?;
     Ok(order.key)
 }
+#[test]
+fn activity_links_only_published_works_and_rejects_stale_marks() -> Result {
+    use huige_core::sync::activity::Activity;
+    let dir=tempfile::tempdir()?;
+    let mut db=Store::open(&dir.path().join("storyboard.sqlite"))?;
+    let gallery=Gallery::new(dir.path().to_owned());
+    let mut log=Activity::open(dir.path())?;
+    let mut job=order(&db,"history")?;
+    job.key.project_id="local-workbench".into();
+    db.queue_generation(&job,usd(7),Origin::Gui)?;
+    db.bind_generation_details(&job.key,r#"{"channel":"official","service":"novelai"}"#)?;
+    db.dispatch_generation(&job.key,Origin::Gui,|_|Some(usd(7)),|_|Delivery::Uncertain)?;
+    db.stage_generation_output(&job.key,0,&png(33)?)?;
+    assert_eq!(log.snapshot(&db)?["images"][0]["works"],serde_json::json!([]));
+    let published=db.publish_generation_output(&job.key,0,&gallery)?;
+    let id=gallery.managed_id(&published)?;
+    let version=log.mark(&db,&id,true,5,0,"gui")?;
+    assert!(log.mark(&db,&id,false,2,0,"cli").is_err());
+    let snap=Activity::open(dir.path())?.snapshot(&db)?;
+    let call=&snap["images"][0];
+    assert_eq!(call["works"][0]["id"],id);
+    assert_eq!(call["works"][0]["mark"]["stars"],5);
+    assert_eq!(call["channel"],"未记录");
+    assert!(call["paid"].is_null());
+    log.mark(&db,&id,false,3,version,"cli")?;
+    assert_eq!(log.snapshot(&db)?["images"][0]["works"][0]["mark"]["stars"],3);
+    Ok(())
+}
+
 fn png(level: u8) -> Result<Vec<u8>> {
     let mut output = Cursor::new(Vec::new());
     image::RgbImage::from_pixel(12, 19, image::Rgb([level, 30, 80]))

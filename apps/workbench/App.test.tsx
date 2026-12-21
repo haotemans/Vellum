@@ -215,6 +215,39 @@ test("manual image confirmation is opt-in and survives settings reopen",async()=
   await app.waitFor("label:生成图像");
 });
 
+import {ranks,weights,total,type Entry,type Call} from "./src/activity";
+test("style rankings count once per work, normalize group order, and retain repeated weights",()=>{
+  const artist=(name:string,weight:number)=>({name,weight,raw:name});
+  const entries:Entry[]=[
+    [artist("chen bin",0.8),artist("ciloranko",0.7),artist("chen bin",1)],
+    [artist("ciloranko",1),artist("chen bin",0.8)]
+  ].map((artists,i)=>({call:{artists} as Call,work:{id:String(i),mark:null}}));
+  expect(ranks(entries,false)[0][1]).toBe(2);
+  expect(ranks(entries,true).length).toBe(1);
+  expect(ranks(entries,true)[0][1]).toBe(2);
+  expect(weights(entries,"chen bin")[0][1]).toBe(2);
+  expect(total(["9999999999999999","1"])).toBe("10000000000000000");
+});
+
+test("activity center has no invented data, supports dates and returns to the original tab",async()=>{
+  const app=await open("./tests/InspectorHarness.tsx",{width:1000,height:680,platform:"windows"});
+  await app.waitFor("positive");
+  await app.press("label:参数");
+  await app.press("label:调用中心");
+  await app.waitFor("text:暂无生图记录");
+  await app.press("label:画风统计");
+  await app.waitFor("text:没有符合条件的作品");
+  await app.press("label:组合");
+  await app.press("label:近 7 天");
+  await app.press("label:费用分析");
+  await app.waitFor("text:暂无费用记录");
+  await app.press("label:Agent 记录");
+  await app.press("label:自定义");
+  await app.waitFor("label:开始日期");
+  await app.press("label:返回工作台");
+  await app.waitFor("text:Steps");
+});
+
 test("image confirmation compares the same destination and reservation on dispatch", () => {
   for (const label of ["NovelAI 官方", "novelai 中转 · https://relay.invalid/native"]) {
     const offer = {label, message:"预留 20 积分"};

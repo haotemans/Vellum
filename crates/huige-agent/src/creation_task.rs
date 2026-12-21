@@ -264,7 +264,7 @@ pub fn chat(
     run_dialogue(target, &ChatCompletions::new(base, key)?, model, task, history, cancelled, progress)
 }
 
-fn run_dialogue(
+pub fn run_dialogue(
     target: TaskTarget,
     provider: &dyn ToolProvider,
     model: &str,
