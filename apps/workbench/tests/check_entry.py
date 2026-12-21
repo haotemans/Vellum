@@ -49,6 +49,8 @@ if (app.shows("text:离线测试 · 退出清空") || app.shows("label:生成测
 if (app.shows("label:twilight_station_01.png")) throw Error("diagnostic assets leaked into normal workspace");
 if (app.enabled("label:生成图像") || !app.shows("text:NovelAI 官方 · 未配置这个图像服务的独立 API Key"))
   throw Error("unconfigured official service must not appear available");
+await app.type("label:搜索标签", "landscape");
+if (app.value("label:搜索标签") !== "landscape") throw Error("tag input remounted during typing");
 await app.clear("positive");
 await app.type("positive", "雪山，暮色");
 await app.waitUntil(() => app.enabled("label:撤销最近的提示词修改"));

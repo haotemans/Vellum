@@ -78,11 +78,11 @@ export function ComicWorkspace(props: {
   cleanup(() => { unbindNew(); unbindSave(); });
   const target = () => head()?.bubbles[bubble()];
   return (
-    <View style={{ flex: 1, minWidth: 0, flexDirection: "row", padding: 10, gap: 9 }}>
-      <View style={{ ...glassIslandStyle(t), width: 154, padding: 8, gap: 6 }}>
+    <View testID="comic-workspace" style={{ flex: 1, minWidth: 0, flexDirection: "row", padding: 10, gap: 9 }}>
+      <View style={{ ...glassIslandStyle(t), width: 154, minWidth: 100, flexShrink: 1, padding: 8, gap: 6 }}>
         <Text style={{fontSize:13,fontWeight:600,color:t.ink}}>分镜</Text>
         <Action theme={t} compact primary label="+ 分镜" disabled={!clean()} onPress={() => void change({action:"add_panel"})}/>
-        <View style={row}>
+        <View style={{...row,flexWrap:"wrap"}}>
           <Action theme={t} compact label="上一幕" disabled={!clean() || (head()?.shots[0]?.scene ?? 1) < 2} onPress={() => goScene(-1)}/>
           <Action theme={t} compact label="下一幕" disabled={!clean() || (head()?.shots[0]?.scene ?? 1) >= (head()?.scenes.length ?? 0)} onPress={() => goScene(1)}/>
         </View>
@@ -92,8 +92,15 @@ export function ComicWorkspace(props: {
             disabled={!clean()} onPress={() => select(s)}/>)}
         </Scroll>
       </View>
-      <View style={{ flex:1,minWidth:0,padding:10,gap:8 }}>
-        <Text style={{fontSize:13,fontWeight:600,color:t.ink}}>{() => shot() ? `第 ${shot()!.scene} 幕 · 分镜 ${shot()!.panel} · 对白布局` : head()?.shots.length ? "请选择分镜" : head() ? "尚无分镜，点击「+ 分镜」开始创作" : "正在读取分镜…"}</Text>
+      <View testID="comic-center" style={{ flex:1,minWidth:120,padding:10,gap:8 }}>
+        {() => {
+          const active = shot();
+          const title = active
+            ? `第 ${active.scene} 幕 · 分镜 ${active.panel} · 对白布局`
+            : head()?.shots.length ? "请选择分镜"
+            : head() ? "尚无分镜，点击「+ 分镜」开始创作" : "正在读取分镜…";
+          return <Text testID="comic-canvas-title" style={{fontSize:13,fontWeight:600,color:t.ink}}>{title}</Text>;
+        }}
         <View style={{flex:1,minWidth:0,minHeight:100,backgroundColor:t.paper,borderWidth:1,borderColor:t.edge,borderRadius:10,position:"relative",overflow:"hidden"}}>
           {() => (head()?.bubbles ?? []).map((b,i) => <View style={{position:"absolute",left:`${b.x / 10}%`,top:`${b.y / 10}%`,width:`${b.w / 10}%`,backgroundColor:t.cardBg,borderRadius:12,borderWidth:1,borderColor:bubble()===i?t.purple:t.edge,padding:6}}>
             <Text style={{fontSize:13,color:t.ink}}>{b.text}</Text>
@@ -101,13 +108,13 @@ export function ComicWorkspace(props: {
         </View>
         {() => (error() || incoming()) ? <Text style={{fontSize:12,color:t.alert}}>{incoming() ? "其他端已更新。草稿保留；请先复制需要的内容，再载入新版本。" : error()}</Text> : null}
       </View>
-      <Scroll style={{...glassIslandStyle(t),width:256}} contentStyle={{padding:12,gap:8}}>
+      <Scroll testID="comic-inspector" style={{...glassIslandStyle(t),width:256,minWidth:120,flexShrink:1}} contentStyle={{padding:12,gap:8}}>
         <Text style={{fontSize:13,fontWeight:600,color:t.ink}}>镜头备注</Text>
         <Input testID="comic-note" accessibilityLabel="分镜备注" multiline value={note()}
           disabled={!shot() || busy() || !!bubbleText()} onCompositionChange={({composing:c})=>composing.set(c)}
           onChange={({value})=>note.set(value)} placeholder="镜头、动作、构图…"
           style={{minHeight:102,padding:8,backgroundColor:t.inputBg,color:t.ink}}/>
-        <View style={row}>
+        <View style={{...row,flexWrap:"wrap"}}>
           <Action theme={t} compact primary label="保存备注" disabled={!shot() || busy() || composing() || !!incoming() || !!bubbleText() || note()===head()?.note}
             onPress={()=>void change({action:"save_note",shot:shot(),text:note()})}/>
           <Action theme={t} compact label="放弃草稿并载入" disabled={busy() || composing() || (!dirty() && !incoming())} onPress={discard}/>
@@ -119,7 +126,7 @@ export function ComicWorkspace(props: {
           onPress={()=>void change({action:"add_bubble",shot:shot(),text:bubbleText()})}/>
         {() => (head()?.bubbles ?? []).map((b,i)=><Action theme={t} compact selected={bubble()===i} label={`${i+1} · ${b.text.slice(0,20)}`}
           onPress={()=>bubble.set(i)}/>)}
-        <View style={row}>
+        <View style={{...row,flexWrap:"wrap"}}>
           <Action theme={t} compact bordered label="上移" disabled={!clean() || !target() || target()!.y===0} onPress={()=>void change({action:"bubble_up",shot:shot(),bubble:bubble()})}/>
           <Action theme={t} compact bordered label="下移" disabled={!clean() || !target() || target()!.y>=850} onPress={()=>void change({action:"bubble_down",shot:shot(),bubble:bubble()})}/>
         </View>

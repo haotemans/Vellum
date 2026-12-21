@@ -601,11 +601,14 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
 
   // ===== Right Inspector Tabs =====
   function renderPromptTab(t: ThemePalette) {
-    const q = tagSearch().trim().toLowerCase();
-    const filtered = !props.sample ? tagHits() : QUICK_TAGS.filter(
-      tg => (tagFilter() === "all" || tg.cat === tagFilter())
-        && (!q || tg.en.toLowerCase().includes(q) || tg.zh.includes(q)),
-    );
+    // Read the query inside the result list, not while creating the prompt tab.
+    // A tab-level signal read would remount its native Input on every keystroke.
+    const filtered = () => {
+      if (!props.sample) return tagHits();
+      const q = tagSearch().trim().toLowerCase();
+      return QUICK_TAGS.filter(tg => (tagFilter() === "all" || tg.cat === tagFilter())
+        && (!q || tg.en.toLowerCase().includes(q) || tg.zh.includes(q)));
+    };
 
     return (
       <View style={{ gap: 10 }}>
@@ -654,7 +657,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
           </View>
           <View style={{ ...row, flexWrap: "wrap", gap: 5 }}>
             {tagNote() ? <Text style={{fontSize:11,color:t.muted}}>{tagNote()}</Text> : null}
-            {filtered.map(tg => (
+            {() => filtered().map(tg => (
               <Button
                 accessibilityLabel={`添加标签 ${tg.en}`}
                 tooltip={hintTooltip(tg.zh, t)}
@@ -1446,9 +1449,10 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
 
   function renderDraft(t:ThemePalette) {
     const detached = !bound();
-    const text = detached ? localText() : (editor.state()?.text ?? {positive:"",negative:""});
+    // Keep value reactive at the native field, not at the surrounding tab.
+    const text = (f:Field) => detached ? localText()[f] : (editor.state()?.text[f] ?? "");
     const field = (f:Field,label:string) => <Input multiline testID={detached?"model-draft-"+f:f}
-      accessibilityLabel={label} readonly={editor.busy()} value={text[f]} placeholder={f==="positive"?"描述想画的画面或想修改什么…":"排除的内容…"}
+      accessibilityLabel={label} readonly={editor.busy()} value={text(f)} placeholder={f==="positive"?"描述想画的画面或想修改什么…":"排除的内容…"}
       onCompositionChange={({composing})=> detached ? drafting.set(composing) : editor.compose(f,composing)}
       onChange={({value})=>{if(detached){localText.update(d=>({...d,[f]:value}));ephemeral.add(selectedModel());} else editor.input(f,value);}}
       style={{minHeight:f==="positive"?108:45,padding:8,borderRadius:9,fontSize:13,lineHeight:20,color:t.ink,backgroundColor:t.inputBg}}/>;
