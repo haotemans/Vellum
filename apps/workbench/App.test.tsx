@@ -380,16 +380,22 @@ test("detached illustration agent opens and reference slots reject missing files
   await app.waitFor("text:已添加 0 张，跳过 1 张。请检查数量、格式和大小。");
   await app.press("label:创作助手");
   await app.waitFor("agent-task");
+  expect(app.shows("label:配置对话接口")).toBe(false);
+  expect(app.shows("text:发送任务后，助手可读取当前提示词")).toBe(false);
+  expect(app.layout("agent-composer")!.y > app.layout("agent-stream")!.y).toBe(true);
+  await app.press("label:优化光影与氛围");
+  expect(app.value("agent-task")).toBe("帮我优化当前画面的光影与氛围");
+  await app.press("label:发送任务");
+  await app.waitFor("text:尚未配置对话模型，请先在顶栏「设置」中配置");
+  expect(app.value("agent-task")).toBe("帮我优化当前画面的光影与氛围");
+  await app.clear("agent-task");
   await app.type("agent-task","建议几种光线");
-  expect(app.enabled("label:发送任务")).toBe(false);
   await app.press("label:返回工作栏");
   await app.waitFor("reference-slot-0");
   await app.press("label:创作助手");
   expect(app.value("agent-task")).toBe("建议几种光线");
   await app.press("label:新对话");
   expect(app.value("agent-task")).toBe("");
-  await app.press("label:配置对话接口");
-  await app.waitFor("chat-base-url-input");
 });
 
 test("style presets appear on navigation and ignore interrupted searches", async () => {

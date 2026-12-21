@@ -188,7 +188,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       naiModel.set(model.includes("4-5") ? (model.endsWith("curated") ? "v45_curated":"v45_full") : (model.endsWith("curated") ? "v5_curated":"v5_full"));
     }
     selectedInputs.set([]); importNote.set(""); review.set(null); generationNote.set(""); scope++;
-    activeToken.set(null); assistantOpen.set(false);
+    activeToken.set(null); assistantOpen.set(false); offlineBriefOpen.set(false);
     if (inspectorTab() !== "params") inspectorTab.set("prompt");
   }
 
@@ -1680,12 +1680,13 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const thinking = signal(false);
   const agentNote = signal("");
   const proposal = signal<{before:string;positive:string;negative:string}|null>(null);
+  const offlineBriefOpen = signal(false);
   let agentEpoch = 0;
   function newSession() {
     agentEpoch++;
     props.studio.resetAgent();
     turns.set([]); proposal.set(null); progress.set([]); thinking.set(false);
-    agentNote.set(""); taskText.set("");
+    agentNote.set(""); taskText.set(""); offlineBriefOpen.set(false);
   }
   function agentContext() {
     const state = editor.state();
@@ -1697,7 +1698,11 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   async function askAgent() {
     const chat = apiSnapshot()?.chat;
     const instruction = taskText().trim();
-    if (!chat?.configured || !instruction || thinking() || proposal() || editing() || !editor.clean() || running()) return;
+    if (!instruction || thinking() || proposal() || editing() || !editor.clean() || running()) return;
+    if (!chat?.configured) {
+      agentNote.set("尚未配置对话模型，请先在顶栏「设置」中配置");
+      return;
+    }
     const epoch = ++agentEpoch;
     const context = agentContext();
     const before = JSON.stringify(context);
@@ -1752,45 +1757,168 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     agentNote.set(accept ? (ctx.bound ? "已应用到项目提示词" : "已应用到临时草稿") : "已放弃提案");
   }
 
-  function renderAgent(t:ThemePalette) {
-    const chat=apiSnapshot()?.chat;
-    const draft=proposal();
-    return <View style={{gap:9}}>
-      <View style={{...row,justifyContent:"space-between"}}>
-        <Text style={{fontSize:12,fontWeight:600,color:t.ink}}>{chat?.configured ? chat.model : "创作 Agent"}</Text>
-        <Action theme={t} compact bordered label={thinking()?"停止并清空":"新对话"} onPress={newSession}/>
-      </View>
-      {!chat?.configured ? <Action theme={t} bordered label="配置对话接口" onPress={()=>openSettings("chat")}/> :
-        <Text style={{fontSize:11,color:t.muted,userSelect:"text"}}>{chat.baseUrl}</Text>}
-      <Text style={{fontSize:11,color:t.muted}}>发送任务后，助手可读取当前提示词和对话记录。修改需确认，不会上传参考图或自动生图。</Text>
-      {turns().map(turn=><View style={{...panelStyle(t),gap:6}}>
-        <Text style={{fontSize:12,color:t.tint,userSelect:"text"}}>{turn.user}</Text>
-        {turn.steps.length ? <Text style={{fontSize:11,color:t.muted}}>{turn.steps.join("\n")}</Text>:null}
-        <Text style={{fontSize:13,color:t.ink,userSelect:"text"}}>{turn.answer}</Text>
+  const AGENT_STARTERS = [
+    { label: "优化光影与氛围", prompt: "帮我优化当前画面的光影与氛围" },
+    { label: "补充构图细节", prompt: "帮我补充构图层次和画面细节" },
+    { label: "精简冗余词条", prompt: "帮我精简当前提示词里的冗余词条" },
+  ] as const;
+
+  function renderAgentStream(t:ThemePalette) {
+    const list = turns();
+    const draft = proposal();
+    const note = agentNote();
+    const isThinking = thinking();
+    const isEmpty = list.length === 0 && !isThinking && !draft;
+
+    return <View style={{gap:10}}>
+      {isEmpty ? <View style={{paddingVertical:20,gap:12}}>
+        <Text style={{fontSize:12.5,lineHeight:19,color:t.muted}}>
+          聊聊画面构思，或让我帮你润色当前提示词
+        </Text>
+        <View style={{...row,flexWrap:"wrap",gap:6}}>
+          {AGENT_STARTERS.map(item=><Button
+            accessibilityLabel={item.label}
+            onPress={()=>taskText.set(item.prompt)}
+            style={{
+              paddingHorizontal:10,
+              paddingVertical:6,
+              borderRadius:999,
+              borderWidth:1,
+              borderColor:t.edge,
+              backgroundColor:t.cardBg,
+            }}
+          >
+            <Text style={{fontSize:11.5,color:t.inkSoft}}>{item.label}</Text>
+          </Button>)}
+        </View>
+      </View> : null}
+
+      {list.map(turn=><View style={{gap:8}}>
+        <View style={{
+          alignSelf:"flex-end",
+          maxWidth:"86%",
+          backgroundColor:t.tint,
+          borderWidth:1,
+          borderColor:t.dark ? "rgba(124,108,242,0.34)" : "rgba(104,88,220,0.22)",
+          borderRadius:14,
+          borderBottomRightRadius:4,
+          paddingHorizontal:11,
+          paddingVertical:8,
+        }}>
+          <Text style={{fontSize:12.5,lineHeight:19,color:t.ink,userSelect:"text"}}>{turn.user}</Text>
+        </View>
+        <View style={{
+          alignSelf:"flex-start",
+          maxWidth:"94%",
+          backgroundColor:t.cardBg,
+          borderWidth:1,
+          borderColor:t.edge,
+          borderRadius:14,
+          borderBottomLeftRadius:4,
+          paddingHorizontal:11,
+          paddingVertical:9,
+          gap:5,
+        }}>
+          {turn.steps.length ? <Text style={{fontSize:11,lineHeight:16,color:t.muted}}>{turn.steps.join("\n")}</Text>:null}
+          <Text style={{fontSize:12.5,lineHeight:19,color:t.ink,userSelect:"text"}}>{turn.answer}</Text>
+        </View>
       </View>)}
-      {thinking()?<Text style={{fontSize:12,color:t.tint}}>{progress().join("\n") || "正在分析任务…"}</Text>:null}
-      {draft?<View style={{...panelStyle(t),gap:7}}>
-        <Text style={{fontSize:11,color:t.muted}}>{bound()?"将更新项目提示词":"仅更新当前模型临时草稿"}</Text>
-        <Text style={{fontSize:12,color:t.ink,userSelect:"text"}}>{draft.positive}</Text>
-        {service()==="novelai"?<Text style={{fontSize:12,color:t.inkSoft,userSelect:"text"}}>{"负向："+(draft.negative||"空")}</Text>:null}
+
+      {isThinking ? <View style={{
+        alignSelf:"flex-start",
+        maxWidth:"90%",
+        backgroundColor:t.cardBg,
+        borderWidth:1,
+        borderColor:t.edge,
+        borderRadius:14,
+        borderBottomLeftRadius:4,
+        paddingHorizontal:11,
+        paddingVertical:8,
+      }}>
+        <Text style={{fontSize:12,lineHeight:18,color:t.purple}}>{progress().join("\n") || "正在思考…"}</Text>
+      </View> : null}
+
+      {draft ? <View style={{...panelStyle(t),gap:7}}>
+        <Text style={{fontSize:11.5,fontWeight:600,color:t.ink}}>{bound()?"建议更新项目提示词":"建议更新当前模型草稿"}</Text>
+        <Text style={{fontSize:12,lineHeight:18,color:t.ink,userSelect:"text"}}>{draft.positive}</Text>
+        {service()==="novelai"?<Text style={{fontSize:12,lineHeight:18,color:t.inkSoft,userSelect:"text"}}>{"负向："+(draft.negative||"空")}</Text>:null}
         <View style={{...row,gap:8}}>
           <Action theme={t} compact bordered label="放弃提案" disabled={editor.busy()} onPress={()=>void decideProposal(false)}/>
           <Action theme={t} compact primary label="应用提案" disabled={editor.busy()} onPress={()=>void decideProposal(true)}/>
         </View>
-      </View>:null}
-      {agentNote()?<Text style={{fontSize:12,color:t.inkSoft}}>{agentNote()}</Text>:null}
-      <Input testID="agent-task" accessibilityLabel="创作任务" multiline placeholder="问我画面构思，或让我修改当前提示词…"
-        value={taskText()} readonly={thinking()} onChange={({value})=>taskText.set(value)}
-        onCompositionChange={({composing})=>drafting.set(composing)}
-        style={{minHeight:84,padding:9,fontSize:13,color:t.ink,backgroundColor:t.inputBg,borderRadius:9}}/>
-      <Action theme={t} primary label="发送任务" onPress={()=>void askAgent()}
-        disabled={!chat?.configured || thinking() || !!draft || !taskText().trim() || editing() || !editor.clean() || running()}/>
+      </View> : null}
+
+      {note ? <View style={{
+        paddingHorizontal:10,
+        paddingVertical:6,
+        borderRadius:10,
+        backgroundColor:t.wash,
+        borderWidth:1,
+        borderColor:t.edge,
+      }}>
+        <Text style={{fontSize:11.5,lineHeight:17,color:t.inkSoft,userSelect:"text"}}>{note}</Text>
+      </View> : null}
+    </View>;
+  }
+
+  function renderOfflineBriefCard(t:ThemePalette) {
+    return <View style={{...panelStyle(t),gap:8}}>
+      <View style={{...row,justifyContent:"space-between"}}>
+        <Text style={{fontSize:12.5,fontWeight:600,color:t.ink}}>离线写词档案</Text>
+        {!props.sample ? <Action theme={t} compact bordered label="返回对话" onPress={()=>offlineBriefOpen.set(false)}/> : null}
+      </View>
+      {props.sample ? <Segmented
+        theme={t}
+        value={writerModel()}
+        items={[
+          { id: "novelai", label: "NovelAI", disabled: editor.busy() || running() },
+          { id: "anima", label: "Anima", disabled: editor.busy() || running() },
+        ]}
+        onChange={v => writerModel.set(v)}
+      /> : <Text style={{fontSize:11,color:t.muted}}>{service()==="novelai"?"NovelAI 标签写词":"自然语言写词"}</Text>}
+      <Input
+        testID="brief"
+        accessibilityLabel="写词要求"
+        multiline
+        value={brief()}
+        autoCorrect={false}
+        autoCapitalize="none"
+        placeholder={props.sample || service()==="novelai" ? "质量：masterpiece\n画师：\n角色：\n主体：\n标签：\n负面：" : "主体：描述画面和创作意图"}
+        onCompositionChange={({ composing }) => drafting.set(composing)}
+        onChange={({ value }) => brief.set(value)}
+        style={{
+          minHeight: 150,
+          padding: 9,
+          borderRadius: 9,
+          borderWidth: 1,
+          borderColor: t.edge,
+          backgroundColor: t.inputBg,
+          fontSize: 13,
+          lineHeight: 20,
+          color: t.ink,
+        }}
+      />
+      <Action
+        theme={t}
+        primary
+        pill
+        label="填写提示词"
+        disabled={!editor.clean() || !brief().trim() || drafting() || running() || (!props.sample && !bound())}
+        onPress={() => {
+          if (!props.sample && !bound()) return;
+          editor.brief(props.sample ? writerModel() : service()==="novelai" ? "novelai" : "natural", brief());
+          offlineBriefOpen.set(false);
+          assistantOpen.set(false);
+          inspectorTab.set("prompt");
+        }}
+      />
     </View>;
   }
 
   function renderRightInspector(t: ThemePalette) {
     // In-place Assistant View (replaces inspector, never side-by-side)
     if (assistantOpen()) {
+      const showOfflineOnly = props.sample || (offlineBriefOpen() && bound());
       return (
         <View
           style={{
@@ -1802,64 +1930,88 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
             overflow: "hidden",
           }}
         >
-          <View style={{ padding: 12, borderBottomWidth: 1, borderColor: t.edge, gap: 3 }}>
-            <View style={{ ...row, justifyContent: "space-between" }}>
+          <View style={{ paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, borderColor: t.edge, gap: 2 }}>
+            <View style={{ ...row, justifyContent: "space-between", gap: 6 }}>
               <Text style={{ fontSize: 13.5, fontWeight: 600, color: t.ink }}>创作助手</Text>
-              <Action theme={t} compact bordered label="返回工作栏" onPress={() => assistantOpen.set(false)} />
+              <View style={{ ...row, gap: 6 }}>
+                {!props.sample ? <Action
+                  theme={t}
+                  compact
+                  bordered
+                  label={thinking() ? "停止" : "新对话"}
+                  accessibilityLabel={thinking() ? "停止并清空" : "新对话"}
+                  onPress={newSession}
+                /> : null}
+                <Action theme={t} compact bordered label="返回工作栏" onPress={() => assistantOpen.set(false)} />
+              </View>
             </View>
-            <Text style={{ fontSize: 11, color: t.muted }}>{`当前对象：插画工作台 · ${props.sample ? MODEL_LABELS[naiModel()] : selectedModel()}`}</Text>
+            <Text style={{ fontSize: 11, color: t.muted }}>{`当前对象：${props.sample ? MODEL_LABELS[naiModel()] : selectedModel()}`}</Text>
           </View>
-          <Scroll style={{flex:1}} contentStyle={{padding:12,gap:12}}>
-            {!props.sample ? renderAgent(t) : null}
-            {props.sample || bound() ? <View style={panelStyle(t)}>
-              <Text style={{ fontSize: 12.5, fontWeight: 600, color: t.ink }}>离线写词档案</Text>
-              {props.sample ? <Segmented
-                theme={t}
-                value={writerModel()}
-                items={[
-                  { id: "novelai", label: "NovelAI", disabled: editor.busy() || running() },
-                  { id: "anima", label: "Anima", disabled: editor.busy() || running() },
-                ]}
-                onChange={v => writerModel.set(v)}
-              /> : <Text style={{fontSize:11,color:t.muted}}>{service()==="novelai"?"NovelAI 标签写词":"自然语言写词"}</Text>}
-              <Input
-                testID="brief"
-                accessibilityLabel="写词要求"
-                multiline
-                value={brief()}
-                autoCorrect={false}
-                autoCapitalize="none"
-                placeholder={props.sample || service()==="novelai" ? "质量：masterpiece\n画师：\n角色：\n主体：\n标签：\n负面：" : "主体：描述画面和创作意图"}
-                onCompositionChange={({ composing }) => drafting.set(composing)}
-                onChange={({ value }) => brief.set(value)}
+
+          <Scroll testID="agent-stream" style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: 12, gap: 10 }}>
+            {() => showOfflineOnly ? renderOfflineBriefCard(t) : renderAgentStream(t)}
+          </Scroll>
+
+          {!props.sample && !offlineBriefOpen() ? (
+            <View
+              testID="agent-composer"
+              style={{
+                padding: 10,
+                borderTopWidth: 1,
+                borderColor: t.edge,
+                backgroundColor: t.glass,
+              }}
+            >
+              <View
                 style={{
-                  minHeight: 150,
-                  padding: 9,
-                  borderRadius: 9,
+                  backgroundColor: t.inputBg,
                   borderWidth: 1,
                   borderColor: t.edge,
-                  backgroundColor: t.inputBg,
-                  fontSize: 13,
-                  lineHeight: 20,
-                  color: t.ink,
+                  borderRadius: 14,
+                  padding: 8,
+                  gap: 6,
                 }}
-              />
-              <Action
-                theme={t}
-                primary
-                pill
-                label="填写提示词"
-                disabled={!editor.clean() || !brief().trim() || drafting() || running() || (!props.sample && !bound())}
-                onPress={() => {
-                  if (!props.sample && !bound()) return;
-                  editor.brief(props.sample ? writerModel() : service()==="novelai" ? "novelai" : "natural", brief());
-                  assistantOpen.set(false);
-                  inspectorTab.set("prompt");
-                  // Session surfaces the actual write acknowledgement or conflict.
-                }}
-              />
-            </View> : null}
-          </Scroll>
+              >
+                <Input
+                  testID="agent-task"
+                  accessibilityLabel="创作任务"
+                  multiline
+                  placeholder="问我画面构思，或让我修改当前提示词…"
+                  value={taskText()}
+                  readonly={thinking()}
+                  onChange={({ value }) => taskText.set(value)}
+                  onCompositionChange={({ composing }) => drafting.set(composing)}
+                  style={{
+                    minHeight: 58,
+                    maxHeight: 132,
+                    padding: 2,
+                    fontSize: 12.5,
+                    lineHeight: 19,
+                    color: t.ink,
+                    backgroundColor: "transparent",
+                    borderWidth: 0,
+                  }}
+                />
+                <View style={{ ...row, justifyContent: "space-between", alignItems: "center" }}>
+                  <View>
+                    {() => bound() ? <Action theme={t} compact label="离线写词" onPress={() => offlineBriefOpen.set(true)} /> : null}
+                  </View>
+                  <View>
+                    {() => <Action
+                      theme={t}
+                      compact
+                      primary
+                      pill
+                      label={thinking() ? "思考中…" : "发送"}
+                      accessibilityLabel="发送任务"
+                      onPress={() => void askAgent()}
+                      disabled={thinking() || !!proposal() || !taskText().trim() || editing() || !editor.clean() || running()}
+                    />}
+                  </View>
+                </View>
+              </View>
+            </View>
+          ) : null}
         </View>
       );
     }
