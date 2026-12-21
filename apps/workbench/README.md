@@ -19,6 +19,11 @@ nsh test -j 1
 
 在具备桌面依赖的开发机中使用 **隔离测试账号** 运行 `nsh run`。生产入口 new Studio() 调用 Store::local()，与 CLI 使用相同的默认数据根和 projects/storyboard.sqlite。默认 Windows 数据根为 %LOCALAPPDATA%/Huige，Linux 为 $XDG_DATA_HOME/Huige。若可执行文件旁存在 portable.flag，则改用同目录 data；跨进程测试须确保两个程序指向同一隔离根。不要直接拿唯一的真实数据试迁移。如需回退，退出 NSH 后使用留存的旧版本和备份，不从本分支构建旧桌面入口。
 
+## 主题与设置分离
+
+- 顶栏「主题」仅打开「外观与主题」弹窗，管理 4 套液态玻璃主题并实时生效。
+- 顶栏「设置」打开独立整页「配置设置」（左栏分项导航、右栏配置表单），管理官方生图 API（NovelAI / GPT Image / Nano Banana）与 OpenAI 兼容对话模型 API。Windows 端通过 DPAPI 加密保存密钥至 `<数据根>/config/secrets/*.dpapi`，非秘密配置写入 `config/api_settings.json`；非 Windows 端密钥仅暂存会话内存。保存后即时生效并清空输入框，不返回原始密钥到前端，不自动联网。缺失字段回退读取 `HUIGE_*` 环境变量。离线样例模式额外提供「NovelAI 离线兼容规则」分项。
+
 ## 参数页交互
 
 NovelAI 的 Steps（1–50，默认 28）与 Guidance 在拖动中只更新滑块和数值，松手后写入当前模型的参数。参数页右栏使用静态背景，滑轨两端留出手柄宽度，支持到达边界后直接反向拖动。

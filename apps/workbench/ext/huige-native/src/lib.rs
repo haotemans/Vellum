@@ -1,16 +1,21 @@
 //! Native Shell bridge. No arbitrary files, raw endpoints, SQL or credentials enter JS.
 use std::{
+    collections::HashMap,
     io::{self, Error, ErrorKind},
+    path::PathBuf,
     sync::{Arc, Mutex},
 };
 
 use huige_agent::intent::apply_local_brief;
 use huige_core::{
     prompt_writer::PromptModel,
+    storage::LocalStore,
     sync::{Origin, PromptPatch, PromptSnapshot, Store},
 };
 use nsh_core::prelude::*;
 
+mod api_config;
+pub use api_config::{ApiSettingsSnapshot, ChatApiSave, ChatApiView, ImageApiSave, ImageApiView};
 mod live_image;
 pub use live_image::{LiveCharacter, LiveImageEdit, LiveImageHistory, LiveImageOffer, LiveImageResult};
 mod sample;
@@ -76,9 +81,18 @@ struct Workspace {
     db: Option<Store>,
     // Tests opt into an isolated, disposable studio; JS can never choose a path.
     scratch: Option<tempfile::TempDir>,
+    // Non-Windows fallback for session-only credentials; unused when DPAPI persists them.
+    session_secrets: HashMap<String, String>,
 }
 
 impl Workspace {
+    fn data_root(&self) -> io::Result<PathBuf> {
+        match &self.scratch {
+            Some(tmp) => Ok(tmp.path().to_path_buf()),
+            None => LocalStore::default_root().ok_or_else(|| Error::other("找不到本地数据目录")),
+        }
+    }
+
     fn store(&mut self) -> io::Result<&mut Store> {
         if self.db.is_none() {
             self.db = Some(match &self.scratch {
@@ -194,6 +208,7 @@ impl Studio {
             workspace: Arc::new(Mutex::new(Workspace {
                 db: None,
                 scratch: Some(tempfile::tempdir().map_err(message)?),
+                session_secrets: HashMap::new(),
             })),
         })
     }
@@ -215,6 +230,60 @@ impl Studio {
     /// Display provider-specific local budget policy without a key.
     pub fn image_offer(provider: String) -> LiveImageOffer {
         live_image::offer(&provider)
+    }
+
+    /// Read local API status and non-secret settings for all image and chat services.
+    pub async fn api_settings(this: Instance<Self>) -> Result<ApiSettingsSnapshot, String> {
+        run(this, |ws| {
+            let root = ws.data_root()?;
+            Ok(api_config::snapshot(&root, &ws.session_secrets))
+        })
+        .await
+    }
+
+    /// Validate and save one official image provider's local budget and encrypted API key.
+    pub async fn save_image_api(
+        this: Instance<Self>,
+        input: ImageApiSave,
+    ) -> Result<ApiSettingsSnapshot, String> {
+        run(this, move |ws| {
+            let root = ws.data_root()?;
+            api_config::save_image(&root, &mut ws.session_secrets, input)
+        })
+        .await
+    }
+
+    /// Remove saved local settings and encrypted key for one image provider.
+    pub async fn clear_image_api(
+        this: Instance<Self>,
+        provider: String,
+    ) -> Result<ApiSettingsSnapshot, String> {
+        run(this, move |ws| {
+            let root = ws.data_root()?;
+            api_config::clear_image(&root, &mut ws.session_secrets, &provider)
+        })
+        .await
+    }
+
+    /// Validate and save OpenAI-compatible chat endpoint, model, and encrypted API key.
+    pub async fn save_chat_api(
+        this: Instance<Self>,
+        input: ChatApiSave,
+    ) -> Result<ApiSettingsSnapshot, String> {
+        run(this, move |ws| {
+            let root = ws.data_root()?;
+            api_config::save_chat(&root, &mut ws.session_secrets, input)
+        })
+        .await
+    }
+
+    /// Remove saved local chat API route and encrypted key.
+    pub async fn clear_chat_api(this: Instance<Self>) -> Result<ApiSettingsSnapshot, String> {
+        run(this, |ws| {
+            let root = ws.data_root()?;
+            api_config::clear_chat(&root, &mut ws.session_secrets)
+        })
+        .await
     }
 
     /// Read digests of selected managed assets before the user confirms upload.

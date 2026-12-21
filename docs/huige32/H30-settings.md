@@ -22,4 +22,4 @@ cargo clippy --offline --locked -p huige-provider --all-targets -- -D warnings
 
 基线 PR #12 `b2e13bb` 隔离 Linux：原有 Provider 单测 2 个；此切片 Provider 单测 6 个、公开 API 文档测试 1 个、禁止序列化编译反例 2 个、Agent 单测 12 个通过。公开 API 测试使用本机回环监听器断言拒绝请求产生零连接；旧 HTTP 传输测试也仅使用合成回环响应。无真实供应商、密钥或图片。
 
-未实现系统凭据库、存储加密、内存清零或独立的宿主权限 UI。旧 Agent 封装仍用兼容入口；新 NSH 宿主须接入固定路由和撤权检查。未核验真实服务、Windows 运行、NSH 界面或打包。
+未实现跨平台系统凭据库（Windows 桌面端已接入 DPAPI 本机加密存储，详见 [ADR 0006](../adr/0006-image-dispatch-and-receipts.md)；非 Windows 仍仅当前会话内存）或独立的宿主权限 UI。旧 Agent 封装仍用兼容入口；新 NSH 宿主已在独立设置页接入 `ChatRoute` 校验与 DPAPI 加密保存，运行时自动调用与撤权检查仍待后续接入。未核验真实服务、Windows 实机凭据跨会话解密或打包。

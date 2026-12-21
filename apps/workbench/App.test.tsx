@@ -243,3 +243,61 @@ test("NovelAI Steps accepts reverse drags from both ends and retains per-model v
   await app.press("label:nai-diffusion-4-5-full");
   expect(app.layout(steps)!.x).toBe(middle);
 });
+
+test("theme modal and standalone API settings are strictly separated and persist encrypted config", async () => {
+  const app = await open("./tests/InspectorHarness.tsx", {width:1240, height:820, platform:"windows"});
+  await app.waitUntil(() => app.enabled("label:Nano Banana"));
+
+  // Theme modal only manages appearance, never API settings.
+  await app.press("label:主题");
+  await app.waitFor("text:外观与主题");
+  expect(app.shows("text:57色 · 薰衣草")).toBe(true);
+  expect(app.shows("text:API Key")).toBe(false);
+  expect(app.shows("text:NovelAI 渠道资料")).toBe(false);
+  await app.press("label:关闭");
+
+  // Select Nano Banana, then open standalone Settings page — defaults to Nano Banana without changing workspace state.
+  await app.press("label:Nano Banana");
+  await app.press("label:设置");
+  await app.waitFor("text:配置设置");
+  await app.waitFor("text:generativelanguage.googleapis.com");
+  expect(app.shows("text:界面主题")).toBe(false);
+  expect(app.shows("text:NovelAI 渠道资料")).toBe(false);
+
+  // Switch across providers and save NovelAI credentials + account + budget in isolated scratch storage.
+  await app.press("label:配置 NovelAI");
+  await app.waitFor("text:image.novelai.net");
+  await app.type("api-key-input", "pst-test-secret-key-12345");
+  await app.type("api-account-input", "acct-test");
+  await app.type("api-max-cost-input", "20");
+  await app.type("api-budget-input", "500");
+  await app.press("label:保存配置");
+  await app.waitFor("text:已保存 NovelAI 配置（即时生效）");
+  expect(app.value("api-key-input")).toBe("");
+  expect(app.shows("text:已本机加密保存（DPAPI）") || app.shows("text:已暂存当前会话内存")).toBe(true);
+
+  // Switch to GPT Image and Chat API tabs.
+  await app.press("label:配置 GPT Image");
+  await app.waitFor("text:api.openai.com");
+  await app.press("label:配置对话模型 API");
+  await app.waitFor("text:OpenAI 兼容 HTTPS Chat Completions 接口");
+  await app.type("chat-base-url-input", "https://api.openai.com/v1");
+  await app.type("chat-model-input", "gpt-4.1-mini");
+  await app.type("chat-key-input", "sk-test-chat-key-67890");
+  await app.press("label:保存配置");
+  await app.waitFor("text:已保存对话模型配置（不会自动联网）");
+  expect(app.value("chat-key-input")).toBe("");
+
+  // Close settings, return to Nano Banana draft unchanged, reopen and verify NovelAI config persisted and can be cleared.
+  await app.press("label:返回工作台");
+  await app.waitFor("model-draft-positive");
+  await app.press("label:设置");
+  await app.press("label:配置 NovelAI");
+  await app.waitFor("text:image.novelai.net");
+  expect(app.value("api-account-input")).toBe("acct-test");
+  expect(app.value("api-max-cost-input")).toBe("20");
+  expect(app.value("api-budget-input")).toBe("500");
+  await app.press("label:清除本机保存");
+  await app.waitFor("text:已清除 NovelAI 本机保存的配置与密钥");
+  expect(app.value("api-account-input")).toBe("");
+});

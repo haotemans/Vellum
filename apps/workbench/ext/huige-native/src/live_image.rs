@@ -1,10 +1,11 @@
 //! The trusted desktop host. Credentials and budget policy never enter JS.
 //! The caller submits one explicitly confirmed operation, not a queue worker.
-use super::{Card, Error, ErrorKind, Instance, Origin, Studio, revision, shelf};
+use super::{Card, Error, ErrorKind, Instance, Origin, Studio, api_config, revision, shelf};
 use huige_core::{
     gallery::Gallery,
     model::{Backend, Cost, CostUnit},
     prompt_writer::PromptModel,
+    storage::LocalStore,
     sync::{
         Store,
         generation::{Delivery, GenerationIntent, GenerationKey, GenerationPhase},
@@ -15,8 +16,9 @@ use huige_provider::image::{
 };
 use nsh_core::prelude::*;
 use std::{
-    env,
+    collections::HashMap,
     io::{self, Read},
+    path::Path,
 };
 
 const MAX_INPUT: u64 = 20 * 1024 * 1024;
@@ -113,73 +115,19 @@ struct Config {
     credit_pool: Option<String>,
 }
 
-fn settings(provider: &str) -> io::Result<Config> {
-    let (service, label, prefix, unit) = match provider {
-        "novelai" => (
-            ImageService::NovelAi,
-            "NovelAI 官方",
-            "HUIGE_NOVELAI_IMAGE",
-            CostUnit::ProviderCredits,
-        ),
-        "gpt_image" => (
-            ImageService::GptImage,
-            "OpenAI 官方 GPT Image",
-            "HUIGE_GPT_IMAGE",
-            CostUnit::UsdMicros,
-        ),
-        "gemini" => (
-            ImageService::Gemini,
-            "Google 官方 Nano Banana",
-            "HUIGE_GEMINI_IMAGE",
-            CostUnit::UsdMicros,
-        ),
-        _ => return Err(user_error("这不是受支持的图像服务")),
-    };
-    let key = env::var(format!("{prefix}_KEY"))
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .ok_or_else(|| user_error("未配置这个图像服务的独立 API Key"))?;
-    let amount = |suffix: &str| {
-        env::var(format!("{prefix}_{suffix}"))
-            .ok()
-            .and_then(|raw| raw.parse::<u64>().ok())
-            .filter(|v| (1..=i64::MAX as u64).contains(v))
-            .ok_or_else(|| user_error("请先配置已核实的单次费用上限及总预算"))
-    };
-    let quote = Cost {
-        unit,
-        amount: amount("MAX_COST")?,
-    };
-    let limit = Cost {
-        unit,
-        amount: amount("BUDGET")?,
-    };
-    if quote.amount > limit.amount {
-        return Err(user_error("单次费用上限超过总预算"));
-    }
-    let credit_pool = if unit == CostUnit::ProviderCredits {
-        let id = env::var(format!("{prefix}_ACCOUNT"))
-            .ok()
-            .filter(|v| {
-                !v.is_empty()
-                    && v.len() <= 64
-                    && v.bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-                    && v.as_str() != key
-                    && (key.len() < 8 || !v.contains(&key))
-            })
-            .ok_or_else(|| user_error("请为 NovelAI 账户设置独立的本地预算标识，不要填凭据"))?;
-        Some(id)
-    } else {
-        None
-    };
+fn settings(
+    root: Option<&Path>,
+    session_secrets: &HashMap<String, String>,
+    provider: &str,
+) -> io::Result<Config> {
+    let resolved = api_config::resolve_image_config(root, session_secrets, provider)?;
     Ok(Config {
-        service,
-        label,
-        key,
-        quote,
-        limit,
-        credit_pool,
+        service: resolved.service,
+        label: resolved.label,
+        key: resolved.key,
+        quote: resolved.quote,
+        limit: resolved.limit,
+        credit_pool: resolved.credit_pool,
     })
 }
 
@@ -197,7 +145,9 @@ fn visible_error(error: Error) -> String {
 }
 
 pub(super) fn offer(provider: &str) -> LiveImageOffer {
-    match settings(provider) {
+    let root = LocalStore::default_root();
+    let empty = HashMap::new();
+    match settings(root.as_deref(), &empty, provider) {
         Ok(config) => LiveImageOffer {
             label: config.label.into(),
             configured: true,
@@ -289,21 +239,26 @@ pub(super) async fn generate(
     let workspace = this.with(|studio| studio.workspace.clone());
     blocking(move || {
         // Drop the GUI workspace lock before I/O so snapshot/edits keep working.
-        {
+        let (root, session_secrets) = {
             let ws = workspace
                 .lock()
                 .map_err(|_| "请重新打开工作区".to_owned())?;
             if ws.scratch.is_some() {
                 return Err("隔离测试工作区禁止外发及真实生成".into());
             }
-        }
-        generate_once(edit).map_err(visible_error)
+            (LocalStore::default_root(), ws.session_secrets.clone())
+        };
+        generate_once(root.as_deref(), &session_secrets, edit).map_err(visible_error)
     })
     .await
     .map_err(|_| "生成任务中断，结果待核对".to_owned())?
 }
 
-fn generate_once(mut edit: LiveImageEdit) -> io::Result<LiveImageResult> {
+fn generate_once(
+    root: Option<&Path>,
+    session_secrets: &HashMap<String, String>,
+    mut edit: LiveImageEdit,
+) -> io::Result<LiveImageResult> {
     if edit.operation_id.is_empty()
         || edit.operation_id.len() > 100
         || !edit
@@ -313,7 +268,7 @@ fn generate_once(mut edit: LiveImageEdit) -> io::Result<LiveImageResult> {
     {
         return Err(user_error("生成任务标识无效"));
     }
-    let config = settings(&edit.provider)?;
+    let config = settings(root, session_secrets, &edit.provider)?;
     let version = revision(&edit.expected_version)?;
     let gallery = Gallery::local().map_err(Error::other)?;
     let mut db = Store::local()?;

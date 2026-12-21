@@ -1,7 +1,7 @@
 import { cleanup, computed, effect, Image, keymap, Overlay, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
-import { Studio, type Card, type LiveImageEdit, type LiveImageHistory } from "huige-native";
+import { Studio, type ApiSettingsSnapshot, type Card, type LiveImageEdit, type LiveImageHistory } from "huige-native";
 import compare from "../icons/compare.svg";
 import gallery from "../icons/gallery.svg";
 import undo from "../icons/undo.svg";
@@ -20,6 +20,7 @@ import {
 } from "./ui";
 import { Catalog, type Section } from "./Shelf";
 import { ArtSwatch, sampleWorks, type ArtVariant, type DemoArtwork } from "./sampleArtwork";
+import { ApiSettings, type SettingsSection } from "./ApiSettings";
 import { ComicWorkspace } from "./ComicWorkspace";
 import { freezeEdit, retainPrompt, liveModels, serviceNames, type Service } from "./liveGeneration";
 import { session } from "./session";
@@ -52,7 +53,6 @@ import {
 const labels = { positive: "正向提示词", negative: "负向提示词" };
 
 type InspectorTab = "prompt" | "refs" | "params" | "props";
-type ModalMode = null | "theme" | "api" | "all";
 
 
 interface CharacterEntry {
@@ -112,7 +112,10 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const themeId = signal<ThemeId>("apple");
   const inspectorTab = signal<InspectorTab>("prompt");
   const assistantOpen = signal(false);
-  const modalMode = signal<ModalMode>(null);
+  const themeOpen = signal(false);
+  const settingsOpen = signal(false);
+  const settingsSection = signal<SettingsSection>(props.sample ? "compat" : "novelai");
+  const apiSnapshot = signal<ApiSettingsSnapshot | null>(null);
   const directorOpen = signal(false);
   const compareOpen = signal(false);
   const zoom = signal(100);
@@ -372,6 +375,19 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     disposed = true;
     if (toastTimer) clearTimeout(toastTimer);
   });
+  void props.studio.apiSettings().then(snap => {
+    if (!disposed) apiSnapshot.set(snap);
+  }).catch(() => {});
+
+  function openSettings(target?: SettingsSection) {
+    settingsSection.set(target ?? (props.sample ? "compat" : service()));
+    themeOpen.set(false);
+    assistantOpen.set(false);
+    settingsOpen.set(true);
+    void props.studio.apiSettings().then(snap => {
+      if (!disposed) apiSnapshot.set(snap);
+    }).catch(() => {});
+  }
 
   function showToast(msg: string) {
     toast.set(msg);
@@ -1083,7 +1099,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               <Text style={{ fontSize: 11.5, fontWeight: 600, color: t.ink }}>{gp.name}</Text>
               <Text style={{ fontSize: 10.5, color: t.muted }}>{`· ${gp.tokenPrefix}`}</Text>
             </View>
-            <Action theme={t} compact bordered label="切换站" onPress={() => modalMode.set("api")} />
+            <Action theme={t} compact bordered label="切换站" onPress={() => openSettings("compat")} />
           </View>
 
           {isRelayWarn ? (
@@ -1427,7 +1443,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
         {props.sample ? <View style={panelStyle(t)}>
           <View style={{ ...row, justifyContent: "space-between" }}>
             <Text style={{ fontSize: 12.5, fontWeight: 600, color: t.ink }}>当前接口发包预览</Text>
-            <Action theme={t} compact bordered label="兼容设置" onPress={() => modalMode.set("api")} />
+            <Action theme={t} compact bordered label="兼容设置" onPress={() => openSettings("compat")} />
           </View>
           <View
             style={{
@@ -1531,9 +1547,15 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
 
   function liveFooter(t:ThemePalette) {
     const r=review();
-    const offer=Studio.imageOffer(service());
+    const view = apiSnapshot()?.image.find(item => item.provider === service());
+    const offer = view
+      ? { label: view.label, configured: view.configured, message: view.message }
+      : Studio.imageOffer(service());
     return <View style={{gap:6}}>
-      <Text style={{fontSize:11,color:offer.configured?t.muted:t.alert,userSelect:"text"}}>{(offer.label || serviceNames[service()]+" 官方")+" · "+offer.message}</Text>
+      <View style={{...row,justifyContent:"space-between",gap:6}}>
+        <Text style={{fontSize:11,flex:1,color:offer.configured?t.muted:t.alert,userSelect:"text"}}>{(offer.label || serviceNames[service()]+" 官方")+" · "+offer.message}</Text>
+        {!offer.configured ? <Action theme={t} compact bordered label="去设置" onPress={() => openSettings(service())} /> : null}
+      </View>
       {r?<View style={{...panelStyle(t),gap:6}}>
         <Text style={{fontSize:12,fontWeight:600,color:t.ink}}>确认发送到 {serviceNames[service()]} 官方 · 1 次请求</Text>
         <Scroll style={{maxHeight:110}} contentStyle={{gap:3}}>
@@ -2224,12 +2246,78 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     );
   }
 
-  // ===== Settings / Appearance / 3-Gateway Modal =====
-  function renderSettingsModal(t: ThemePalette) {
-    const mode = modalMode();
-    if (!mode) return null;
-    const title = mode === "theme" ? "外观与主题" : mode === "api" ? "接口兼容（官方 / Langbai / YesNAI）" : "配置设置";
+  // ===== NovelAI Offline Compatibility Rules (sample mode settings tab) =====
+  function renderCompatRules(t: ThemePalette) {
     const gp = GATEWAY_PROFILES[gateway()];
+    return (
+      <View style={{ ...panelStyle(t), gap: 10 }}>
+        <View style={{ ...row, justifyContent: "space-between" }}>
+          <Text style={{ fontSize: 12, color: t.muted }}>NovelAI 渠道资料</Text>
+          <Text style={{ fontSize: 11.5, fontWeight: 600, color: t.ink }}>离线规则，不是实时报价</Text>
+        </View>
+        <View style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
+          {(["official", "langbai", "yesnai"] as NovelAiGateway[]).map(id => {
+            const p = GATEWAY_PROFILES[id];
+            const active = gateway() === id;
+            return (
+              <Button
+                accessibilityLabel={p.name}
+                selected={active}
+                disabled={!props.sample && id !== "official"}
+                onPress={() => selectGateway(id)}
+                style={{
+                  borderRadius: 14,
+                  borderWidth: 1,
+                  borderColor: active ? t.purple : t.edge,
+                  backgroundColor: active ? t.tint : t.inputBg,
+                  padding: 9,
+                  gap: 4,
+                  alignItems: "flex-start",
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: 600, color: t.ink }}>{p.name}</Text>
+                <Text style={{ fontSize: 10.5, color: t.muted, lineHeight: 15 }}>{p.desc}</Text>
+                <Text style={{ fontSize: 10, fontWeight: 600, color: t.purple }}>{`${p.tokenPrefix} · ${p.unit}`}</Text>
+              </Button>
+            );
+          })}
+        </View>
+
+        <View style={{ gap: 4 }}>
+          <View style={{ ...row, justifyContent: "space-between" }}>
+            <Text style={{ fontSize: 11.5, color: t.muted }}>当前站点地址与端点</Text>
+            <Text style={{ fontSize: 11, fontWeight: 600, color: t.ink }}>{gp.endpoint}</Text>
+          </View>
+          <View style={{ padding: 8, borderRadius: 8, backgroundColor: t.inputBg, borderWidth: 1, borderColor: t.edge }}>
+            <Text style={{ fontSize: 12, color: t.ink, userSelect: "text" }}>{gp.baseUrl}</Text>
+          </View>
+        </View>
+
+        <View style={{ gap: 7 }}>
+          <View style={{ ...row, justifyContent: "space-between" }}>
+            <Text style={{ fontSize: 11.5, color: t.inkSoft, flex: 1 }}>按需精简发包（未启用功能不发送空字段）</Text>
+            <IosSwitch theme={t} checked={minimalPayload()} label="按需精简发包" onChange={v => minimalPayload.set(v)} />
+          </View>
+          <View style={{ ...row, justifyContent: "space-between" }}>
+            <Text style={{ fontSize: 11.5, color: t.inkSoft, flex: 1 }}>YesNAI /native 严格校验（剔除未知与别名字段）</Text>
+            <IosSwitch theme={t} checked={strictSchemaFilter()} label="严格校验" onChange={v => strictSchemaFilter.set(v)} />
+          </View>
+          <View style={{ ...row, justifyContent: "space-between" }}>
+            <Text style={{ fontSize: 11.5, color: t.inkSoft, flex: 1 }}>中转询价规则预览（不发起请求）</Text>
+            <IosSwitch theme={t} checked={quoteBeforeGenerate()} label="中转询价" onChange={v => quoteBeforeGenerate.set(v)} />
+          </View>
+        </View>
+
+        <Text style={{ fontSize: 11, color: t.muted, lineHeight: 16 }}>
+          仅用于离线预览，不会连接中转渠道。
+        </Text>
+      </View>
+    );
+  }
+
+  // ===== Appearance & Theme Modal (strictly separated from API Settings) =====
+  function renderThemeModal(t: ThemePalette) {
+    if (!themeOpen()) return null;
 
     return (
       <Overlay style={{ position: "fixed", top: 0, right: 0, bottom: 0, left: 0, zIndex: 80 }}>
@@ -2243,13 +2331,13 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
           }}
         >
           <Button
-            accessibilityLabel="关闭设置弹窗背景"
-            onPress={() => modalMode.set(null)}
+            accessibilityLabel="关闭主题弹窗背景"
+            onPress={() => themeOpen.set(false)}
             style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
           />
           <View
             style={{
-              width: 468,
+              width: 440,
               maxWidth: "100%",
               maxHeight: "90%",
               borderRadius: 22,
@@ -2264,125 +2352,56 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
             }}
           >
             <View style={{ ...row, justifyContent: "space-between", padding: 13, borderBottomWidth: 1, borderColor: t.edge }}>
-              <Text style={{ fontSize: 14, fontWeight: 600, color: t.ink }}>{title}</Text>
-              <Action theme={t} compact bordered label="关闭" onPress={() => modalMode.set(null)} />
+              <Text style={{ fontSize: 14, fontWeight: 600, color: t.ink }}>外观与主题</Text>
+              <Action theme={t} compact bordered label="关闭" onPress={() => themeOpen.set(false)} />
             </View>
 
-            <Scroll style={{ maxHeight: 520 }} contentStyle={{ padding: 14, gap: 12 }}>
-              {mode === "theme" || mode === "all" ? (
-                <View style={{ gap: 8 }}>
-                  <View style={{ ...row, justifyContent: "space-between" }}>
-                    <Text style={{ fontSize: 12, color: t.muted }}>界面主题（纯深通透液态玻璃）</Text>
-                    <Text style={{ fontSize: 11.5, fontWeight: 600, color: t.purple }}>实时生效</Text>
-                  </View>
-                  <View style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 9 }}>
-                    {(Object.keys(THEMES) as ThemeId[]).map(id => {
-                      const item = THEMES[id];
-                      const active = themeId() === id;
-                      return (
-                        <Button
-                          accessibilityLabel={`主题 ${item.name}`}
-                          selected={active}
-                          onPress={() => { themeId.set(id); showToast(`已切换主题：${item.name}`); }}
-                          style={{
-                            borderRadius: 14,
-                            borderWidth: 1.5,
-                            borderColor: active ? t.purple : t.edge,
-                            backgroundColor: active ? t.tint : t.inputBg,
-                            padding: 9,
-                            gap: 7,
-                          }}
-                        >
-                          <View
-                            style={{
-                              height: 36,
-                              borderRadius: 9,
-                              backgroundImage: item.swatchGrad,
-                              borderWidth: 1,
-                              borderColor: "rgba(255,255,255,0.65)",
-                              alignItems: "flex-end",
-                              justifyContent: "center",
-                              paddingRight: 8,
-                            }}
-                          >
-                            <View style={{ width: 14, height: 14, borderRadius: 99, backgroundColor: item.purple }} />
-                          </View>
-                          <View style={{ gap: 2 }}>
-                            <Text style={{ fontSize: 12.5, fontWeight: 600, color: t.ink }}>{item.name}</Text>
-                            <Text style={{ fontSize: 11, color: t.muted }}>{item.desc}</Text>
-                          </View>
-                        </Button>
-                      );
-                    })}
-                  </View>
-                </View>
-              ) : null}
-
-              {mode === "api" || mode === "all" ? (
-                <View style={{ gap: 10 }}>
-                  <View style={{ ...row, justifyContent: "space-between" }}>
-                    <Text style={{ fontSize: 12, color: t.muted }}>NovelAI 渠道资料</Text>
-                    <Text style={{ fontSize: 11.5, fontWeight: 600, color: t.ink }}>离线规则，不是实时报价</Text>
-                  </View>
-                  <View style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
-                    {(["official", "langbai", "yesnai"] as NovelAiGateway[]).map(id => {
-                      const p = GATEWAY_PROFILES[id];
-                      const active = gateway() === id;
-                      return (
-                        <Button
-                          accessibilityLabel={p.name}
-                          selected={active}
-                          disabled={!props.sample && id !== "official"}
-                          onPress={() => selectGateway(id)}
-                          style={{
-                            borderRadius: 14,
-                            borderWidth: 1,
-                            borderColor: active ? t.purple : t.edge,
-                            backgroundColor: active ? t.tint : t.inputBg,
-                            padding: 9,
-                            gap: 4,
-                            alignItems: "flex-start",
-                          }}
-                        >
-                          <Text style={{ fontSize: 12, fontWeight: 600, color: t.ink }}>{p.name}</Text>
-                          <Text style={{ fontSize: 10.5, color: t.muted, lineHeight: 15 }}>{p.desc}</Text>
-                          <Text style={{ fontSize: 10, fontWeight: 600, color: t.purple }}>{`${p.tokenPrefix} · ${p.unit}`}</Text>
-                        </Button>
-                      );
-                    })}
-                  </View>
-
-                  <View style={{ gap: 4 }}>
-                    <View style={{ ...row, justifyContent: "space-between" }}>
-                      <Text style={{ fontSize: 11.5, color: t.muted }}>当前站点地址与端点</Text>
-                      <Text style={{ fontSize: 11, fontWeight: 600, color: t.ink }}>{gp.endpoint}</Text>
-                    </View>
-                    <View style={{ padding: 8, borderRadius: 8, backgroundColor: t.inputBg, borderWidth: 1, borderColor: t.edge }}>
-                      <Text style={{ fontSize: 12, color: t.ink, userSelect: "text" }}>{gp.baseUrl}</Text>
-                    </View>
-                  </View>
-
-                  <View style={{ gap: 7 }}>
-                    <View style={{ ...row, justifyContent: "space-between" }}>
-                      <Text style={{ fontSize: 11.5, color: t.inkSoft, flex: 1 }}>按需精简发包（未启用功能不发送空字段）</Text>
-                      <IosSwitch theme={t} checked={minimalPayload()} label="按需精简发包" onChange={v => minimalPayload.set(v)} />
-                    </View>
-                    <View style={{ ...row, justifyContent: "space-between" }}>
-                      <Text style={{ fontSize: 11.5, color: t.inkSoft, flex: 1 }}>YesNAI /native 严格校验（剔除未知与别名字段）</Text>
-                      <IosSwitch theme={t} checked={strictSchemaFilter()} label="严格校验" onChange={v => strictSchemaFilter.set(v)} />
-                    </View>
-                    <View style={{ ...row, justifyContent: "space-between" }}>
-                      <Text style={{ fontSize: 11.5, color: t.inkSoft, flex: 1 }}>中转询价规则预览（不发起请求）</Text>
-                      <IosSwitch theme={t} checked={quoteBeforeGenerate()} label="中转询价" onChange={v => quoteBeforeGenerate.set(v)} />
-                    </View>
-                  </View>
-                </View>
-              ) : null}
-
-              <Text style={{ fontSize: 11, color: t.muted, lineHeight: 16 }}>
-                中转渠道与 Director 为离线规则参考，未开放真实调用。正式生成使用所选官方服务，密钥和预算由本机 Rust 后端管理。
-              </Text>
-            </Scroll>
+            <View style={{ padding: 14, gap: 10 }}>
+              <View style={{ ...row, justifyContent: "space-between" }}>
+                <Text style={{ fontSize: 12, color: t.muted }}>界面主题</Text>
+                <Text style={{ fontSize: 11.5, fontWeight: 600, color: t.purple }}>实时生效</Text>
+              </View>
+              <View style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 9 }}>
+                {(Object.keys(THEMES) as ThemeId[]).map(id => {
+                  const item = THEMES[id];
+                  const active = themeId() === id;
+                  return (
+                    <Button
+                      accessibilityLabel={`主题 ${item.name}`}
+                      selected={active}
+                      onPress={() => { themeId.set(id); showToast(`已切换主题：${item.name}`); }}
+                      style={{
+                        borderRadius: 14,
+                        borderWidth: 1.5,
+                        borderColor: active ? t.purple : t.edge,
+                        backgroundColor: active ? t.tint : t.inputBg,
+                        padding: 9,
+                        gap: 7,
+                      }}
+                    >
+                      <View
+                        style={{
+                          height: 36,
+                          borderRadius: 9,
+                          backgroundImage: item.swatchGrad,
+                          borderWidth: 1,
+                          borderColor: "rgba(255,255,255,0.65)",
+                          alignItems: "flex-end",
+                          justifyContent: "center",
+                          paddingRight: 8,
+                        }}
+                      >
+                        <View style={{ width: 14, height: 14, borderRadius: 99, backgroundColor: item.purple }} />
+                      </View>
+                      <View style={{ gap: 2 }}>
+                        <Text style={{ fontSize: 12.5, fontWeight: 600, color: t.ink }}>{item.name}</Text>
+                        <Text style={{ fontSize: 11, color: t.muted }}>{item.desc}</Text>
+                      </View>
+                    </Button>
+                  );
+                })}
+              </View>
+            </View>
           </View>
         </View>
       </Overlay>
@@ -2449,6 +2468,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               { id: "outputs", label: "资产", accessibilityLabel: "资产中心", disabled: editing() },
             ]}
             onChange={v => {
+              settingsOpen.set(false);
               section.set(v);
               scope++; review.set(null);
               if (v !== "illustration") assistantOpen.set(false);
@@ -2462,24 +2482,24 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               bordered
               selected={assistantOpen()}
               label="创作助手"
-              disabled={editing() || section() === "comic" || (!props.sample && !bound())}
+              disabled={editing() || settingsOpen() || section() === "comic" || (!props.sample && !bound())}
               onPress={() => assistantOpen.update(v => !v)}
             />
             <Action
               theme={t}
               bordered
-              selected={modalMode() === "theme"}
+              selected={themeOpen()}
               label="主题"
               disabled={editing()}
-              onPress={() => modalMode.set("theme")}
+              onPress={() => themeOpen.update(v => !v)}
             />
             <Action
               theme={t}
               bordered
-              selected={modalMode() === "all" || modalMode() === "api"}
+              selected={settingsOpen()}
               label="设置"
               disabled={editing()}
-              onPress={() => modalMode.set("all")}
+              onPress={() => settingsOpen() ? settingsOpen.set(false) : openSettings()}
             />
           </View>
         </View>
@@ -2515,40 +2535,56 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
 
         {/* Main Workspace Body */}
         <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
-          {/* Center Canvas or Full-Width Style / Assets Catalog (isolated reactive scope) */}
-          {() => section() === "comic" ? <ComicWorkspace studio={props.studio} theme={t} onDirty={v=>comicDirty.set(v)} /> : isCanvasWs ? (
-            renderCanvasStage(t)
-          ) : (
-            <Catalog
+          {() => settingsOpen() ? (
+            <ApiSettings
               studio={props.studio}
-              section={section()}
               theme={t}
-              selectSection={s=>{scope++;review.set(null);section.set(s);}}
-              preview={item => {
-                scope++; review.set(null); image.set(item);
-                result.set("");
-                compareOpen.set(false);
-                section.set("illustration");
-              }}
-              applyStyle={(styleCode, title) => {
-                if (!props.sample && (service() !== "novelai" || !bound() || !editor.clean())) {showToast("先载入并保存 NovelAI 提示词，再套用画师串");return;}
-                const cur = editor.state()?.text.positive ?? "";
-                editor.input("positive", cur ? `${styleCode}, ${cur}` : styleCode);
-                section.set("illustration");
-                inspectorTab.set("prompt");
-                showToast(`已套用风格：${title}`);
-              }}
+              initial={settingsSection()}
+              sample={props.sample}
+              snapshot={apiSnapshot()}
+              onSnapshot={snap => apiSnapshot.set(snap)}
+              onBack={() => settingsOpen.set(false)}
               onNotify={showToast}
+              renderCompatRules={props.sample ? () => renderCompatRules(t) : undefined}
             />
-          )}
+          ) : (
+            <>
+              {/* Center Canvas or Full-Width Style / Assets Catalog (isolated reactive scope) */}
+              {() => section() === "comic" ? <ComicWorkspace studio={props.studio} theme={t} onDirty={v=>comicDirty.set(v)} /> : isCanvasWs ? (
+                renderCanvasStage(t)
+              ) : (
+                <Catalog
+                  studio={props.studio}
+                  section={section()}
+                  theme={t}
+                  selectSection={s=>{scope++;review.set(null);section.set(s);}}
+                  preview={item => {
+                    scope++; review.set(null); image.set(item);
+                    result.set("");
+                    compareOpen.set(false);
+                    section.set("illustration");
+                  }}
+                  applyStyle={(styleCode, title) => {
+                    if (!props.sample && (service() !== "novelai" || !bound() || !editor.clean())) {showToast("先载入并保存 NovelAI 提示词，再套用画师串");return;}
+                    const cur = editor.state()?.text.positive ?? "";
+                    editor.input("positive", cur ? `${styleCode}, ${cur}` : styleCode);
+                    section.set("illustration");
+                    inspectorTab.set("prompt");
+                    showToast(`已套用风格：${title}`);
+                  }}
+                  onNotify={showToast}
+                />
+              )}
 
-          {/* Single Right Floating Glass Inspector (isolated reactive scope) */}
-          {() => showRight ? renderRightInspector(t) : null}
+              {/* Single Right Floating Glass Inspector (isolated reactive scope) */}
+              {() => showRight ? renderRightInspector(t) : null}
+            </>
+          )}
         </View>
 
         {/* Floating Overlays (fine-grained reactive scopes) */}
         {() => renderWeightPopover(t)}
-        {() => renderSettingsModal(t)}
+        {() => renderThemeModal(t)}
 
         {/* Toast Pill */}
         {() => toast() ? (

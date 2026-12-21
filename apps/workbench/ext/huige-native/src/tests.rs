@@ -5,6 +5,7 @@ fn fixture() -> Workspace {
     Workspace {
         db: None,
         scratch: Some(tempfile::tempdir().unwrap()),
+        session_secrets: HashMap::new(),
     }
 }
 
