@@ -314,7 +314,11 @@ pub fn generate_at(service: ImageService, request: &ImageRequest, raw_key: &str,
             }
             bytes.extend_from_slice(&chunk);
         }
-        let mut result = parse_wire(service, &bytes)?;
+        let mut result = if service == ImageService::NovelAi && relay.is_some() {
+            crate::novelai_image::parse_relay(&bytes)?
+        } else {
+            parse_wire(service, &bytes)?
+        };
         if service == ImageService::GptImage {
             let format = output_format.as_deref().unwrap_or("png");
             if result

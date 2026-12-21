@@ -126,6 +126,38 @@ pub(crate) fn build(req: &ImageRequest) -> Result<WireRequest, ImageError> {
     })
 }
 
+/// Non-streaming native relays may return a ZIP instead of the official JSON.
+/// Read exactly one bounded file into memory. Never extract paths or follow links.
+pub(crate) fn parse_relay(body: &[u8]) -> Result<WireResponse, ImageError> {
+    use std::io::{Cursor, Read};
+    if !body.starts_with(b"PK\x03\x04") {
+        return parse(body);
+    }
+    if body.len() > 64 << 20 {
+        return Err(ImageError::TooLarge);
+    }
+    let mut archive = zip::ZipArchive::new(Cursor::new(body))
+        .map_err(|_| ImageError::MalformedResponse)?;
+    if archive.len() != 1 {
+        return Err(ImageError::MalformedResponse);
+    }
+    let entry = archive.by_index(0).map_err(|_| ImageError::MalformedResponse)?;
+    if !entry.is_file() || entry.encrypted() || entry.enclosed_name().is_none() {
+        return Err(ImageError::MalformedResponse);
+    }
+    let size = entry.size();
+    if size > MAX_IMAGE as u64 {
+        return Err(ImageError::TooLarge);
+    }
+    let mut image = Vec::new();
+    entry.take(MAX_IMAGE as u64 + 1).read_to_end(&mut image)
+        .map_err(|_| ImageError::MalformedResponse)?;
+    if image.len() as u64 != size {
+        return Err(ImageError::MalformedResponse);
+    }
+    single_image(image)
+}
+
 /// The official service negotiates a JSON result with Accept: application/json.
 /// Do not unpack or follow URLs in unexpected legacy ZIP/relay/error responses.
 /// Full pixel decoding, verification and publication belong to the Core.
@@ -167,6 +199,10 @@ pub(crate) fn parse(body: &[u8]) -> Result<WireResponse, ImageError> {
     let image = STANDARD
         .decode(raw)
         .map_err(|_| ImageError::MalformedResponse)?;
+    single_image(image)
+}
+
+fn single_image(image: Vec<u8>) -> Result<WireResponse, ImageError> {
     if image.len() > MAX_IMAGE {
         return Err(ImageError::TooLarge);
     }
@@ -391,6 +427,30 @@ mod tests {
             },
         ] {
             assert!(matches!(build(&req), Err(ImageError::InvalidRequest)));
+        }
+    }
+
+    #[test]
+    fn native_relay_accepts_one_stored_or_deflated_image_only() {
+        use std::io::{Cursor, Write};
+        use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
+        let png = STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z/AfAAQAAf8iCjrwAAAAAElFTkSuQmCC").unwrap();
+        for method in [CompressionMethod::Stored, CompressionMethod::Deflated] {
+            let pack = |names: &[&str], bytes: &[u8]| {
+                let mut z = ZipWriter::new(Cursor::new(Vec::new()));
+                for name in names {
+                    z.start_file(*name, SimpleFileOptions::default().compression_method(method)).unwrap();
+                    z.write_all(bytes).unwrap();
+                }
+                z.finish().unwrap().into_inner()
+            };
+            let good = pack(&["image_0.png"], &png);
+            assert_eq!(parse_relay(&good).unwrap().images, vec![png.clone()]);
+            assert!(parse(&good).is_err());
+            assert!(parse_relay(&good[..good.len()/2]).is_err());
+            assert!(parse_relay(&pack(&["../file.png"], &png)).is_err());
+            assert!(parse_relay(&pack(&["a.png","b.png"], &png)).is_err());
+            assert!(parse_relay(&pack(&["image.png"], b"not an image")).is_err());
         }
     }
 
