@@ -184,7 +184,8 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       naiModel.set(model.includes("4-5") ? (model.endsWith("curated") ? "v45_curated":"v45_full") : (model.endsWith("curated") ? "v5_curated":"v5_full"));
     }
     selectedInputs.set([]); review.set(null); generationNote.set(""); scope++;
-    activeToken.set(null); assistantOpen.set(false); inspectorTab.set("prompt");
+    activeToken.set(null); assistantOpen.set(false);
+    if (inspectorTab() !== "params") inspectorTab.set("prompt");
   }
 
   function restoreHistory() {

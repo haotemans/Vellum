@@ -203,3 +203,22 @@ test("unsupported NAI references and malformed seeds stop before submission", ()
     expect(blocked).toBe(true);
   }
 });
+
+test("parameter tab stays open across model and size changes", async () => {
+  const app = await open("./tests/InspectorHarness.tsx", { width: 1240, height: 860, platform: "windows" });
+  await app.waitUntil(() => app.enabled("label:Nano Banana"));
+  await app.press("label:Nano Banana");
+  await app.press("label:参数");
+  await app.press("label:gemini-nano-banana-3");
+  await app.waitFor("label:4K");
+  await app.press("label:4K");
+  await app.press("label:16:9");
+  expect(app.shows("text:官方模型 ID")).toBe(true);
+  await app.press("label:gemini-2.5-flash-image");
+  expect(app.shows("text:画幅比例")).toBe(true);
+  expect(app.shows("label:4K")).toBe(false);
+  await app.press("label:GPT Image");
+  await app.waitFor("text:输出格式");
+  await app.press("label:提示词");
+  await app.waitFor("model-draft-positive");
+});
