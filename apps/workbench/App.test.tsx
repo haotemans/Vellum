@@ -241,6 +241,9 @@ test("activity center has no invented data, supports dates and returns to the or
   await app.press("label:画风统计");
   await app.waitFor("text:没有符合条件的作品");
   await app.press("label:组合");
+  await app.type("artist-query","chen");
+  await app.keyboard.press("backspace");
+  expect(app.value("artist-query")).toBe("che");
   await app.press("label:近 7 天");
   await app.press("label:费用分析");
   await app.waitFor("text:暂无费用记录");

@@ -207,17 +207,22 @@ export function CallCenter(props:{studio:Studio;theme:ThemePalette;back:()=>void
     </View>;
   }
   function styles(){
-    const groups=mode()==="组合";
-    const name=filter();
-    const label=(k:string)=>groups?(JSON.parse(k) as string[]).join(" + "):k;
-    const found=matches(),dist=distribution(),rows=options();
     return <View style={{...row,alignItems:"flex-start",gap:12}}>
       <View style={{...panel,width:"34%"}}>
         <View style={group}>
           {["画师","组合"].map(k=>action(k,()=>{reset();mode.set(k)},mode()===k))}
           {action("只看收藏",()=>{reset();fav.update(v=>!v)},fav())}
         </View>
-        <Input style={field} value={search()} placeholder="搜索画师…" accessibilityLabel="搜索历史画师" onChange={({value})=>{reset();search.set(value)}}/>
+        <Input testID="artist-query" style={field} value={search()} placeholder="搜索画师…" accessibilityLabel="搜索历史画师" onChange={({value})=>{reset();search.set(value)}}/>
+        {rankPanel}
+      </View>
+      {workPanel}
+    </View>;
+  }
+  function rankPanel(){
+    const groups=mode()==="组合",name=filter(),rows=options();
+    const label=(k:string)=>groups?(JSON.parse(k) as string[]).join(" + "):k;
+    return <View style={{gap:10}}>
         <Text style={hint}>{groups?"完整组合 · 忽略顺序和权重":"画师排行 · 每张作品仅计一次"}</Text>
         {action("全部作品",()=>{filter.set("");weight.set("");page.set(0);search.set("")},!name)}
         {rows.slice(rankPage()*10,rankPage()*10+10).map(([k,ids])=>
@@ -233,8 +238,12 @@ export function CallCenter(props:{studio:Studio;theme:ThemePalette;back:()=>void
           </Button>)}
         {!rows.length?<Text style={hint}>暂无匹配记录</Text>:null}
         {pager(rows.length,10,true)}
-      </View>
-      <View style={{flex:1,gap:10}}>
+    </View>;
+  }
+  function workPanel(){
+    const groups=mode()==="组合",name=filter(),found=matches(),dist=distribution();
+    const label=(k:string)=>groups?(JSON.parse(k) as string[]).join(" + "):k;
+    return <View style={{flex:1,gap:10}}>
         <View style={{...panel,gap:7}}>
           <Text style={title}>{(name?label(name):"关联作品")+" · "+found.length+" 张"}</Text>
           {dist.length?<View style={group}>
@@ -246,8 +255,7 @@ export function CallCenter(props:{studio:Studio;theme:ThemePalette;back:()=>void
         {found.slice(page()*6,page()*6+6).map(artCard)}
         {!found.length?<Text style={hint}>没有符合条件的作品</Text>:null}
         {pager(found.length,6)}
-      </View>
-    </View>;
+      </View>;
   }
   function records(){
     const data=calls().filter(c=>!model()||c.model===model());
