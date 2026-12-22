@@ -48,7 +48,70 @@ fn timestamp(id: &str) -> Option<i64> {
     parts.next()?;
     (time >= 1_600_000_000_000 && time <= now_ms() + 60_000).then_some(time)
 }
+// Positions refer only to this snapshot, in images.flatMap(image => image.works) order.
+fn style_index(images: &[Value]) -> Value {
+    #[derive(Default)]
+    struct Ranking {
+        ids: HashMap<String, usize>,
+        rows: Vec<(String, Vec<usize>)>,
+    }
+    impl Ranking {
+        fn add(&mut self, key: &str, range: std::ops::Range<usize>) {
+            let i = match self.ids.get(key) {
+                Some(i) => *i,
+                None => {
+                    let i = self.rows.len();
+                    self.ids.insert(key.into(), i);
+                    self.rows.push((key.into(), Vec::new()));
+                    i
+                }
+            };
+            self.rows[i].1.extend(range);
+        }
+        fn sorted(mut self) -> Vec<(String, Vec<usize>)> {
+            self.rows
+                .sort_by_key(|(_, ids)| std::cmp::Reverse(ids.len()));
+            self.rows
+        }
+    }
+    let mut single = Ranking::default();
+    let mut groups = Ranking::default();
+    let mut pos = 0;
+    for image in images {
+        let count = image["works"].as_array().map_or(0, Vec::len);
+        if count == 0 {
+            continue;
+        }
+        let range = pos..pos + count;
+        pos += count;
+        let mut names: Vec<_> = image["artists"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|a| a["name"].as_str())
+            .collect();
+        names.sort_unstable_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+        names.dedup();
+        for name in &names {
+            single.add(name, range.clone());
+        }
+        if names.len() > 1 {
+            groups.add(&json!(names).to_string(), range);
+        }
+    }
+    json!({"single":single.sorted(),"groups":groups.sorted()})
+}
 impl Activity {
+    pub fn indexed_snapshot(&self, store: &Store) -> io::Result<Value> {
+        let mut data = self.snapshot(store)?;
+        data["styles"] = style_index(
+            data["images"]
+                .as_array()
+                .ok_or_else(|| Error::other("missing images"))?,
+        );
+        Ok(data)
+    }
+
     pub fn open(root: &Path) -> io::Result<Self> {
         let dir = root.join("databases");
         std::fs::create_dir_all(&dir)?;
@@ -79,7 +142,14 @@ impl Activity {
         self.0
             .execute(
                 "INSERT INTO calls(at_ms,elapsed,model,result,tools,tokens) VALUES(?,?,?,?,?,?)",
-                params![at, elapsed as i64, model, result, tools, tokens.and_then(|n|i64::try_from(n).ok())],
+                params![
+                    at,
+                    elapsed as i64,
+                    model,
+                    result,
+                    tools,
+                    tokens.and_then(|n| i64::try_from(n).ok())
+                ],
             )
             .map_err(Error::other)?;
         Ok(())
@@ -197,6 +267,22 @@ impl Activity {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rankings_preserve_work_positions_and_deduplicate() {
+        let data = json!([
+          {"works":[],"artists":[{"name":"unused"}]},
+          {"works":[{}],"artists":[]},
+          {"works":[{},{}],"artists":[{"name":"b"},{"name":"a"},{"name":"a"}]},
+          {"works":[{}],"artists":[{"name":"a"},{"name":"b"}]},
+          {"works":[{}],"artists":[{"name":"b"}]}
+        ]);
+        let index = style_index(data.as_array().unwrap());
+        assert_eq!(
+            index["single"],
+            json!([["b", [1, 2, 3, 4]], ["a", [1, 2, 3]]])
+        );
+        assert_eq!(index["groups"], json!([[r#"["a","b"]"#, [1, 2, 3]]]));
+    }
     #[test]
     fn explicit_artists_keep_real_weights_and_source() {
         let a = artists("0.80::artist:chen_bin::, artist:Alice, 1girl, masterpiece");

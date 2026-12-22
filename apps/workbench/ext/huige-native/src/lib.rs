@@ -436,7 +436,7 @@ impl Studio {
     pub async fn activity(this: Instance<Self>) -> Result<String,String>{
         run(this,|ws|{
             let db=huige_core::sync::activity::Activity::open(&ws.data_root()?)?;
-            Ok(db.snapshot(ws.store()?)?.to_string())
+            Ok(db.indexed_snapshot(ws.store()?)?.to_string())
         }).await
     }
 

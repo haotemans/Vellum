@@ -1,4 +1,5 @@
 # 文档索引
+- [ADR 0011 调用中心画风索引](adr/0011-style-index.md)
 - [HUIGE32 正式岗位与验收进度](huige32/EXECUTION.md)
 - [HUIGE32 强制验收台账](huige32/ACCEPTANCE.md)
 - [HUIGE32 本地复验与 Windows 证据要求](huige32/VERIFY.md)

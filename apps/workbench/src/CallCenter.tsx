@@ -2,7 +2,7 @@ import {cleanup,computed,Image,Scroll,signal,Text,View} from "nsh";
 import {Button,Input} from "nsh/base";
 import type {Card,Studio} from "huige-native";
 import {Action,glassIslandStyle,panelStyle,row,type ThemePalette} from "./ui";
-import {chain,day,duration,outcome,ranks,series,stamp,total,weights,type Activity,type Call,type Entry,type Work} from "./activity";
+import {day,duration,outcome,scopeRanks,searchWorks,series,stamp,total,weights,type Activity,type Call,type Entry,type Work} from "./activity";
 
 const tabs=["数据概览","画风统计","调用记录","费用分析","Agent 记录"];
 export function CallCenter(props:{studio:Studio;theme:ThemePalette;back:()=>void;
@@ -43,8 +43,29 @@ export function CallCenter(props:{studio:Studio;theme:ThemePalette;back:()=>void
   }
   const calls=computed(()=>snapshot()?.images.filter(c=>within(c.time))??[]);
   const agents=computed(()=>snapshot()?.agents.filter(a=>within(a.time))??[]);
-  const entries=computed(()=>calls().flatMap(call=>call.works.map(work=>({work,call}))));
-  const list=computed(()=>entries().filter(e=>!fav()||e.work.mark?.fav));
+  const all=computed(()=>snapshot()?.images.flatMap(call=>call.works.map(work=>({work,call})))??[]);
+  const dateMask=computed(()=>period()==="全部"?null:Uint8Array.from(all(),e=>Number(within(e.call.time))));
+  const entries=computed(()=>searchWorks(all(),[],dateMask(),""));
+  const artistsByDate=computed(()=>scopeRanks(snapshot()?.styles.single??[],dateMask()));
+  const groupsByDate=computed(()=>scopeRanks(snapshot()?.styles.groups??[],dateMask()));
+  const mask=computed(()=>{
+    const dates=dateMask();
+    return fav()?Uint8Array.from(all(),(e,i)=>Number(!!e.work.mark?.fav&&(!dates||!!dates[i]))):dates;
+  });
+  const ranking=computed(()=>scopeRanks(mode()==="组合"?groupsByDate():artistsByDate(),fav()?mask():null));
+  const query=computed(()=>search().trim().toLowerCase());
+  const options=computed(()=>query()?ranking().filter(([name])=>name.includes(query())):ranking());
+  const selected=computed(()=>{
+    const name=filter();
+    if(!name)return searchWorks(all(),artistsByDate(),mask(),query());
+    const ids=ranking().find(([key])=>key===name)?.[1]??[];
+    const works=all();
+    return ids.map(i=>works[i]);
+  });
+  const distribution=computed(()=>filter()&&mode()==="画师"?weights(selected(),filter()):[]);
+  const matches=computed(()=>weight()?selected().filter(e=>e.call.artists.some(a=>
+    a.name===filter()&&Number(a.weight.toFixed(4)).toString()===weight())):selected());
+  const count=computed(()=>fav()?entries().filter(e=>e.work.mark?.fav).length:entries().length);
   function action(label:string,press:()=>void,selected=false,disabled=false){
     return <Action theme={t} compact bordered selected={selected} disabled={disabled} label={label} onPress={press}/>;
   }
@@ -78,7 +99,7 @@ export function CallCenter(props:{studio:Studio;theme:ThemePalette;back:()=>void
     const data=calls(),works=entries();
     const saved=data.filter(c=>c.works.length).length;
     const measured=data.flatMap(c=>c.ms==null?[]:[c.ms]);
-    const artists=ranks(works,false);
+    const artists=artistsByDate();
     const units=series(data.filter(c=>c.paid!=null),c=>c.unit);
     const settled=units.map(([unit])=>total(data.filter(c=>c.paid!=null && c.unit===unit).map(c=>c.paid!))+" "+unit);
     const counts=new Map(series(works.filter(e=>e.call.time!=null),e=>day(e.call.time!)));
@@ -98,7 +119,7 @@ export function CallCenter(props:{studio:Studio;theme:ThemePalette;back:()=>void
         {chip("已保存作品",works.length,"今天 "+works.filter(e=>e.call.time && day(e.call.time)===day(Date.now())).length+" 张")}
         {chip("出图率",data.length?Math.round(saved*100/data.length)+"%":"—",saved+" 次有作品 / "+data.length+" 条记录")}
         {chip("平均请求耗时",measured.length?duration(measured.reduce((a,b)=>a+b,0)/measured.length):"—",measured.length+" 次有耗时记录")}
-        {chip("使用画师",artists.length,ranks(works,true).length+" 种画师组合")}
+        {chip("使用画师",artists.length,groupsByDate().length+" 种画师组合")}
       </View>
       <View style={{...group,justifyContent:"space-between"}}>
         <Text style={{...hint,flex:1}}>{"已核实费用  "+(settled.join("  /  ")||"暂无结算记录")+"    ·    待核对 "+data.filter(c=>c.state===1).length+" 条"}</Text>
@@ -127,9 +148,9 @@ export function CallCenter(props:{studio:Studio;theme:ThemePalette;back:()=>void
           <View style={{...row,justifyContent:"space-between"}}>
             <Text style={title}>常用画师</Text>{action("全部画风",()=>{reset();fav.set(false);search.set("");mode.set("画师");tab.set(1);})}
           </View>
-          {artists.length?artists.slice(0,5).map(([a,n])=><View style={{...row,justifyContent:"space-between"}}>
+          {artists.length?artists.slice(0,5).map(([a,ids])=><View style={{...row,justifyContent:"space-between"}}>
             {action(a,()=>{reset();fav.set(false);search.set("");mode.set("画师");filter.set(a);tab.set(1);})}
-            <Text style={hint}>{n+" 张"}</Text>
+            <Text style={hint}>{ids.length+" 张"}</Text>
           </View>):<Text style={hint}>暂无含独立画师标签的作品</Text>}
         </View>
         <View style={{...panel,flex:1.4}}>
@@ -187,13 +208,9 @@ export function CallCenter(props:{studio:Studio;theme:ThemePalette;back:()=>void
   }
   function styles(){
     const groups=mode()==="组合";
-    const entries=list();
-    const options=ranks(entries,groups).filter(([name])=>name.includes(search().trim().toLowerCase()));
     const name=filter();
     const label=(k:string)=>groups?(JSON.parse(k) as string[]).join(" + "):k;
-    const found=entries.filter(e=>!name ? (!search().trim() || chain(e.call).some(a=>a.includes(search().trim().toLowerCase()))) :
-      groups?JSON.stringify(chain(e.call))===name:e.call.artists.some(a=>a.name===name&&(!weight()||Number(a.weight.toFixed(4)).toString()===weight())));
-    const dist=name&&!groups?weights(entries,name):[];
+    const found=matches(),dist=distribution(),rows=options();
     return <View style={{...row,alignItems:"flex-start",gap:12}}>
       <View style={{...panel,width:"34%"}}>
         <View style={group}>
@@ -203,19 +220,19 @@ export function CallCenter(props:{studio:Studio;theme:ThemePalette;back:()=>void
         <Input style={field} value={search()} placeholder="搜索画师…" accessibilityLabel="搜索历史画师" onChange={({value})=>{reset();search.set(value)}}/>
         <Text style={hint}>{groups?"完整组合 · 忽略顺序和权重":"画师排行 · 每张作品仅计一次"}</Text>
         {action("全部作品",()=>{filter.set("");weight.set("");page.set(0);search.set("")},!name)}
-        {options.slice(rankPage()*10,rankPage()*10+10).map(([k,n])=>
+        {rows.slice(rankPage()*10,rankPage()*10+10).map(([k,ids])=>
           <Button accessibilityLabel={label(k)} selected={name===k} onPress={()=>{filter.set(k);weight.set("");page.set(0)}}
             style={{padding:8,borderRadius:8,gap:6,backgroundColor:name===k?t.wash:t.inputBg}}>
             <View style={{...row,gap:6}}>
               <Text style={{fontSize:12,color:name===k?t.purple:t.ink,flex:1}}>{label(k)}</Text>
-              <Text style={{...hint,color:t.purple}}>{n+" 张"}</Text>
+              <Text style={{...hint,color:t.purple}}>{ids.length+" 张"}</Text>
             </View>
             <View style={{height:4,borderRadius:2,backgroundColor:t.segTrack}}>
-              <View style={{width:`${100*n/entries.length}%`,height:4,backgroundColor:t.purple,borderRadius:2}}/>
+              <View style={{width:`${100*ids.length/count()}%`,height:4,backgroundColor:t.purple,borderRadius:2}}/>
             </View>
           </Button>)}
-        {!options.length?<Text style={hint}>暂无匹配记录</Text>:null}
-        {pager(options.length,10,true)}
+        {!rows.length?<Text style={hint}>暂无匹配记录</Text>:null}
+        {pager(rows.length,10,true)}
       </View>
       <View style={{flex:1,gap:10}}>
         <View style={{...panel,gap:7}}>

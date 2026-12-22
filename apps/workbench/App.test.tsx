@@ -215,16 +215,19 @@ test("manual image confirmation is opt-in and survives settings reopen",async()=
   await app.waitFor("label:生成图像");
 });
 
-import {ranks,weights,total,type Entry,type Call} from "./src/activity";
-test("style rankings count once per work, normalize group order, and retain repeated weights",()=>{
+import {scopeRanks,searchWorks,weights,total,type Entry,type Call} from "./src/activity";
+test("indexed style search respects visibility, unique works and repeated weights",()=>{
   const artist=(name:string,weight:number)=>({name,weight,raw:name});
   const entries:Entry[]=[
     [artist("chen bin",0.8),artist("ciloranko",0.7),artist("chen bin",1)],
     [artist("ciloranko",1),artist("chen bin",0.8)]
   ].map((artists,i)=>({call:{artists} as Call,work:{id:String(i),mark:null}}));
-  expect(ranks(entries,false)[0][1]).toBe(2);
-  expect(ranks(entries,true).length).toBe(1);
-  expect(ranks(entries,true)[0][1]).toBe(2);
+  const rows=scopeRanks([["chen bin",[0,1]],["ciloranko",[0,1]]],null);
+  expect(searchWorks(entries,rows,null,"c").length).toBe(2);
+  const mask=new Uint8Array([0,1]);
+  expect(scopeRanks(rows,mask)[0][1][0]).toBe(1);
+  expect(searchWorks(entries,rows,mask,"chen")[0].work.id).toBe("1");
+  expect(searchWorks(entries,rows,null,"absent").length).toBe(0);
   expect(weights(entries,"chen bin")[0][1]).toBe(2);
   expect(total(["9999999999999999","1"])).toBe("10000000000000000");
 });
