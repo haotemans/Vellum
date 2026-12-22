@@ -341,6 +341,7 @@ fn notify(
         Origin::Gui => 0,
         Origin::Cli => 1,
         Origin::Agent => 2,
+        Origin::Mcp => return Err(Error::new(ErrorKind::PermissionDenied,"MCP 不允许生图")),
     };
     let inserted = db.execute(
         "INSERT INTO generation_events(operation_id,state,origin,pool,queued_payload,charged,output_id)

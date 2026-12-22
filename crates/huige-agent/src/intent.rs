@@ -7,7 +7,8 @@ use crate::creation_task::{IllustrationSnapshot, TaskDraft, TaskTarget, run_task
 use huige_core::{
     agent_tools::{PendingPrompt, PromptDraft, PromptTarget},
     prompt_writer::{PromptModel, draft_prompt},
-    sync::{Origin, PromptPatch, PromptSnapshot, Store},
+    agent_tools::runtime::{Access, Mutation},
+    sync::{PromptPatch, PromptSnapshot, Store},
 };
 use huige_provider::ToolProvider;
 use std::io::{Error, ErrorKind, Result};
@@ -98,7 +99,7 @@ fn write_prompt(
             })?),
         },
     };
-    store.patch_prompt(patch, Origin::Agent)
+    Access::ApprovedAssistant.commit(store, Mutation::Patch(patch))
 }
 
 /// A synchronous, explicit "write prompt" action using the existing offline

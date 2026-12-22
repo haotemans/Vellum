@@ -34,12 +34,14 @@ pub fn run(flag: &OsStr, mut args: impl Iterator<Item = OsString>) -> Result<()>
             Ok(())
         }
         Some("mcp") => {
+            use huige_core::agent_tools::runtime::Access;
             let saved=match args.next(){
-                None=>false,
-                Some(flag) if flag=="--allow-prompt-read"=>true,
-                _=>bail!("mcp [--allow-prompt-read]")
+                None=>Access::Public,
+                Some(flag) if flag=="--allow-prompt-read"=>Access::Saved,
+                Some(flag) if flag=="--allow-prompt-write"=>Access::Collaboration,
+                _=>bail!("mcp [--allow-prompt-read | --allow-prompt-write]")
             };
-            ensure!(args.next().is_none(),"mcp [--allow-prompt-read]");
+            ensure!(args.next().is_none(),"mcp [--allow-prompt-read | --allow-prompt-write]");
             mcp::serve(std::io::stdin().lock(),std::io::stdout().lock(),saved)?;
             Ok(())
         }
@@ -56,5 +58,5 @@ pub fn run(flag: &OsStr, mut args: impl Iterator<Item = OsString>) -> Result<()>
 }
 
 pub const fn usage() -> &'static str {
-    "用法: huige-cli [--data-dir | mcp [--allow-prompt-read] | activity [mark ...] | tag <command> | gallery <command> | agent <command>]"
+    "用法: huige-cli [--data-dir | mcp [--allow-prompt-read | --allow-prompt-write] | activity [mark ...] | tag <command> | gallery <command> | agent <command>]"
 }

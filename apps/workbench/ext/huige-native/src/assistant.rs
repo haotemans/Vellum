@@ -42,6 +42,7 @@ pub(super) struct Session {
 #[derive(JsObject)]
 pub struct AgentTask {
     pub instruction: String,
+    pub project_version: Option<String>,
     pub model: String,
     pub novelai: bool,
     pub positive: String,
@@ -56,13 +57,16 @@ pub struct AgentReply {
     pub positive: Option<String>,
     pub negative: Option<String>,
     pub steps: Vec<String>,
+    pub undo_target: Option<String>,
 }
 
 #[test]
-fn progress_is_incremental_and_resettable(){
-    let mut session=Session::default();
-    session.progress.extend(["one".to_owned(),"two".to_owned()]);
-    assert_eq!(session.progress(1),vec!["two"]);
+fn progress_is_incremental_and_resettable() {
+    let mut session = Session::default();
+    session
+        .progress
+        .extend(["one".to_owned(), "two".to_owned()]);
+    assert_eq!(session.progress(1), vec!["two"]);
     assert!(session.progress(2).is_empty());
     session.reset();
     assert!(session.progress(1).is_empty());
@@ -109,22 +113,51 @@ pub(super) async fn ask(this: Instance<Studio>, task: AgentTask) -> Result<Agent
         scope.bind(active, history);
         (state.epoch, state.history.clone())
     };
-    let key = run(this, {
+    let (key, head, previous) = run(this, {
+        let version = task.project_version.clone();
         let endpoint = task.endpoint.clone();
         let model = task.chat_model.clone();
         move |ws| {
             if ws.scratch.is_some() {
                 return Err(Error::new(ErrorKind::InvalidInput, "测试工作区不联网"));
             }
-            api_config::chat_key(&ws.data_root()?, &ws.session_secrets, &endpoint, &model)
+            let key =
+                api_config::chat_key(&ws.data_root()?, &ws.session_secrets, &endpoint, &model)?;
+            let Some(version) = version else {
+                return Ok((key, None, None));
+            };
+            let store = ws.store()?;
+            let head = store.prompt_snapshot()?;
+            if head.version != revision(&version)? {
+                return Err(Error::new(ErrorKind::WouldBlock, "项目已更新"));
+            }
+            let previous = match head.undo_version {
+                Some(id) => store.prompt_revision(id)?.map(|r| r.before),
+                None => None,
+            };
+            Ok((key, Some(head), previous))
         }
     })
     .await?;
     blocking(move || {
+        let binding = head
+            .as_ref()
+            .map(|p| (p.version, p.undo_version.filter(|_| previous.is_some())));
+        let (positive, negative) = match head {
+            Some(p) => (
+                p.positive,
+                if task.novelai {
+                    p.negative
+                } else {
+                    String::new()
+                },
+            ),
+            None => (task.positive, task.negative),
+        };
         let target = TaskTarget::Illustration(IllustrationSnapshot {
             model: if task.novelai { "NovelAI" } else { "Natural" }.into(),
-            positive: task.positive,
-            negative: task.negative,
+            positive,
+            negative,
         });
         let meter = Meter {
             chat: huige_provider::ChatCompletions::new(&task.endpoint, &key).map_err(message)?,
@@ -134,8 +167,9 @@ pub(super) async fn ask(this: Instance<Studio>, task: AgentTask) -> Result<Agent
         };
         let start = std::time::Instant::now();
         let at = now_ms();
-        let result = creation_task::run_dialogue(
+        let result = creation_task::run_project_dialogue(
             target,
+            binding,
             &meter,
             &task.chat_model,
             &task.instruction,
@@ -173,7 +207,17 @@ pub(super) async fn ask(this: Instance<Studio>, task: AgentTask) -> Result<Agent
         if state.epoch != epoch {
             return Err("任务已停止".to_owned());
         }
+        let mut undo_target = None;
         let (text, positive, negative) = match result.draft {
+            TaskDraft::UndoPrompt(id) => {
+                let before = previous.ok_or_else(|| String::from("撤销目标不可用"))?;
+                undo_target = Some(id.to_string());
+                (
+                    format!("建议撤销第 {id} 版提示词修改"),
+                    Some(before.positive),
+                    Some(before.negative),
+                )
+            }
             TaskDraft::Reply(text) => (text, None, None),
             TaskDraft::Illustration {
                 positive, negative, ..
@@ -184,12 +228,16 @@ pub(super) async fn ask(this: Instance<Studio>, task: AgentTask) -> Result<Agent
             ),
             _ => return Err("提案超出当前插画范围".to_owned()),
         };
-        let answer = match &positive {
-            Some(p) => format!(
-                "待确认提案：{p}\n负向：{}",
-                negative.as_deref().unwrap_or("保持原样")
-            ),
-            None => text.clone(),
+        let answer = if undo_target.is_some() {
+            text.clone()
+        } else {
+            match &positive {
+                Some(p) => format!(
+                    "待确认提案：{p}\n负向：{}",
+                    negative.as_deref().unwrap_or("保持原样")
+                ),
+                None => text.clone(),
+            }
         };
         state.history.push(task.instruction, answer);
         Ok(AgentReply {
@@ -197,6 +245,7 @@ pub(super) async fn ask(this: Instance<Studio>, task: AgentTask) -> Result<Agent
             positive,
             negative,
             steps: state.progress.clone(),
+            undo_target,
         })
     })
     .await

@@ -1,4 +1,19 @@
 import { expect, open, test } from "nsh/test";
+import { Studio } from "huige-native";
+
+test("approved assistant edits share GUI revisions and targeted undo",async()=>{
+  const studio=Studio.scratch();
+  const first=await studio.snapshot();
+  const applied=await studio.approveAgent({expectedVersion:first.version,positive:"runtime-test"},undefined);
+  expect((await studio.changes(first.version))?.origin).toBe("agent");
+  expect(applied.negative).toBe(first.negative);
+  const reverted=await studio.undo(applied.version,applied.undoVersion!);
+  expect(reverted.positive).toBe(first.positive);
+  const manual=await studio.patch({expectedVersion:reverted.version,positive:"manual"});
+  const undo=await studio.approveAgent({expectedVersion:manual.version},manual.undoVersion!);
+  expect(undo.positive).toBe(first.positive);
+  expect((await studio.changes(manual.version))?.origin).toBe("agent");
+});
 import { change, edit, openEditor, receive, resolve, saved } from "./src/editor";
 import { estimateCostDetails, getBackendRules, parsePromptTokens, parseWeightInput, updatePromptTokenWeight } from "./src/novelai";
 

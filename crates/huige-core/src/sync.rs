@@ -95,6 +95,7 @@ pub enum Origin {
     Gui,
     Cli,
     Agent,
+    Mcp,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]

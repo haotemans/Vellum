@@ -1682,7 +1682,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const progress = signal<string[]>([]);
   const thinking = signal(false);
   const agentNote = signal("");
-  const proposal = signal<{before:string;positive:string;negative:string}|null>(null);
+  const proposal = signal<{before:string;positive:string;negative:string;undoTarget?:string}|null>(null);
   const offlineBriefOpen = signal(false);
   let agentEpoch = 0;
   function newSession() {
@@ -1718,7 +1718,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       timer=setTimeout(poll,350);
     };
     try {
-      const pending = props.studio.askAgent({model:context.model, novelai:context.novelai,
+      const pending = props.studio.askAgent({projectVersion:context.bound?context.version:undefined,model:context.model, novelai:context.novelai,
         positive:context.positive, negative:context.negative, instruction,
         endpoint:chat.baseUrl, chatModel:chat.model});
       timer=setTimeout(poll,350);
@@ -1726,7 +1726,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       if (disposed || epoch !== agentEpoch) return;
       turns.update(list=>[...list.slice(-7),{user:instruction,answer:reply.text,steps:reply.steps}]);
       if (reply.positive != null) {
-        proposal.set({before, positive:reply.positive,negative:reply.negative ?? context.negative});
+        proposal.set({before,undoTarget:reply.undoTarget??undefined, positive:reply.positive,negative:reply.negative ?? context.negative});
       }
     } catch (err) {
       if (!disposed && epoch===agentEpoch) {
@@ -1748,7 +1748,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
         agentNote.set("内容已变化，请放弃旧提案并重新发送任务"); return;
       }
       if (ctx.bound) {
-        if (!await editor.activate(ctx.version,draft.positive,draft.negative)) {
+        if (!await editor.approve(ctx.version,draft.positive,ctx.novelai?draft.negative:undefined,draft.undoTarget)) {
           agentNote.set("项目版本已变化，未应用提案"); return;
         }
       } else {
@@ -1760,7 +1760,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     if (proposal()!==draft) return;
     props.studio.agentOutcome(accept);
     proposal.set(null);
-    agentNote.set(accept ? (ctx.bound ? "已应用到项目提示词" : "已应用到临时草稿") : "已放弃提案");
+    agentNote.set(accept ? (draft.undoTarget?"已撤销项目提示词修改":ctx.bound ? "已应用到项目提示词" : "已应用到临时草稿") : "已放弃提案");
   }
 
   const AGENT_STARTERS = [
@@ -1845,12 +1845,12 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       </View> : null}
 
       {draft ? <View style={{...panelStyle(t),gap:7}}>
-        <Text style={{fontSize:11.5,fontWeight:600,color:t.ink}}>{bound()?"建议更新项目提示词":"建议更新当前模型草稿"}</Text>
+        <Text style={{fontSize:11.5,fontWeight:600,color:t.ink}}>{draft.undoTarget?"撤销第 "+draft.undoTarget+" 版后将恢复":bound()?"建议更新项目提示词":"建议更新当前模型草稿"}</Text>
         <Text style={{fontSize:12,lineHeight:18,color:t.ink,userSelect:"text"}}>{draft.positive}</Text>
-        {service()==="novelai"?<Text style={{fontSize:12,lineHeight:18,color:t.inkSoft,userSelect:"text"}}>{"负向："+(draft.negative||"空")}</Text>:null}
+        {(draft.undoTarget||service()==="novelai")?<Text style={{fontSize:12,lineHeight:18,color:t.inkSoft,userSelect:"text"}}>{"负向："+(draft.negative||"空")}</Text>:null}
         <View style={{...row,gap:8}}>
           <Action theme={t} compact bordered label="放弃提案" disabled={editor.busy()} onPress={()=>void decideProposal(false)}/>
-          <Action theme={t} compact primary label="应用提案" disabled={editor.busy()} onPress={()=>void decideProposal(true)}/>
+          <Action theme={t} compact primary label={draft.undoTarget?"确认撤销":"应用提案"} disabled={editor.busy()} onPress={()=>void decideProposal(true)}/>
         </View>
       </View> : null}
 
@@ -1951,7 +1951,9 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                 <Action theme={t} compact bordered label="返回工作栏" onPress={() => assistantOpen.set(false)} />
               </View>
             </View>
-            <Text style={{ fontSize: 11, color: t.muted }}>{`当前对象：${props.sample ? MODEL_LABELS[naiModel()] : selectedModel()}`}</Text>
+            <Text style={{ fontSize: 11, color: t.muted }}>{(props.sample ? MODEL_LABELS[naiModel()] : selectedModel())+
+              (bound()&&editor.state()?" · 项目 v"+editor.state()!.head.version+
+                (editor.origin()==="mcp"?" · MCP 更新":editor.origin()==="agent"?" · 助手更新":""):" · 临时草稿")}</Text>
           </View>
 
           <Scroll testID="agent-stream" style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: 12, gap: 10 }}>

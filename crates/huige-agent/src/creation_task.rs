@@ -1,5 +1,6 @@
 //! Bounded, read/prepare-only creation task runtime. Project writes belong to the host.
 use huige_core::{
+    agent_tools::runtime,
     panel_canvas::PanelCanvas,
     prompt_writer::{PromptModel, model_tool_prompt},
     scene_plan::{ScenePlan, SceneSnapshot},
@@ -25,6 +26,7 @@ pub enum TaskTarget {
 #[derive(Clone, Debug)]
 pub enum TaskDraft {
     Reply(String),
+    UndoPrompt(i64),
     Dialogue { panel: usize, before: huige_core::skills::Dialogue, text: String },
     Note { before: SceneSnapshot, panel: usize, text: String },
     Comic(ScenePlan),
@@ -127,7 +129,7 @@ pub fn check_scene_target(task: &str, selected_scene: usize) -> io::Result<()> {
 
 const MAX_TURNS: usize = 4;
 const MAX_CONTEXT_BYTES: usize = 48_000;
-const MAX_PROMPT_CHARS: usize = 6_000;
+
 
 fn tool(name: &str, description: &str, properties: Value, required: Value) -> Value {
     json!({"type":"function","function":{"name":name,"description":description,
@@ -271,6 +273,20 @@ pub fn run_dialogue(
     task: &str,
     history: &Conversation,
     cancelled: impl Fn() -> bool,
+    progress: impl FnMut(String),
+) -> io::Result<TaskResult> {
+    run_project_dialogue(target,None,provider,model,task,history,cancelled,progress)
+}
+
+/// Only the host can bind a saved document. Detached model drafts have no undo access.
+pub fn run_project_dialogue(
+    target: TaskTarget,
+    head: Option<(i64,Option<i64>)>,
+    provider: &dyn ToolProvider,
+    model: &str,
+    task: &str,
+    history: &Conversation,
+    cancelled: impl Fn() -> bool,
     mut progress: impl FnMut(String),
 ) -> io::Result<TaskResult> {
     let model = model.trim();
@@ -288,7 +304,7 @@ pub fn run_dialogue(
         TaskTarget::Comic(_) => requested_total(task),
         _ => None,
     };
-    let (read, submit, scope, context, rules, submit_tool, read_trace) = match &target {
+    let (read, submit, scope, mut context, rules, submit_tool, read_trace) = match &target {
         TaskTarget::Sample{panel,dialogue} => (
             "read_selected_panel", "propose_dialogue","漫画示例",
             json!({"panel":panel,"text":dialogue.text,"revision":dialogue.revision}),
@@ -343,6 +359,21 @@ pub fn run_dialogue(
         ),
         submit_tool,
     ];
+    let illustration=head.is_some() && matches!(target,TaskTarget::Illustration(_));
+    let undo=head.and_then(|(_,v)|v);
+    if illustration {
+        for t in runtime::public_tools(){
+            tools.push(tool(t["name"].as_str().unwrap(),t["description"].as_str().unwrap(),
+                t["inputSchema"]["properties"].clone(),t["inputSchema"]["required"].clone()));
+        }
+        if let Some((version,_))=head{
+            context["version"]=json!(version.to_string());
+            context["undoVersion"]=json!(undo.map(|n|n.to_string()));
+        }
+        if undo.is_some(){
+            tools.push(tool("propose_prompt_undo","用户明确要求撤销时，先读当前提示词，再提议撤销栈顶修改，等待确认。",json!({}),json!([])));
+        }
+    }
     let workflow = if matches!(target, TaskTarget::Chat(_)) {
         tools.clear();
         String::new()
@@ -372,7 +403,9 @@ pub fn run_dialogue(
     let mut trace = Vec::new();
     let mut plan = Vec::new();
     let mut seen_ids = std::collections::HashSet::new();
-    for _ in 0..MAX_TURNS {
+    let mut lookups=0;
+    for turn in 0..(MAX_TURNS+if illustration{2}else{0}) {
+        if turn>=MAX_TURNS+lookups {break;}
         if cancelled() {
             return Err(invalid("已停止创作任务"));
         }
@@ -412,7 +445,25 @@ pub fn run_dialogue(
             call.pointer("/function/name").and_then(Value::as_str).ok_or_else(|| invalid("缺少工具名称"))?;
         let args =
             call.pointer("/function/arguments").and_then(Value::as_str).ok_or_else(|| invalid("缺少工具参数"))?;
-        if name == read && !read_done {
+        if illustration && matches!(name,"huige_search_styles"|"huige_parse_prompt") {
+            if lookups>=2 {return Err(invalid("超出本轮工具查询次数"))}
+            lookups+=1;
+            let input:Value=serde_json::from_str(args).map_err(|_|invalid("工具参数无效"))?;
+            let output=runtime::public_call(name,&input).map_err(invalid)?.to_string();
+            if output.len()>MAX_CONTEXT_BYTES {return Err(invalid("查询结果过长，请缩短提示词"))}
+            let step=if name=="huige_search_styles"{"检索内置画风"}else{"解析提示词权重"};
+            trace.push(step);
+            progress(step.into());
+            messages.push(json!({"role":"assistant","content":null,"tool_calls":[
+                {"type":"function","id":id,"function":{"name":name,"arguments":args}}
+            ]}));
+            messages.push(json!({"role":"tool","tool_call_id":id,"content":output}));
+        } else if illustration && name=="propose_prompt_undo" && read_done {
+            if serde_json::from_str::<Value>(args).ok()!=Some(json!({})){return Err(invalid("撤销提案不接受参数"))}
+            let target=undo.ok_or_else(||invalid("没有可撤销的项目提示词"))?;
+            trace.push("待你确认撤销");
+            return Ok(TaskResult{draft:TaskDraft::UndoPrompt(target),steps:trace,plan})
+        } else if name == read && !read_done {
             serde_json::from_str::<Empty>(args).map_err(|_| invalid("读取工具不接受额外参数"))?;
             if context.to_string().len() > MAX_CONTEXT_BYTES {
                 return Err(invalid("当前上下文过长，请缩短后再试"));
@@ -492,10 +543,7 @@ pub fn run_dialogue(
                     let ImageDraft { positive, negative } =
                         serde_json::from_str(args).map_err(|_| invalid("插画提示词提案无效"))?;
                     let positive = positive.trim().to_owned();
-                    if positive.is_empty()
-                        || positive.chars().count() > MAX_PROMPT_CHARS
-                        || negative.as_ref().is_some_and(|s| s.chars().count() > MAX_PROMPT_CHARS)
-                    {
+                    if positive.is_empty() || runtime::validate(Some(&positive),negative.as_deref()).is_err() {
                         return Err(invalid("提示词为空或超过长度限制"));
                     }
                     TaskDraft::Illustration { before, positive, negative }
@@ -657,6 +705,22 @@ mod tests {
             self.requests.borrow_mut().push(messages.to_vec());
             Ok(self.replies.borrow_mut().pop_front().expect("unexpected extra request"))
         }
+    }
+
+    #[test]
+    fn project_tools_read_and_propose_undo_without_committing() {
+        let service=DialogueMock::new(vec![
+            call("1","huige_search_styles",json!({"version":"5","query":"ciloranko"})),
+            call("2","huige_parse_prompt",json!({"text":"0.7::artist:ciloranko::"})),
+            call("3","read_illustration_prompt",json!({})),
+            call("4","propose_prompt_undo",json!({})),
+        ]);
+        let target=TaskTarget::Illustration(IllustrationSnapshot{model:"NovelAI".into(),positive:"a".into(),negative:"".into()});
+        let result=run_project_dialogue(target.clone(),Some((7,Some(6))),&service,"m","撤销",&Conversation::default(),||false,|_|{}).unwrap();
+        assert!(matches!(result.draft,TaskDraft::UndoPrompt(6)));
+        assert!(service.requests.borrow()[3].last().unwrap()["content"].as_str().unwrap().contains("undoVersion"));
+        let denied=DialogueMock::new(vec![call("1","read_illustration_prompt",json!({})),call("2","propose_prompt_undo",json!({}))]);
+        assert!(run_dialogue(target,&denied,"m","撤销",&Conversation::default(),||false,|_|{}).is_err());
     }
 
     #[test]

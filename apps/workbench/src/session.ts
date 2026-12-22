@@ -13,6 +13,7 @@ export function session(studio: Studio) {
   const readError = signal(false);
   const writeError = signal("");
   const highlight = signal<Field[]>([]);
+  const origin=signal("");
   const pending = () => !!state() && dirty(state()!);
   const ready = () => !!state() && !busy() && !composing() && !readError();
   const clean = () => ready() && !pending();
@@ -86,6 +87,7 @@ export function session(studio: Studio) {
           idlePolls = 0;
           cursor = page.nextVersion;
           accept(page.snapshot, page.reset);
+          if(page.reset || page.origin)origin.set(page.reset?"":page.origin??"");
           if (page.hasMore) delay = 10;
         } else {
           idlePolls++;
@@ -105,7 +107,7 @@ export function session(studio: Studio) {
     }
   }
 
-  async function send(request: () => Promise<Draft>, manual: boolean) {
+  async function send(request: () => Promise<Draft>, manual: boolean,source="gui") {
     if (!ready()) return false;
     wakePoll();
     epoch++;
@@ -114,6 +116,7 @@ export function session(studio: Studio) {
     try {
       const result = await request();
       if (disposed) return false;
+      if(result.version!==state()?.head.version)origin.set(source);
       cursor = result.version;
       if (manual) state.set(saved(state()!, result));
       else if (composing()) deferred = result;
@@ -144,6 +147,11 @@ export function session(studio: Studio) {
     if (!clean() || state()!.head.version !== expectedVersion) return false;
     if (state()!.head.positive === positive && state()!.head.negative === negative) return true;
     return await send(() => studio.patch({expectedVersion, positive, negative}), false);
+  }
+
+  async function approve(expectedVersion:string,positive:string,negative:string|undefined,undoTarget?:string) {
+    if(!clean()||state()?.head.version!==expectedVersion)return false;
+    return send(()=>studio.approveAgent({expectedVersion,positive,negative},undoTarget),false,"agent");
   }
 
   function input(field: Field, value: string) {
@@ -192,7 +200,7 @@ export function session(studio: Studio) {
     if (!clean() || !text.trim()) return;
     wakePoll();
     const expected = state()!.head.version;
-    void send(() => studio.writeBrief(expected, model, text), false);
+    void send(() => studio.writeBrief(expected, model, text), false,"agent");
   }
 
   cleanup(() => {
@@ -203,5 +211,5 @@ export function session(studio: Studio) {
   });
   void poll();
   return { state, busy, composing, readError, writeError, highlight, pending, ready, clean,
-    input, compose, choose, save, undo, brief, activate };
+    input, compose, choose, save, undo, brief, activate, approve, origin };
 }

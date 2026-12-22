@@ -8,6 +8,7 @@ use std::{
 
 use huige_agent::intent::apply_local_brief;
 use huige_core::{
+    agent_tools::runtime::{Access, Mutation},
     prompt_writer::PromptModel,
     storage::LocalStore,
     sync::{Origin, PromptPatch, PromptSnapshot, Store},
@@ -129,6 +130,7 @@ impl Workspace {
                     Origin::Gui => "gui",
                     Origin::Cli => "cli",
                     Origin::Agent => "agent",
+                    Origin::Mcp => "mcp",
                 }
                 .to_owned()
             }),
@@ -136,21 +138,19 @@ impl Workspace {
     }
 
     fn patch(&mut self, edit: Edit) -> io::Result<Draft> {
-        self.store()?
-            .patch_prompt(
-                PromptPatch {
+        self.commit_edit(edit,Access::Editor)
+    }
+
+    fn commit_edit(&mut self,edit:Edit,access:Access)->io::Result<Draft>{
+        access.commit(self.store()?,Mutation::Patch(PromptPatch {
                     expected_version: revision(&edit.expected_version)?,
                     positive: edit.positive,
                     negative: edit.negative,
-                },
-                Origin::Gui,
-            )
-            .map(Into::into)
+                })).map(Into::into)
     }
 
     fn undo(&mut self, expected: &str, target: &str) -> io::Result<Draft> {
-        self.store()?
-            .undo_prompt(revision(expected)?, revision(target)?, Origin::Gui)
+        Access::Editor.commit(self.store()?,Mutation::Undo{expected:revision(expected)?,target:revision(target)?})
             .map(Into::into)
     }
 
@@ -383,6 +383,18 @@ impl Studio {
     /// Compare-and-set manual edits. An absent field is not changed.
     pub async fn patch(this: Instance<Self>, edit: Edit) -> Result<Draft, String> {
         run(this, move |ws| ws.patch(edit)).await
+    }
+
+    /// Only invoked by the host after the user accepts a bound project proposal.
+    pub async fn approve_agent(this:Instance<Self>,edit:Edit,target:Option<String>)->Result<Draft,String>{
+        run(this,move |ws|{
+            if let Some(id)=target {
+                return Access::ApprovedAssistant.commit(ws.store()?,Mutation::Undo{
+                    expected:revision(&edit.expected_version)?,target:revision(&id)?
+                }).map(Into::into)
+            }
+            ws.commit_edit(edit,Access::ApprovedAssistant)
+        }).await
     }
 
     /// Undo exactly the top prompt change, refusing stale or unrelated targets.
