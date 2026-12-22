@@ -251,16 +251,66 @@ pub(super) async fn generate(
             }
             (LocalStore::default_root(), ws.session_secrets.clone())
         };
-        generate_once(root.as_deref(), &session_secrets, edit).map_err(visible_error)
+        generate_once(root.as_deref(), &session_secrets, edit, None).map_err(visible_error)
     })
     .await
     .map_err(|_| "生成任务中断，结果待核对".to_owned())?
+}
+
+use huige_core::agent_tools::direct::Grant;
+
+pub fn mcp_image(root: &Path, version: i64, grant: &Grant) -> io::Result<serde_json::Value> {
+    let receipt = direct(root, version, grant, "mcp")?;
+    Ok(serde_json::json!({
+        "operationId": grant.operation, "phase":receipt.phase,
+        "assetId":receipt.card.and_then(|card| card.asset_id)
+    }))
+}
+
+pub(super) fn assistant_grant() -> Option<Grant> {
+    let mut args = std::env::args_os().skip(1);
+    let flag = args.next()?.into_string().ok()?;
+    if args.next().is_some() { return None; }
+    Grant::parse(flag.strip_prefix("--allow-image-once=")?).ok()
+}
+
+pub(super) fn direct(root: &Path, version: i64, grant: &Grant, source: &str) -> io::Result<LiveImageResult> {
+    let db = Store::open(&root.join("projects/storyboard.sqlite"))?;
+    let snap = db.prompt_snapshot()?;
+    if snap.version != version || snap.positive.trim().is_empty() {
+        return Err(user_error("请先保存并重新读取提示词"));
+    }
+    let provider = grant.provider.as_str();
+    let secrets = HashMap::new();
+    let config = settings(Some(root), &secrets, provider)?;
+    grant.check(provider, config.quote.amount)?;
+    let nai = provider == "novelai";
+    let google = provider == "gemini";
+    let edit = LiveImageEdit {
+        relay:config.relay, expected_version:version.to_string(), provider:provider.into(),
+        model:match provider {
+            "novelai" => "nai-diffusion-4-5-full",
+            "gemini" => "gemini-3.1-flash-image",
+            "gpt_image" => "gpt-image-2.6-flare",
+            _ => return Err(user_error("未授权服务")),
+        }.into(),
+        operation_id:grant.operation.clone(), positive:snap.positive, negative:nai.then_some(snap.negative),
+        width:(!google).then_some(if nai {832} else {1024}),
+        height:(!google).then_some(if nai {1216} else {1024}),
+        aspect_ratio:google.then(||"1:1".into()), image_size:None,
+        quality:None, output_format:None, seed:None,
+        steps:nai.then_some(23), guidance:nai.then_some(5.0),
+        sampler:nai.then(||"k_euler_ancestral".into()), noise_schedule:nai.then(||"karras".into()),
+        characters:None, input_asset_ids:None, input_asset_versions:None,
+    };
+    generate_once(Some(root), &secrets, edit, Some((grant,source)))
 }
 
 fn generate_once(
     root: Option<&Path>,
     session_secrets: &HashMap<String, String>,
     mut edit: LiveImageEdit,
+    grant: Option<(&Grant, &str)>,
 ) -> io::Result<LiveImageResult> {
     if edit.operation_id.is_empty()
         || edit.operation_id.len() > 100
@@ -272,10 +322,16 @@ fn generate_once(
         return Err(user_error("生成任务标识无效"));
     }
     let config = settings(root, session_secrets, &edit.provider)?;
+    let origin = if let Some((g, _)) = grant {
+        g.check(&edit.provider, config.quote.amount)?;
+        if edit.operation_id != g.operation { return Err(user_error("授权编号不匹配")); }
+        Origin::Agent
+    } else { Origin::Gui };
     if edit.relay != config.relay { return Err(user_error("接入地址已更改，请重新确认")); }
     let version = revision(&edit.expected_version)?;
-    let gallery = Gallery::local().map_err(Error::other)?;
-    let mut db = Store::local()?;
+    let root_path = root.ok_or_else(|| user_error("找不到本地数据目录"))?;
+    let gallery = Gallery::new(root_path.to_owned());
+    let mut db = Store::open(&root_path.join("projects/storyboard.sqlite"))?;
     let snapshot = db.prompt_snapshot()?;
     if snapshot.version != version
         || snapshot.positive != edit.positive
@@ -337,6 +393,7 @@ fn generate_once(
         .map(|(id, hash)| serde_json::json!({"id": id, "sha256": hash}))
         .collect();
     let details = serde_json::json!({
+        "source":grant.map_or("gui", |(_, host)| host),
         "service":edit.provider, "channel":if config.relay.is_some() {"relay"} else {"direct"}, "input_assets":inputs_evidence,
         "width":edit.width, "height":edit.height, "aspect_ratio":edit.aspect_ratio,
         "image_size":edit.image_size,"quality":edit.quality,"output_format":edit.output_format,
@@ -401,7 +458,7 @@ fn generate_once(
         quote: config.quote,
         credit_pool: config.credit_pool,
     };
-    let prior = db.queue_generation_with_details(&order, config.limit, Origin::Gui, &details)?;
+    let prior = db.queue_generation_with_details(&order, config.limit, origin, &details)?;
     let mut result = None;
     let cap = config.limit;
     if prior.phase == GenerationPhase::Queued {
@@ -428,13 +485,13 @@ fn generate_once(
         };
         if let Err(error) = db.dispatch_generation(
             &order.key,
-            Origin::Gui,
+            origin,
             |frozen| (frozen == &order).then_some(cap),
             send,
         ) {
             // The cancellation API only transitions a still-queued job.
             // It cannot release funds after dispatch has been claimed.
-            let _ = db.cancel_generation(&order.key, Origin::Gui);
+            let _ = db.cancel_generation(&order.key, origin);
             return Err(error);
         }
     }

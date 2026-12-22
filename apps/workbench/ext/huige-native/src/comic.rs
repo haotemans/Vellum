@@ -87,7 +87,8 @@ fn project(state: Snapshot, undo: Option<i64>) -> io::Result<ComicState> {
 }
 impl Workspace {
     pub(super) fn comic_snapshot(&mut self) -> io::Result<ComicState> {
-        project(self.store()?.snapshot()?, None)
+        let (state, undo) = self.store()?.comic_head()?;
+        project(state, undo)
     }
     pub(super) fn comic_changes(&mut self, after: &str) -> io::Result<Option<ComicState>> {
         if !self.store()?.changed(revision(after)?)? {
@@ -175,7 +176,9 @@ mod tests {
             ))
             .unwrap_err();
         assert_eq!(denied.kind(), ErrorKind::WouldBlock);
-        assert_eq!(ws.comic_changes(&added.version)?.unwrap().note, "外部编辑");
+        let remote = ws.comic_changes(&added.version)?.unwrap();
+        assert_eq!(remote.note, "外部编辑");
+        assert_eq!(remote.undo_version, Some(changed.version.to_string()));
         let mut bubble = ws.comic_edit(m(
             &changed.version.to_string(),
             "add_bubble",

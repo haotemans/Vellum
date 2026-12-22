@@ -1,6 +1,6 @@
 //! Bounded, read/prepare-only creation task runtime. Project writes belong to the host.
 use huige_core::{
-    agent_tools::{runtime, studio::{asset_mark_schema, is_studio_read_tool, studio_read_call, studio_read_tools, validate_asset_mark}},
+    agent_tools::{runtime, studio::{comic_note_write_tool, selected_comic_observation, validate_panel_note, asset_mark_schema, is_studio_read_tool, studio_read_call, studio_read_tools, validate_asset_mark}},
     panel_canvas::PanelCanvas,
     prompt_writer::{PromptModel, model_tool_prompt},
     scene_plan::{ScenePlan, SceneSnapshot},
@@ -29,6 +29,7 @@ pub enum TaskDraft {
     UndoPrompt(i64),
     ReviewImage(i64),
     ReviewAssetMark(Value),
+    ReviewPanelNote(Value),
     Dialogue { panel: usize, before: huige_core::skills::Dialogue, text: String },
     Note { before: SceneSnapshot, panel: usize, text: String },
     Comic(ScenePlan),
@@ -399,12 +400,15 @@ pub fn run_studio_dialogue(
         }
     }
     if illustration && studio_root.is_some() {
+        let note = comic_note_write_tool();
+        tools.push(tool("propose_panel_note", "先用 huige_read_selected_comic_panel 读取所选分镜，再提议修改当前镜头备注，等待用户确认。",
+            note["inputSchema"]["properties"].clone(), note["inputSchema"]["required"].clone()));
         let mark = asset_mark_schema("propose_asset_mark");
         tools.push(tool("propose_asset_mark",
             "Propose a favorite or star rating change to a published illustration. Read its version first. The user must apply it.",
             mark["inputSchema"]["properties"].clone(), mark["inputSchema"]["required"].clone()));
         tools.push(tool("propose_image_review",
-            "When explicitly asked to generate one image, open the workbench's manual cost and input review for the current saved prompt. This does not generate or pay.",
+            "仅在用户明确要求立即生成一张时申请使用当前已保存提示词生图。宿主有单次预授权时会立即发送并可能扣费，否则先展示审核。不要自动重试。",
             json!({}), json!([])));
     }
     let workflow = if matches!(target, TaskTarget::Chat(_)) {
@@ -436,6 +440,7 @@ pub fn run_studio_dialogue(
     let mut trace = Vec::new();
     let mut plan = Vec::new();
     let mut seen_ids = std::collections::HashSet::new();
+    let mut observed_panel = None;
     let mut lookups=0;
     for turn in 0..(MAX_TURNS+if illustration || studio_root.is_some(){2}else{0}) {
         if turn>=MAX_TURNS+lookups {break;}
@@ -483,9 +488,13 @@ pub fn run_studio_dialogue(
             lookups += 1;
             let input: Value = serde_json::from_str(args).map_err(|_| invalid("Invalid studio tool arguments"))?;
             let output = studio_read_call(root, name, &input)
-                .map_err(|_| invalid("Studio read failed"))?.to_string();
+                .map_err(|_| invalid("Studio read failed"))?;
+            if name == "huige_read_selected_comic_panel" {
+                observed_panel = selected_comic_observation(&output);
+            }
+            let output = output.to_string();
             if output.len() > MAX_CONTEXT_BYTES { return Err(invalid("Studio result exceeds context budget")); }
-            let step = "Read saved studio context";
+            let step = "已读取工作室数据";
             trace.push(step);
             progress(step.into());
             messages.push(json!({"role":"assistant","content":null,"tool_calls":[
@@ -505,6 +514,12 @@ pub fn run_studio_dialogue(
                 {"type":"function","id":id,"function":{"name":name,"arguments":args}}
             ]}));
             messages.push(json!({"role":"tool","tool_call_id":id,"content":output}));
+        } else if illustration && studio_root.is_some() && name == "propose_panel_note" {
+            let value: Value = serde_json::from_str(args).map_err(|_| invalid("备注参数不正确"))?;
+            let seen = observed_panel.as_ref().ok_or_else(|| invalid("请先读取所选分镜"))?;
+            validate_panel_note(seen, &value)?;
+            trace.push("准备分镜备注");
+            return Ok(TaskResult { draft:TaskDraft::ReviewPanelNote(value), steps:trace, plan });
         } else if illustration && studio_root.is_some() && name == "propose_asset_mark" {
             let value: Value = serde_json::from_str(args).map_err(|_| invalid("Invalid asset mark format"))?;
             let draft = validate_asset_mark(value)?;
@@ -513,7 +528,7 @@ pub fn run_studio_dialogue(
         } else if illustration && studio_root.is_some() && name == "propose_image_review" {
             serde_json::from_str::<Empty>(args).map_err(|_| invalid("Image review accepts no model-supplied parameters"))?;
             let (version, _) = head.ok_or_else(|| invalid("Image review requires a saved prompt"))?;
-            trace.push("Prepared manual image review");
+            trace.push("准备生图申请");
             return Ok(TaskResult { draft:TaskDraft::ReviewImage(version), steps:trace, plan });
         } else if illustration && name=="propose_prompt_undo" && read_done {
             if serde_json::from_str::<Value>(args).ok()!=Some(json!({})){return Err(invalid("撤销提案不接受参数"))}
@@ -815,6 +830,24 @@ mod tests {
             self.requests.borrow_mut().push(messages.to_vec());
             Ok(self.replies.borrow_mut().pop_front().expect("unexpected extra request"))
         }
+    }
+
+    #[test]
+    fn selected_note_requires_observation_and_host_confirmation() {
+        use huige_core::sync::{Store, Origin, comic_workspace::ComicEdit};
+        let root = tempfile::tempdir().unwrap();
+        let mut db = Store::open(&root.path().join("projects/storyboard.sqlite")).unwrap();
+        let (s, _) = db.comic_edit(0, ComicEdit::AddPanel, Origin::Gui).unwrap();
+        let args = json!({"panelId":s.board.panel_id(0,0).unwrap(),"expectedVersion":s.version.to_string(),"note":"station"});
+        let write = call("2", "propose_panel_note", args.clone());
+        let run = |calls| run_studio_dialogue(
+            TaskTarget::Illustration(IllustrationSnapshot{model:"NovelAI".into(),positive:"a".into(),negative:String::new()}),
+            Some((s.version,None)), Some(root.path()), &DialogueMock::new(calls), "m",
+            "备注改成 station", &Conversation::default(), ||false, |_|{});
+        assert!(run(vec![write.clone()]).is_err());
+        let result = run(vec![call("1","huige_read_selected_comic_panel",json!({})),write]).unwrap();
+        assert!(matches!(result.draft,TaskDraft::ReviewPanelNote(v) if v == args));
+        assert_eq!(db.snapshot().unwrap().version, s.version);
     }
 
     #[test]

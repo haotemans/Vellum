@@ -90,6 +90,7 @@ struct Session {
     seen_comic: Option<(std::path::PathBuf, (String, String))>,
     project: Option<(std::path::PathBuf, Store)>,
     seen: Option<i64>,
+    direct: Option<Direct>,
     seen_for_review: Option<(std::path::PathBuf, i64)>,
 }
 impl Session {
@@ -103,11 +104,22 @@ impl Session {
             seen_comic: None,
             project: None,
             seen: None,
+            direct: None,
             seen_for_review: None,
         }
     }
     fn call(&mut self, name: &str, args: &Value) -> Result<Value, &'static str> {
         let obj = args.as_object().ok_or(INVALID)?;
+        if name == "huige_generate_image" {
+            let (host, grant) = self.direct.as_ref().ok_or("未授权直接生图")?;
+            let root = LocalStore::default_root().ok_or("项目不可用")?;
+            let (_, seen) = self.seen_for_review.as_ref().filter(|(p, _)| *p == root)
+                .ok_or("先读取当前提示词")?;
+            if obj.len() != 1 || version(&args["expectedVersion"])? != *seen {
+                return Err(INVALID);
+            }
+            return host(&root, *seen, grant).map_err(|_| "生图未完成，请核对版本、授权、预算和调用记录，请勿换编号重发");
+        }
         if name == huige_core::agent_tools::image_review::REQUEST_IMAGE_REVIEW {
             if !self.studio_read || self.access == Access::Public || !self.image_review {
                 return Err("Image review needs the studio and saved-prompt read grants");
@@ -264,7 +276,16 @@ fn handle(req: &Value, phase: &mut Phase, session: &mut Session) -> Option<Value
             json!({"protocolVersion":version,"capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"huige","version":env!("CARGO_PKG_VERSION")}})
         }
         _ if *phase != Phase::Ready => return Some(error(id, -32002, "Not initialized")),
-        "tools/list" => json!({"tools":tools(session.access, session.studio_read, session.comic_write, session.image_review, session.asset_mark)}),
+        "tools/list" => {
+            let mut list = tools(session.access, session.studio_read, session.comic_write, session.image_review, session.asset_mark);
+            if let Some((_, grant)) = &session.direct {
+                list.push(json!({"name":"huige_generate_image",
+                    "description":format!("Generate one image from the saved prompt via {}. Single-use, local reservation cap {}. May incur costs.", grant.provider, grant.cap),
+                    "inputSchema":{"type":"object","properties":{"expectedVersion":{"type":"string"}},
+                        "required":["expectedVersion"],"additionalProperties":false}}));
+            }
+            json!({"tools":list})
+        },
         "tools/call" => {
             let Some(name) = params["name"].as_str() else {
                 return Some(error(id, -32602, "Invalid params"));
@@ -280,8 +301,16 @@ fn handle(req: &Value, phase: &mut Phase, session: &mut Session) -> Option<Value
     };
     Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
 }
-pub fn serve(mut input: impl BufRead, mut output: impl Write, access: Access, studio_read: bool, comic_write: bool, image_review: bool, asset_mark: bool) -> io::Result<()> {
+type Direct = (super::ImageHost, huige_core::agent_tools::direct::Grant);
+
+#[cfg(test)]
+fn serve(input: impl BufRead, output: impl Write, access: Access, studio_read: bool, comic_write: bool, image_review: bool, asset_mark: bool) -> io::Result<()> {
+    serve_with_images(None, input, output, access, studio_read, comic_write, image_review, asset_mark)
+}
+
+pub fn serve_with_images(direct: Option<Direct>, mut input: impl BufRead, mut output: impl Write, access: Access, studio_read: bool, comic_write: bool, image_review: bool, asset_mark: bool) -> io::Result<()> {
     let mut session = Session::new(access, studio_read, comic_write, image_review, asset_mark);
+    session.direct = direct;
     let mut phase = Phase::New;
     let mut line = Vec::new();
     loop {

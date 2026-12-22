@@ -5,7 +5,7 @@ import { Action, glassIslandStyle, row, type ThemePalette } from "./ui";
 
 /** An empty project starts empty. Drafts never adopt a new revision silently. */
 export function ComicWorkspace(props: {
-  studio: Studio; theme: ThemePalette; onDirty?: (dirty: boolean) => void;
+  hideInspector?: boolean; studio: Studio; theme: ThemePalette; onDirty?: (dirty: boolean) => void;
 }) {
   const t = props.theme;
   const head = signal<ComicState | null>(null);
@@ -19,7 +19,7 @@ export function ComicWorkspace(props: {
   const clean = () => !!head() && !dirty() && !busy() && !incoming();
   function show(s: ComicState) {
     const changed = head()?.activeId !== s.activeId;
-    head.set(s); note.set(s.note); bubbleText.set(""); incoming.set(null);
+    undo.set(s.undoVersion ?? null); head.set(s); note.set(s.note); bubbleText.set(""); incoming.set(null);
     if (changed || bubble() >= s.bubbles.length) bubble.set(0);
   }
   effect(() => props.onDirty?.(dirty() || busy()));
@@ -53,7 +53,7 @@ export function ComicWorkspace(props: {
     try {
       const next = await props.studio.comicEdit({ ...m, expected: seen.version });
       if (disposed || generation !== epoch) return;
-      if (m.action !== "select") undo.set(next.undoVersion ?? null);
+
       show(next);
     } catch (e) {
       if (!disposed) error.set(String(e));
@@ -108,7 +108,7 @@ export function ComicWorkspace(props: {
         </View>
         {() => (error() || incoming()) ? <Text style={{fontSize:12,color:t.alert}}>{incoming() ? "其他端已更新。草稿保留；请先复制需要的内容，再载入新版本。" : error()}</Text> : null}
       </View>
-      <Scroll testID="comic-inspector" style={{...glassIslandStyle(t),width:256,minWidth:120,flexShrink:1}} contentStyle={{padding:12,gap:8}}>
+      {!props.hideInspector ? <Scroll testID="comic-inspector" style={{...glassIslandStyle(t),width:256,minWidth:120,flexShrink:1}} contentStyle={{padding:12,gap:8}}>
         <Text style={{fontSize:13,fontWeight:600,color:t.ink}}>镜头备注</Text>
         <Input testID="comic-note" accessibilityLabel="分镜备注" multiline value={note()}
           disabled={!shot() || busy() || !!bubbleText()} onCompositionChange={({composing:c})=>composing.set(c)}
@@ -131,7 +131,7 @@ export function ComicWorkspace(props: {
           <Action theme={t} compact bordered label="下移" disabled={!clean() || !target() || target()!.y>=850} onPress={()=>void change({action:"bubble_down",shot:shot(),bubble:bubble()})}/>
         </View>
         <Action theme={t} compact bordered label="撤销这次漫画修改" disabled={!clean() || !undo()} onPress={()=>void change({action:"undo",target:undo()!})}/>
-      </Scroll>
+      </Scroll> : null}
     </View>
   );
 }

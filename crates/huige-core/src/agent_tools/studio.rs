@@ -117,6 +117,10 @@ pub fn save_observed_comic_note(
     seen: &(String, String),
     args: &Value,
 ) -> io::Result<Value> {
+    apply_panel_note(root, seen, args, Origin::Mcp)
+}
+
+pub fn validate_panel_note(seen: &(String, String), args: &Value) -> io::Result<()> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "Invalid comic note arguments");
     let note: NoteEdit = serde_json::from_value(args.clone()).map_err(|_| invalid())?;
     let version: i64 = note.expected_version.parse().map_err(|_| invalid())?;
@@ -137,6 +141,13 @@ pub fn save_observed_comic_note(
             "Read the selected panel again",
         ));
     }
+    Ok(())
+}
+
+pub fn apply_panel_note(root: &Path, seen: &(String,String), args: &Value, origin: Origin) -> io::Result<Value> {
+    validate_panel_note(seen, args)?;
+    let note: NoteEdit = serde_json::from_value(args.clone())?;
+    let version = note.expected_version.parse().map_err(io::Error::other)?;
     let mut db = Store::open_current_at(root)?;
     let (state, undo) = db.comic_edit(
         version,
@@ -144,7 +155,7 @@ pub fn save_observed_comic_note(
             id: note.panel_id,
             text: note.note,
         },
-        Origin::Mcp,
+        origin,
     )?;
     let mut result = comic_projection(state);
     result["undoVersion"] = json!(undo.map(|v| v.to_string()));

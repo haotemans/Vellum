@@ -2,6 +2,7 @@
 pub mod prompt;
 pub mod runtime;
 pub mod studio;
+pub mod direct;
 pub mod image_review;
 
 use serde::{Deserialize, Serialize};

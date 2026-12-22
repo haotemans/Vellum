@@ -20,7 +20,7 @@ mod assistant;
 use assistant::{AgentReply, AgentTask};
 pub use api_config::{ApiSettingsSnapshot, ChatApiSave, ChatApiView, ImageApiSave, ImageApiView};
 mod live_image;
-pub use live_image::{LiveCharacter, LiveImageEdit, LiveImageHistory, LiveImageOffer, LiveImageResult};
+pub use live_image::{mcp_image, LiveCharacter, LiveImageEdit, LiveImageHistory, LiveImageOffer, LiveImageResult};
 mod sample;
 mod shelf;
 mod tag_shelf;
@@ -330,6 +330,40 @@ impl Studio {
     /// Read digests of selected managed assets before the user confirms upload.
     pub async fn image_input_versions(this: Instance<Self>, ids: Vec<String>) -> Result<Vec<String>, String> {
         live_image::input_versions(this, ids).await
+    }
+
+    /// Provider explicitly granted for this process.
+    pub fn direct_provider() -> Option<String> {
+        live_image::assistant_grant().map(|g| g.provider)
+    }
+
+    /// Generate using only a saved prompt and the host grant.
+    pub async fn direct_image(this: Instance<Self>, version: String, provider: String) -> Result<LiveImageResult, String> {
+        let workspace = this.with(|studio| studio.workspace.clone());
+        blocking(move || {
+            let grant = live_image::assistant_grant().filter(|g| g.provider == provider)
+                .ok_or_else(|| "没有当前服务的直出授权".to_string())?;
+            let root = {
+                let ws = workspace.lock().map_err(|_| "工作区不可用")?;
+                if ws.scratch.is_some() { return Err("测试工作区禁止外发".to_string()); }
+                ws.data_root().map_err(|_| "项目不可用")?
+            };
+            live_image::direct(&root, revision(&version).map_err(|_| "版本错误")?, &grant, "assistant")
+                .map_err(|_| "请核对提示词、授权、预算和调用记录，请勿重复发送".to_string())
+        }).await.map_err(|_| "请核对任务记录".to_string())?
+    }
+
+    /// Apply a confirmed, versioned note to the selected panel.
+    pub async fn approve_panel_note(this: Instance<Self>, draft: String) -> Result<(), String> {
+        run(this, move |ws| {
+            use huige_core::agent_tools::studio::{apply_panel_note, selected_comic_observation, studio_read_call};
+            if ws.scratch.is_some() { return Err(Error::other("请打开本地项目")); }
+            let root = ws.data_root()?;
+            let panel = studio_read_call(&root, "huige_read_selected_comic_panel", &serde_json::json!({}))?;
+            let seen = selected_comic_observation(&panel).ok_or_else(|| Error::other("请先选中分镜"))?;
+            apply_panel_note(&root, &seen, &serde_json::from_str(&draft)?, Origin::Agent)?;
+            Ok(())
+        }).await
     }
 
     /// Commit a user-confirmed asset mark from the built-in assistant.

@@ -8,8 +8,15 @@ use anyhow::{Context, Result, bail, ensure};
 use huige_core::storage::LocalStore;
 use std::ffi::{OsStr, OsString};
 
+pub type ImageHost = fn(&std::path::Path, i64, &huige_core::agent_tools::direct::Grant)
+    -> std::io::Result<serde_json::Value>;
+
 /// Dispatch a command from the standalone `huige-cli` executable.
-pub fn run(flag: &OsStr, mut args: impl Iterator<Item = OsString>) -> Result<()> {
+pub fn run(flag: &OsStr, args: impl Iterator<Item = OsString>) -> Result<()> {
+    run_with_images(flag, args, None)
+}
+
+pub fn run_with_images(flag: &OsStr, mut args: impl Iterator<Item = OsString>, images: Option<ImageHost>) -> Result<()> {
     match flag.to_str() {
         Some("--data-dir") => {
             ensure!(args.next().is_none(), "--data-dir 不接受参数");
@@ -40,6 +47,7 @@ pub fn run(flag: &OsStr, mut args: impl Iterator<Item = OsString>) -> Result<()>
             let mut comic_write = false;
             let mut image_review = false;
             let mut asset_mark = false;
+            let mut direct = None;
             for flag in args {
                 match flag.to_str() {
                     Some("--allow-prompt-read") if saved == Access::Public => saved = Access::Saved,
@@ -47,6 +55,10 @@ pub fn run(flag: &OsStr, mut args: impl Iterator<Item = OsString>) -> Result<()>
                     Some("--allow-studio-read") if !studio_read => studio_read = true,
                     Some("--allow-comic-write") if !comic_write => comic_write = true,
                     Some("--allow-image-review") if !image_review => image_review = true,
+                    Some(s) if s.starts_with("--allow-image-once=") && direct.is_none() => {
+                        let grant = huige_core::agent_tools::direct::Grant::parse(&s["--allow-image-once=".len()..])?;
+                        direct = Some((images.context("请使用 Windows 单文件程序")?, grant));
+                    }
                     Some("--allow-asset-mark") if !asset_mark => asset_mark = true,
                     _ => bail!("mcp [--allow-prompt-read | --allow-prompt-write] [--allow-studio-read [--allow-comic-write] [--allow-image-review] [--allow-asset-mark]]"),
                 }
@@ -55,7 +67,9 @@ pub fn run(flag: &OsStr, mut args: impl Iterator<Item = OsString>) -> Result<()>
             ensure!(!image_review || (studio_read && saved != Access::Public),
                 "--allow-image-review requires --allow-studio-read and a saved-prompt read grant");
             ensure!(!asset_mark || studio_read, "--allow-asset-mark requires --allow-studio-read");
-            mcp::serve(std::io::stdin().lock(), std::io::stdout().lock(), saved, studio_read, comic_write, image_review, asset_mark)?;
+            ensure!(direct.is_none() || (studio_read && saved != Access::Public),
+                "直出需要 --allow-studio-read 和提示词读取授权");
+            mcp::serve_with_images(direct, std::io::stdin().lock(), std::io::stdout().lock(), saved, studio_read, comic_write, image_review, asset_mark)?;
             Ok(())
         }
         Some("tag") => tag_cli::run(args),

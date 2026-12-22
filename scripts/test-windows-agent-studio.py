@@ -49,6 +49,17 @@ v = json.loads(cli("agent", "apply", str(v), json.dumps(
 
 public, blocked = rpc([], [("tools/list", {}), call("huige_read_selected_comic_panel")])
 assert len(public["tools"]) == 2 and blocked["isError"]
+generate = call("huige_generate_image", expectedVersion=str(v))
+read = call("huige_saved_prompt")
+basic = ["--allow-prompt-read", "--allow-studio-read"]
+assert rpc(basic, [read, generate])[1]["isError"]
+direct = basic + ["--allow-image-once=novelai:1:isolated-smoke"]
+listed, unseen, _, stale, override = rpc(direct, [
+    ("tools/list", {}), generate, read,
+    call("huige_generate_image", expectedVersion="0"),
+    call("huige_generate_image", expectedVersion=str(v), provider="gemini")])
+assert any(t["name"] == "huige_generate_image" for t in listed["tools"])
+assert all(r["isError"] for r in (unseen, stale, override))
 read_only, blocked_review, blocked_write = rpc(
     ["--allow-prompt-read", "--allow-studio-read"],
     [("tools/list", {}), call("huige_request_image_review"), call("huige_set_asset_mark")])

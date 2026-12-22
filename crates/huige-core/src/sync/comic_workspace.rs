@@ -45,6 +45,17 @@ fn active(state: &Snapshot, id: &str) -> Result<(usize, usize)> {
 }
 
 impl Store {
+    /// Read the global stack and the selected panel in the same SQLite snapshot.
+    pub fn comic_head(&mut self) -> Result<(Snapshot, Option<i64>)> {
+        let tx = self.0.transaction().map_err(Error::other)?;
+        let state = Self::read(&tx)?;
+        let undo = Self::undo_entry(&tx, &state.text)?.and_then(|(v, inverse)| {
+            matches!(inverse, Change::Board(_) | Change::Edit(Command::Note { .. })).then_some(v)
+        });
+        tx.commit().map_err(Error::other)?;
+        Ok((state, undo))
+    }
+
     /// Returns the snapshot and an exact undo token for this edit, if any.
     pub fn comic_edit(
         &mut self,

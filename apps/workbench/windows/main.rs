@@ -9,7 +9,7 @@ fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
     if args.next().as_deref() == Some("--cli".as_ref()) {
         let command = args.next().unwrap_or_else(|| "--help".into());
-        return match huige_cli::run(&command, args) {
+        return match huige_cli::run_with_images(&command, args, Some(huige_native::mcp_image)) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("{error:#}");

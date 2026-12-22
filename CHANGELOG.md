@@ -1,6 +1,9 @@
 # Changelog
 ## Unreleased
 
+- 创作助手和 MCP 可读取所选分镜和图库、修改分镜备注、收藏或评分已发布作品。漫画页可打开助手，重新载入后恢复栈顶撤销按钮。
+- 支持生图申请审核与 Windows 宿主一次性预授权直出。按服务、费用和任务编号限制授权，默认不开放直接扣费。内置助手可输入「/生图」。
+
 - 内置插画助手与本地 MCP 共享 Core 画风查询、提示词解析、项目快照、版本检查与栈顶撤销。支持审核撤销提案、区分来源和断线续读。外部修改仅在显式启动 --allow-prompt-write 时开放。旧版不能识别新的 mcp 事件来源，同一数据目录应统一升级。
 
 - 图库复用短时目录快照和有界缩略图缓存，取消空查询等待。新缩略图限制在每通道 8 位，保留原图。风格按页构建卡片。提示词标签解析移到 Core，界面按数值范围复用原文，权重编辑复用选区。助手只同步新增进度。
@@ -131,15 +134,3 @@
 - 采用 57 号色环品牌图标，替换界面旧标志；Windows CI 生成 ICO 并链接资源，待构建验证。
 
 - 去除重复导航、标题及分镜选择入口，简化空状态；同步 UI 信息架构规范，待编译及实机验收。
-
-## Agent Runtime studio read slice
-
-- Share selected saved comic panels and gallery metadata between the project-bound assistant and opt-in MCP, with no filesystem paths or image bytes in tool responses.
-
-- Add a separate MCP grant for version-fenced selected-panel note edits through the shared comic transaction and undo stack.
-
-- Allow the project-bound assistant to propose a one-image review. It always uses the workbench confirmation, even when automatic manual submission is enabled, and cannot set its own inputs or approval.
-
-- Add version-bound MCP image review requests. The workbench owns final configuration, cost preview and per-request confirmation. No automatic image dispatch is granted to MCP.
-
-- Let the assistant propose and MCP update favorites and star ratings for published illustrations. Both use the existing activity log and reject stale mark versions.

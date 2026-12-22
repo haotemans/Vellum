@@ -59,6 +59,7 @@ pub struct AgentReply {
     pub steps: Vec<String>,
     pub undo_target: Option<String>,
     pub generation_review_version: Option<String>,
+    pub panel_note_draft: Option<String>,
     pub asset_mark_draft: Option<String>,
 }
 
@@ -212,6 +213,7 @@ pub(super) async fn ask(this: Instance<Studio>, task: AgentTask) -> Result<Agent
         }
         let mut undo_target = None;
         let mut generation_review_version = None;
+        let mut panel_note_draft = None;
         let mut asset_mark_draft = None;
         let (text, positive, negative) = match result.draft {
             TaskDraft::UndoPrompt(id) => {
@@ -224,13 +226,17 @@ pub(super) async fn ask(this: Instance<Studio>, task: AgentTask) -> Result<Agent
                 )
             }
             TaskDraft::Reply(text) => (text, None, None),
+            TaskDraft::ReviewPanelNote(draft) => {
+                panel_note_draft = Some(draft.to_string());
+                ("请核对分镜备注，确认后才会保存。".into(), None, None)
+            }
             TaskDraft::ReviewAssetMark(draft) => {
                 asset_mark_draft = Some(draft.to_string());
-                ("Review the proposed asset rating. Nothing has been changed.".into(), None, None)
+                ("请核对作品收藏和评分，确认后才会保存。".into(), None, None)
             }
             TaskDraft::ReviewImage(version) => {
                 generation_review_version = Some(version.to_string());
-                ("Review image inputs and estimated cost. Nothing has been sent.".into(), None, None)
+                ("已申请生图，请查看工作台的处理结果。".into(), None, None)
             }
             TaskDraft::Illustration {
                 positive, negative, ..
@@ -260,6 +266,7 @@ pub(super) async fn ask(this: Instance<Studio>, task: AgentTask) -> Result<Agent
             steps: state.progress.clone(),
             undo_target,
             generation_review_version,
+            panel_note_draft,
             asset_mark_draft,
         })
     })

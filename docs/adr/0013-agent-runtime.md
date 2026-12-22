@@ -6,16 +6,10 @@ Core 的 agent_tools::runtime 管理公共查询与宿主授权，命令落到�
 
 MCP 默认无项目权限，只读模式不升级数据库。写模式由宿主启动参数限定，第一次读取后绑定本地工作室，工具参数不能指定路径、权限或来源。版本和撤销目标由同一个写事务验证。来源分别为 gui、agent、mcp 或 cli。旧程序不能反序列化 mcp 来源，参与协作的程序须一并升级。授权边界是受信任的本地宿主进程，不能用于隔离有本机文件权限的任意程序。
 
-本地工作室的插画提示词为单一文档，事件以全局版本去重，包含来源、正负词和撤销目标。GUI 和 MCP 使用同一增量查询，按 nextVersion 恢复，断档按快照重置。写入失败或无变化不产生事件。未保存输入仍由窗口处理合并冲突。当前不提供跨设备同步、推送订阅、漫画写工具、远程执行或付费生图。
+本地工作室的插画提示词为单一文档，事件以全局版本去重，包含来源、正负词和撤销目标。GUI 和 MCP 使用同一增量查询，按 nextVersion 恢复，断档按快照重置。写入失败或无变化不产生事件。未保存输入仍由窗口处理合并冲突。当前不提供跨设备同步、推送订阅或远程执行。
 
-### Studio read slice
+## 工作室工具与生图授权
 
-The project-bound assistant and opt-in MCP share Core projections for the selected saved panel and gallery metadata. The host supplies the root; model arguments cannot supply a path. Detached chats are not granted access. Studio writes and generation are not covered by this read slice.
+漫画备注和作品标记共享 Core 校验。已绑定的助手先提案再由用户应用，外部 MCP 分项授予写权限。备注绑定同一轮观察的分镜 ID 与项目版本。漫画快照在同一读事务恢复栈顶漫画撤销目标。作品标记使用独立版本，通过活动记录审计。
 
-The separate comic-write grant allows only the selected-panel note after a matching observation in the same MCP session. The comic transaction checks the version and stable panel ID again at commit. Asset mutations and image execution are separate from this grant.
-
-A project-bound assistant can return a generation review proposal carrying only the observed prompt revision. The workbench rechecks that context, freezes its own settings, and always asks before dispatch. External MCP cannot dispatch generation directly.
-
-MCP can submit an inert, version-bound review request to a separate local ledger. The workbench must inspect and confirm it before the normal generation dispatcher can run. Cancellation and duplicate claims cannot issue provider calls.
-
-Both hosts use the published-artwork mark transaction. The assistant proposes a mark for user approval. External MCP writes require a separate launch grant and the exact asset mark revision.
+外部审核申请按已保存版本登记，领取一次后由工作台发送。预授权直出通过 Windows 宿主注入生图实现，独立 CLI 无权发送。授权绑定服务、本地费用上限和持久任务编号，内置助手与 MCP 使用相同命令。模型不能控制授权。Core 仍拒绝未经过宿主的 MCP 原始派发。宿主以 Agent 身份提交，在生成详情的 source 标明 mcp 或 assistant。任务预留、发送领取、原图发布和结果不明时的防重均复用手动生图路径。外部服务调用无法撤销。实机验证范围按构建记录单列。
