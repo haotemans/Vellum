@@ -283,8 +283,14 @@ export function parseWeightInput(text: string): number | null {
 
 export function parsePromptTokens(raw: string): PromptToken[] {
   if(!raw)return [];
-  const tokens:PromptToken[]=JSON.parse(Studio.promptTokens(raw));
-  for(const token of tokens)token.text=token.core;
+  // Six numeric fields per chip, all ranges address the original JS string.
+  const spans=Studio.promptTokens(raw);
+  const tokens:PromptToken[]=[];
+  for(let i=0;i<spans.length;i+=6){
+    const start=spans[i],core=raw.slice(spans[i+2],spans[i+3]),isArtist=spans[i+5]===1;
+    tokens.push({raw:raw.slice(start,spans[i+1]),core,text:core,label:isArtist?core.slice(7).trim():core,
+      isArtist,weight:spans[i+4],start});
+  }
   return tokens;
 }
 

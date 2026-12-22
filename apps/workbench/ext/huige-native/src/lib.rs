@@ -358,8 +358,16 @@ impl Studio {
     }
 
     /// Tokenize once in Core. Offsets use JS UTF-16 code units.
-    pub fn prompt_tokens(raw: String) -> Result<String,String> {
-        serde_json::to_string(&huige_core::prompt_tokens::tokens(&raw)).map_err(|_|"提示词解析失败".to_owned())
+    pub fn prompt_tokens(raw: String) -> Vec<f64> {
+        let tokens=huige_core::prompt_tokens::tokens(&raw);
+        let mut spans=Vec::with_capacity(tokens.len()*6);
+        for t in tokens {
+            let prefix=t.raw.find(t.core).unwrap_or(0);
+            let start=t.start+t.raw[..prefix].encode_utf16().count();
+            spans.extend([t.start as f64,(t.start+t.raw.encode_utf16().count()) as f64,
+                start as f64,(start+t.core.encode_utf16().count()) as f64,t.weight,if t.is_artist {1.}else{0.}]);
+        }
+        spans
     }
 
     /// Current prompt and opaque global revision, without unrelated project data.
