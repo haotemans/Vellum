@@ -5,6 +5,11 @@ export function offerSummary(offer: {label:string; message:string}): string {
   return offer.label + " · " + offer.message;
 }
 
+// Agent-origin operations never inherit the manual auto-send preference.
+export function needsGenerationReview(forceReview: boolean, manualConfirm?: boolean): boolean {
+  return forceReview || manualConfirm !== false;
+}
+
 export const serviceNames = { novelai: "NovelAI", gpt_image: "GPT Image", gemini: "Nano Banana" } as const;
 export type Service = keyof typeof serviceNames;
 export const liveModels = {

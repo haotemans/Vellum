@@ -51,3 +51,13 @@ args = ["--cli", "mcp"]
 内置助手可查询同一组画风、解析提示词和提出修改或撤销建议。用户在窗口确认后才提交。两边共用版本与撤销历史，不共享对话内容。详见[运行时设计](adr/0013-agent-runtime.md)。
 
 按 [MCP 标准输入输出](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)逐行传输 JSON-RPC，单条请求含换行最多 128 KiB。仅实现初始化、ping、工具列表与调用。客户端配置示例不代表所有版本均已实测。
+
+### Studio read permission
+
+Launch with the independent --allow-studio-read flag to enable selected saved comic-panel reads and paginated gallery metadata. It can be combined with one prompt grant. Prompt grants alone do not expose these tools. Results exclude gallery paths and image bytes. The tools do not generate images or mutate the project.
+
+With --allow-studio-read, a separate --allow-comic-write grant enables only selected-panel note saves. A successful read in the same MCP session is required before editing; stale or reselected panels are rejected. The workbench sees the committed event and uses its existing undo stack.
+
+With --allow-image-review, a saved-prompt read grant and --allow-studio-read enabled, huige_request_image_review records one inert request at the version read in the same session. In the workbench, open Review MCP image request and confirm after inspecting the actual inputs and cost. MCP cannot select the provider, approve, or send the image. An approved request can only be claimed once.
+
+A separate --allow-asset-mark grant allows favorite and star rating changes only for published local illustrations. Read the mark version first. This does not rename, move or delete originals.

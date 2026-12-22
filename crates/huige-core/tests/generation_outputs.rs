@@ -56,7 +56,7 @@ fn claim(db: &mut Store, id: &str, cap: u64) -> io::Result<GenerationKey> {
 fn activity_links_only_published_works_and_rejects_stale_marks() -> Result {
     use huige_core::sync::activity::Activity;
     let dir=tempfile::tempdir()?;
-    let mut db=Store::open(&dir.path().join("storyboard.sqlite"))?;
+    let mut db=Store::open(&dir.path().join("projects/storyboard.sqlite"))?;
     let gallery=Gallery::new(dir.path().to_owned());
     let mut log=Activity::open(dir.path())?;
     let mut job=order(&db,"history")?;
@@ -78,6 +78,14 @@ fn activity_links_only_published_works_and_rejects_stale_marks() -> Result {
     assert!(call["paid"].is_null());
     log.mark(&db,&id,false,3,version,"cli")?;
     assert_eq!(log.snapshot(&db)?["images"][0]["works"][0]["mark"]["stars"],3);
+    use huige_core::agent_tools::studio::{studio_read_call, apply_asset_mark};
+    use serde_json::json;
+    let mark = studio_read_call(dir.path(),"huige_read_asset_mark",&json!({"assetId":id}))?;
+    assert_eq!(mark["stars"],3);
+    let edit = json!({"assetId":id,"favorite":true,"stars":4,"expectedVersion":mark["version"]});
+    assert_eq!(apply_asset_mark(dir.path(), edit.clone(), Origin::Mcp)?["stars"],4);
+    assert!(apply_asset_mark(dir.path(), edit, Origin::Agent).is_err());
+    assert_eq!(log.snapshot(&db)?["images"][0]["works"][0]["mark"]["stars"],4);
     Ok(())
 }
 

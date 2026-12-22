@@ -28,6 +28,8 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Embedded CLI failed' }
   $snapshot = $json | ConvertFrom-Json
   if ($snapshot.version -ne 0 -or $null -eq $snapshot.board) { throw 'Invalid initial snapshot' }
+  python "$PSScriptRoot/test-windows-agent-studio.py" $exe $testRoot
+  if ($LASTEXITCODE) { throw 'Bundled Agent Runtime smoke test failed' }
   if (@(Get-ChildItem -LiteralPath $Directory -Force).Count -ne 1) { throw 'Unexpected sidecar files' }
   Write-Host "PASS: single Huige.exe, $Source, run $RunId, isolated Core snapshot"
 } finally {

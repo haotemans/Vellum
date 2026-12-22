@@ -1,6 +1,8 @@
 //! Provider-neutral tool boundary. Tool calls return data or a proposal, never a canvas write.
 pub mod prompt;
 pub mod runtime;
+pub mod studio;
+pub mod image_review;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

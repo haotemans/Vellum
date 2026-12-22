@@ -17,7 +17,7 @@ test("approved assistant edits share GUI revisions and targeted undo",async()=>{
 import { change, edit, openEditor, receive, resolve, saved } from "./src/editor";
 import { estimateCostDetails, getBackendRules, parsePromptTokens, parseWeightInput, updatePromptTokenWeight } from "./src/novelai";
 
-import { offerSummary, freezeEdit, retainPrompt, type LiveOptions } from "./src/liveGeneration";
+import { offerSummary, freezeEdit, needsGenerationReview, retainPrompt, type LiveOptions } from "./src/liveGeneration";
 
 test("switching away from saved text does not create a draft or clear other edits", () => {
   const cache = new Map<string, {positive:string; negative:string}>();
@@ -196,6 +196,13 @@ const optionFixture: LiveOptions = {
   imageSize:"2K", outputFormat:"webp", steps:28,guidance:5.5,seed:"0",sampler:"k_euler_ancestral",
   noiseSchedule:"karras",characters:[],assets:[],
 };
+test("agent image review cannot inherit manual automatic sending", () => {
+  expect(needsGenerationReview(true, false)).toBe(true);
+  expect(needsGenerationReview(true, true)).toBe(true);
+  expect(needsGenerationReview(false, false)).toBe(false);
+  expect(needsGenerationReview(false, undefined)).toBe(true);
+});
+
 test("image request freeze sends only the explicitly selected service's wire fields", () => {
   const nai=freezeEdit(optionFixture,"op-1");
   expect(nai.seed).toBe(0);

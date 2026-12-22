@@ -2,7 +2,7 @@
 use super::Store;
 use super::generation::GenerationIntent;
 use crate::{model::CostUnit, novelai_prompt::editable_artists};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -154,6 +154,22 @@ impl Activity {
             .map_err(Error::other)?;
         Ok(())
     }
+    pub(crate) fn published_mark(root: &Path, store: &Store, asset: &str) -> io::Result<Value> {
+        if store.generation_source("local-workbench", "illustration", asset)?.is_none() {
+            return Err(Error::new(io::ErrorKind::NotFound, "Asset is not a published illustration"));
+        }
+        let path = root.join("databases/activity.sqlite");
+        let current = if path.try_exists()? {
+            let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(Error::other)?;
+            conn.busy_timeout(std::time::Duration::from_millis(250)).map_err(Error::other)?;
+            conn.query_row("SELECT fav,stars,seq FROM marks WHERE asset=? ORDER BY seq DESC LIMIT 1",
+                [asset], |r| Ok((r.get::<_,bool>(0)?, r.get::<_,u32>(1)?, r.get::<_,i64>(2)?)))
+                .optional().map_err(Error::other)?
+        } else { None };
+        let (fav, stars, version) = current.unwrap_or((false,0,0));
+        Ok(json!({"id":asset,"favorite":fav,"stars":stars,"version":version.to_string()}))
+    }
+
     pub fn mark(
         &mut self,
         store: &Store,
@@ -164,7 +180,7 @@ impl Activity {
         origin: &str,
     ) -> io::Result<i64> {
         if stars > 5
-            || !matches!(origin, "gui" | "cli")
+            || !matches!(origin, "gui" | "cli" | "agent" | "mcp")
             || store
                 .generation_source("local-workbench", "illustration", asset)?
                 .is_none()

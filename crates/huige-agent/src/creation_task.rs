@@ -1,6 +1,6 @@
 //! Bounded, read/prepare-only creation task runtime. Project writes belong to the host.
 use huige_core::{
-    agent_tools::runtime,
+    agent_tools::{runtime, studio::{asset_mark_schema, is_studio_read_tool, studio_read_call, studio_read_tools, validate_asset_mark}},
     panel_canvas::PanelCanvas,
     prompt_writer::{PromptModel, model_tool_prompt},
     scene_plan::{ScenePlan, SceneSnapshot},
@@ -27,6 +27,8 @@ pub enum TaskTarget {
 pub enum TaskDraft {
     Reply(String),
     UndoPrompt(i64),
+    ReviewImage(i64),
+    ReviewAssetMark(Value),
     Dialogue { panel: usize, before: huige_core::skills::Dialogue, text: String },
     Note { before: SceneSnapshot, panel: usize, text: String },
     Comic(ScenePlan),
@@ -287,6 +289,21 @@ pub fn run_project_dialogue(
     task: &str,
     history: &Conversation,
     cancelled: impl Fn() -> bool,
+    progress: impl FnMut(String),
+) -> io::Result<TaskResult> {
+    run_studio_dialogue(target, head, None, provider, model, task, history, cancelled, progress)
+}
+
+/// A host may attach a saved studio to this conversation. The model never chooses its root.
+pub fn run_studio_dialogue(
+    target: TaskTarget,
+    head: Option<(i64,Option<i64>)>,
+    studio_root: Option<&std::path::Path>,
+    provider: &dyn ToolProvider,
+    model: &str,
+    task: &str,
+    history: &Conversation,
+    cancelled: impl Fn() -> bool,
     mut progress: impl FnMut(String),
 ) -> io::Result<TaskResult> {
     let model = model.trim();
@@ -360,6 +377,13 @@ pub fn run_project_dialogue(
         submit_tool,
     ];
     let illustration=head.is_some() && matches!(target,TaskTarget::Illustration(_));
+    let studio_root = studio_root.filter(|_| illustration || matches!(target, TaskTarget::Comic(_)));
+    if studio_root.is_some() {
+        for t in studio_read_tools() {
+            tools.push(tool(t["name"].as_str().unwrap(), t["description"].as_str().unwrap(),
+                t["inputSchema"]["properties"].clone(), t["inputSchema"]["required"].clone()));
+        }
+    }
     let undo=head.and_then(|(_,v)|v);
     if illustration {
         for t in runtime::public_tools(){
@@ -373,6 +397,15 @@ pub fn run_project_dialogue(
         if undo.is_some(){
             tools.push(tool("propose_prompt_undo","用户明确要求撤销时，先读当前提示词，再提议撤销栈顶修改，等待确认。",json!({}),json!([])));
         }
+    }
+    if illustration && studio_root.is_some() {
+        let mark = asset_mark_schema("propose_asset_mark");
+        tools.push(tool("propose_asset_mark",
+            "Propose a favorite or star rating change to a published illustration. Read its version first. The user must apply it.",
+            mark["inputSchema"]["properties"].clone(), mark["inputSchema"]["required"].clone()));
+        tools.push(tool("propose_image_review",
+            "When explicitly asked to generate one image, open the workbench's manual cost and input review for the current saved prompt. This does not generate or pay.",
+            json!({}), json!([])));
     }
     let workflow = if matches!(target, TaskTarget::Chat(_)) {
         tools.clear();
@@ -404,7 +437,7 @@ pub fn run_project_dialogue(
     let mut plan = Vec::new();
     let mut seen_ids = std::collections::HashSet::new();
     let mut lookups=0;
-    for turn in 0..(MAX_TURNS+if illustration{2}else{0}) {
+    for turn in 0..(MAX_TURNS+if illustration || studio_root.is_some(){2}else{0}) {
         if turn>=MAX_TURNS+lookups {break;}
         if cancelled() {
             return Err(invalid("已停止创作任务"));
@@ -445,7 +478,21 @@ pub fn run_project_dialogue(
             call.pointer("/function/name").and_then(Value::as_str).ok_or_else(|| invalid("缺少工具名称"))?;
         let args =
             call.pointer("/function/arguments").and_then(Value::as_str).ok_or_else(|| invalid("缺少工具参数"))?;
-        if illustration && matches!(name,"huige_search_styles"|"huige_parse_prompt") {
+        if let Some(root) = studio_root.filter(|_| is_studio_read_tool(name)) {
+            if lookups >= 2 { return Err(invalid("Studio lookup limit reached")); }
+            lookups += 1;
+            let input: Value = serde_json::from_str(args).map_err(|_| invalid("Invalid studio tool arguments"))?;
+            let output = studio_read_call(root, name, &input)
+                .map_err(|_| invalid("Studio read failed"))?.to_string();
+            if output.len() > MAX_CONTEXT_BYTES { return Err(invalid("Studio result exceeds context budget")); }
+            let step = "Read saved studio context";
+            trace.push(step);
+            progress(step.into());
+            messages.push(json!({"role":"assistant","content":null,"tool_calls":[
+                {"type":"function","id":id,"function":{"name":name,"arguments":args}}
+            ]}));
+            messages.push(json!({"role":"tool","tool_call_id":id,"content":output}));
+        } else if illustration && matches!(name,"huige_search_styles"|"huige_parse_prompt") {
             if lookups>=2 {return Err(invalid("超出本轮工具查询次数"))}
             lookups+=1;
             let input:Value=serde_json::from_str(args).map_err(|_|invalid("工具参数无效"))?;
@@ -458,6 +505,16 @@ pub fn run_project_dialogue(
                 {"type":"function","id":id,"function":{"name":name,"arguments":args}}
             ]}));
             messages.push(json!({"role":"tool","tool_call_id":id,"content":output}));
+        } else if illustration && studio_root.is_some() && name == "propose_asset_mark" {
+            let value: Value = serde_json::from_str(args).map_err(|_| invalid("Invalid asset mark format"))?;
+            let draft = validate_asset_mark(value)?;
+            trace.push("Prepared an asset mark for confirmation");
+            return Ok(TaskResult { draft:TaskDraft::ReviewAssetMark(json!(draft)), steps:trace, plan });
+        } else if illustration && studio_root.is_some() && name == "propose_image_review" {
+            serde_json::from_str::<Empty>(args).map_err(|_| invalid("Image review accepts no model-supplied parameters"))?;
+            let (version, _) = head.ok_or_else(|| invalid("Image review requires a saved prompt"))?;
+            trace.push("Prepared manual image review");
+            return Ok(TaskResult { draft:TaskDraft::ReviewImage(version), steps:trace, plan });
         } else if illustration && name=="propose_prompt_undo" && read_done {
             if serde_json::from_str::<Value>(args).ok()!=Some(json!({})){return Err(invalid("撤销提案不接受参数"))}
             let target=undo.ok_or_else(||invalid("没有可撤销的项目提示词"))?;
@@ -567,6 +624,59 @@ mod tests {
     fn call(id: &str, name: &str, args: Value) -> Value {
         json!({"tool_calls":[{"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}}]})
     }
+    #[test]
+    fn studio_read_tools_are_shared_and_only_available_in_bound_conversations() {
+        struct Reader(Cell<usize>, bool);
+        impl ToolProvider for Reader {
+            fn turn(&self, _: &str, messages: &[Value], tools: &[Value]) -> io::Result<Value> {
+                let n = self.0.get();
+                self.0.set(n + 1);
+                assert_eq!(tools.iter().any(|t| t["function"]["name"] == "huige_list_assets"), self.1);
+                if n == 0 {
+                    Ok(call("0", "huige_list_assets", json!({"kind":"material"})))
+                } else {
+                    let output: Value = serde_json::from_str(messages.last().unwrap()["content"].as_str().unwrap()).unwrap();
+                    assert_eq!(output["items"], json!([]));
+                    Ok(json!({"content":"No local materials"}))
+                }
+            }
+        }
+        let root = tempfile::tempdir().unwrap();
+        let target = || TaskTarget::Illustration(IllustrationSnapshot {
+            model:"NovelAI".into(), positive:"train".into(), negative:String::new()
+        });
+        let history = Conversation::default();
+        let bound = Reader(Cell::new(0), true);
+        let result = run_studio_dialogue(target(), Some((0, None)), Some(root.path()),
+            &bound, "m", "list assets", &history, || false, |_| {}).unwrap();
+        assert!(matches!(result.draft, TaskDraft::Reply(_)));
+        let detached = Reader(Cell::new(0), false);
+        assert!(run_studio_dialogue(target(), None, Some(root.path()), &detached,
+            "m", "list assets", &history, || false, |_| {}).is_err());
+        assert!(!root.path().join("projects").exists());
+    }
+
+    #[test]
+    fn image_proposal_is_bound_to_saved_version_and_cannot_dispatch() {
+        struct Proposal(Value);
+        impl ToolProvider for Proposal {
+            fn turn(&self, _: &str, _: &[Value], _: &[Value]) -> io::Result<Value> {
+                Ok(call("0", "propose_image_review", self.0.clone()))
+            }
+        }
+        let root = tempfile::tempdir().unwrap();
+        let target = || TaskTarget::Illustration(IllustrationSnapshot {
+            model:"NovelAI".into(), positive:"train".into(), negative:String::new()
+        });
+        let history = Conversation::default();
+        let run = |head, args| run_studio_dialogue(target(), head, Some(root.path()),
+            &Proposal(args), "m", "generate one image", &history, || false, |_| {});
+        assert!(matches!(run(Some((7, None)), json!({})).unwrap().draft, TaskDraft::ReviewImage(7)));
+        assert!(run(Some((7, None)), json!({"approve":true})).is_err());
+        assert!(run(None, json!({})).is_err());
+        assert!(!root.path().join("projects").exists());
+    }
+
     struct Service {
         turns: Cell<u8>,
         comic: bool,

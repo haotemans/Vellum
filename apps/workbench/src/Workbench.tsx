@@ -23,7 +23,7 @@ import { ArtSwatch, sampleWorks, type ArtVariant, type DemoArtwork } from "./sam
 import { CallCenter } from "./CallCenter";
 import { ApiSettings, type SettingsSection } from "./ApiSettings";
 import { ComicWorkspace } from "./ComicWorkspace";
-import { offerSummary, freezeEdit, retainPrompt, liveModels, serviceNames, type Service } from "./liveGeneration";
+import { offerSummary, freezeEdit, needsGenerationReview, retainPrompt, liveModels, serviceNames, type Service } from "./liveGeneration";
 import { session } from "./session";
 import { type Field, fields } from "./editor";
 import {
@@ -252,14 +252,16 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     },id), relay: apiSnapshot()?.image.find(v=>v.provider===service())?.baseUrl || undefined };
   }
 
-  async function prepareGeneration() {
+  async function prepareGeneration(forceReview = false, reviewId?: string, expectedVersion?: string) {
     if (importing() || preparing() || review() || running() || props.sample) return;
     const startScope = scope;
     preparing.set(true);
     try {
       const quote = Studio.imageOffer(service());
       if (!quote.configured) throw Error(quote.message);
-      const request = makeRequest(operationId());
+      const request = makeRequest(reviewId ?? operationId());
+      if (expectedVersion !== undefined && request.expectedVersion !== expectedVersion)
+        throw Error("The saved prompt changed. Request a new image review.");
       const before = JSON.stringify(request);
       const versions = request.inputAssetIds?.length ? await props.studio.imageInputVersions(request.inputAssetIds) : undefined;
       if (disposed || scope !== startScope || before !== JSON.stringify(makeRequest(request.operationId)))
@@ -267,7 +269,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       if (versions) request.inputAssetVersions = versions;
       const checked = {request, quote:offerSummary(quote), scope, inputs:selectedInputs().map(a=>slotName(a.slot)+" · "+a.title+" ("+a.id+")").join("、")};
       generationNote.set("");
-      if (apiSnapshot()?.confirmGeneration !== false) review.set(checked);
+      if (needsGenerationReview(forceReview, apiSnapshot()?.confirmGeneration)) review.set(checked);
       else await dispatchGeneration(checked);
     } catch (e) { if (!disposed) generationNote.set(e instanceof Error ? e.message : String(e)); }
     finally { if (!disposed) preparing.set(false); }
@@ -283,6 +285,13 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
         throw Error("请求已改变，请重新核对；尚未发送");
       running.set(true); generationNote.set("正在验证并执行此请求…");
       const sourceImage = image();
+      if (r.request.operationId.startsWith("mcp-review-")) {
+        await props.studio.closeAgentImageReview(r.request.operationId, r.request.expectedVersion, true);
+        const currentOffer = Studio.imageOffer(service());
+        if (disposed || r.scope !== scope || !currentOffer.configured || offerSummary(currentOffer) !== r.quote ||
+            JSON.stringify({...makeRequest(r.request.operationId), inputAssetVersions:r.request.inputAssetVersions}) !== JSON.stringify(r.request))
+          throw Error("Image review became stale. Nothing was sent.");
+      }
       const receipt = await props.studio.generateImage(r.request);
       if (disposed) return;
       generationNote.set(receipt.message+" · "+r.request.operationId);
@@ -1655,11 +1664,28 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
           <Text style={{fontSize:11,color:t.ink,userSelect:"text"}}>{r.request.model+"\n"+r.request.positive+(r.request.negative?"\n负向："+r.request.negative:"")+"\n图片："+(r.inputs || "不发送图片")+"\n"+r.quote}</Text>
           <Text style={{fontSize:10,color:t.muted,userSelect:"text"}}>{JSON.stringify(r.request)}</Text>
         </Scroll>
-        <View style={{...row,gap:6}}><Action theme={t} compact bordered label="取消发送" onPress={()=>review.set(null)}/>
+        <View style={{...row,gap:6}}><Action theme={t} compact bordered label="取消发送" onPress={async()=>{
+          review.set(null);
+          if (r.request.operationId.startsWith("mcp-review-")) {
+            try { await props.studio.closeAgentImageReview(r.request.operationId,r.request.expectedVersion,false); }
+            catch (e) { if (!disposed) generationNote.set(String(e)); }
+          }
+        }}/>
           <Action theme={t} compact primary label="授权并发送一次" disabled={running() || !editor.clean() || editing()} onPress={()=>void dispatchGeneration()}/></View>
       </View>:<Action theme={t} primary pill label={running()?"等待实际结果…":apiSnapshot()?.confirmGeneration?"核对并生成":"生成图像"}
         disabled={importing() || preparing() || running() || !offer.configured || !bound() || !editor.clean() || editing() || !editor.state()?.head.positive.trim()}
         onPress={()=>void prepareGeneration()}/>}
+      {!r && !running() && !preparing() && bound() ? <Action theme={t} compact bordered
+        label="核对 MCP 生图申请" onPress={async()=>{
+          try {
+            const version = editor.state()?.head.version;
+            if (!version) return;
+            const id = await props.studio.pendingAgentImageReview(version);
+            if (disposed) return;
+            if (id) await prepareGeneration(true,id,version);
+            else generationNote.set("No MCP image request for this saved prompt.");
+          } catch (e) { if (!disposed) generationNote.set(String(e)); }
+        }}/> : null}
       {pendingSaves().map(id=><Action theme={t} compact bordered label={"选择待保存："+id} onPress={()=>recoveryId.set(id)}/>)}
       {!recoveryId() && !running() && !r ? <Action theme={t} compact label="检查本地待保存项" onPress={async()=>{
         try {const ids=await props.studio.pendingImageSaves(); if(!disposed) {pendingSaves.set(ids); generationNote.set(ids.length?"已找到暂存原图；选择对应记录以恢复保存":"没有待恢复的暂存原图");}}
@@ -1683,12 +1709,14 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const thinking = signal(false);
   const agentNote = signal("");
   const proposal = signal<{before:string;positive:string;negative:string;undoTarget?:string}|null>(null);
+  const assetMarkDraft = signal<{raw:string; assetId:string; favorite:boolean; stars:number}|null>(null);
+  const applyingAssetMark = signal(false);
   const offlineBriefOpen = signal(false);
   let agentEpoch = 0;
   function newSession() {
     agentEpoch++;
     props.studio.resetAgent();
-    turns.set([]); proposal.set(null); progress.set([]); thinking.set(false);
+    turns.set([]); proposal.set(null); assetMarkDraft.set(null); progress.set([]); thinking.set(false);
     agentNote.set(""); taskText.set(""); offlineBriefOpen.set(false);
   }
   function agentContext() {
@@ -1701,7 +1729,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   async function askAgent() {
     const chat = apiSnapshot()?.chat;
     const instruction = taskText().trim();
-    if (!instruction || thinking() || proposal() || editing() || !editor.clean() || running()) return;
+    if (!instruction || thinking() || proposal() || assetMarkDraft() || applyingAssetMark() || editing() || !editor.clean() || running()) return;
     if (!chat?.configured) {
       agentNote.set("尚未配置对话模型，请先在顶栏「设置」中配置");
       return;
@@ -1725,6 +1753,17 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       const reply = await pending;
       if (disposed || epoch !== agentEpoch) return;
       turns.update(list=>[...list.slice(-7),{user:instruction,answer:reply.text,steps:reply.steps}]);
+      if (reply.assetMarkDraft != null) {
+        const mark=JSON.parse(reply.assetMarkDraft);
+        assetMarkDraft.set({raw:reply.assetMarkDraft,assetId:mark.assetId,favorite:mark.favorite,stars:mark.stars});
+      }
+      if (reply.generationReviewVersion != null) {
+        if (reply.generationReviewVersion !== context.version || before !== JSON.stringify(agentContext())) {
+          agentNote.set("The saved prompt changed. Review it before requesting an image again.");
+        } else {
+          await prepareGeneration(true);
+        }
+      }
       if (reply.positive != null) {
         proposal.set({before,undoTarget:reply.undoTarget??undefined, positive:reply.positive,negative:reply.negative ?? context.negative});
       }
@@ -1737,6 +1776,25 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       if(timer!==undefined)clearTimeout(timer);
       if (!disposed && epoch===agentEpoch) thinking.set(false);
     }
+  }
+
+  async function confirmAssetMark() {
+    const draft=assetMarkDraft();
+    if (!draft || applyingAssetMark()) return;
+    applyingAssetMark.set(true);
+    try {
+      await props.studio.approveAgentAssetMark(draft.raw);
+      if (!disposed && assetMarkDraft() === draft) {
+        assetMarkDraft.set(null);
+        props.studio.agentOutcome(true);
+        agentNote.set("Asset rating updated.");
+      }
+    } catch (e) {
+      if (!disposed && assetMarkDraft() === draft) {
+        agentNote.set(String(e));
+        assetMarkDraft.set(null);
+      }
+    } finally { if(!disposed) applyingAssetMark.set(false); }
   }
 
   async function decideProposal(accept:boolean) {
@@ -1970,6 +2028,16 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                 backgroundColor: t.glass,
               }}
             >
+              {() => {
+                const mark=assetMarkDraft();
+                return mark ? <View style={{...panelStyle(t),padding:10,gap:6}}>
+                  <Text style={{fontSize:12,color:t.ink}}>Asset {mark.assetId}: {mark.favorite?"favorite":"not favorite"}, {mark.stars}/5</Text>
+                  <View style={{...row,gap:6}}>
+                    <Action theme={t} compact bordered label="Cancel" disabled={applyingAssetMark()} onPress={()=>{assetMarkDraft.set(null);props.studio.agentOutcome(false);}}/>
+                    <Action theme={t} compact primary label="应用作品评分" disabled={applyingAssetMark()} onPress={()=>void confirmAssetMark()}/>
+                  </View>
+                </View> : null;
+              }}
               <View
                 style={{
                   backgroundColor: t.inputBg,
@@ -2013,7 +2081,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
                       label={thinking() ? "思考中…" : "发送"}
                       accessibilityLabel="发送任务"
                       onPress={() => void askAgent()}
-                      disabled={thinking() || !!proposal() || !taskText().trim() || editing() || !editor.clean() || running()}
+                      disabled={thinking() || !!proposal() || !!assetMarkDraft() || applyingAssetMark() || !taskText().trim() || editing() || !editor.clean() || running()}
                     />}
                   </View>
                 </View>

@@ -131,3 +131,15 @@
 - 采用 57 号色环品牌图标，替换界面旧标志；Windows CI 生成 ICO 并链接资源，待构建验证。
 
 - 去除重复导航、标题及分镜选择入口，简化空状态；同步 UI 信息架构规范，待编译及实机验收。
+
+## Agent Runtime studio read slice
+
+- Share selected saved comic panels and gallery metadata between the project-bound assistant and opt-in MCP, with no filesystem paths or image bytes in tool responses.
+
+- Add a separate MCP grant for version-fenced selected-panel note edits through the shared comic transaction and undo stack.
+
+- Allow the project-bound assistant to propose a one-image review. It always uses the workbench confirmation, even when automatic manual submission is enabled, and cannot set its own inputs or approval.
+
+- Add version-bound MCP image review requests. The workbench owns final configuration, cost preview and per-request confirmation. No automatic image dispatch is granted to MCP.
+
+- Let the assistant propose and MCP update favorites and star ratings for published illustrations. Both use the existing activity log and reject stale mark versions.

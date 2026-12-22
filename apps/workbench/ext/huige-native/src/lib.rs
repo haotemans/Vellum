@@ -332,6 +332,36 @@ impl Studio {
         live_image::input_versions(this, ids).await
     }
 
+    /// Commit a user-confirmed asset mark from the built-in assistant.
+    pub async fn approve_agent_asset_mark(this: Instance<Self>, draft: String) -> Result<(), String> {
+        run(this, move |ws| {
+            if ws.scratch.is_some() {
+                return Err(Error::new(ErrorKind::InvalidInput, "Asset mark is not available in sample mode"));
+            }
+            let args = serde_json::from_str(&draft).map_err(Error::other)?;
+            huige_core::agent_tools::studio::apply_asset_mark(&ws.data_root()?, args, Origin::Agent)?;
+            Ok(())
+        }).await
+    }
+
+    /// Read a pending MCP request for exactly this saved prompt revision.
+    pub async fn pending_agent_image_review(this: Instance<Self>, version: String) -> Result<Option<String>, String> {
+        run(this, move |ws| {
+            if ws.scratch.is_some() { return Ok(None); }
+            let expected = revision(&version)?;
+            Ok(huige_core::agent_tools::image_review::pending(&ws.data_root()?, expected)?
+                .map(|r| r.operation_id))
+        }).await
+    }
+
+    /// Claim or dismiss one pending MCP review. It does not dispatch.
+    pub async fn close_agent_image_review(this: Instance<Self>, id: String, version: String, approve: bool) -> Result<(), String> {
+        run(this, move |ws| {
+            if ws.scratch.is_some() { return Err(Error::new(ErrorKind::InvalidInput,"Review is not available in sample mode")); }
+            huige_core::agent_tools::image_review::close(&ws.data_root()?, &id, revision(&version)?, approve)
+        }).await
+    }
+
     /// Submit one explicitly confirmed operation from the native desktop host.
     pub async fn generate_image(this: Instance<Self>, request: LiveImageEdit) -> Result<LiveImageResult, String> {
         live_image::generate(this, request).await

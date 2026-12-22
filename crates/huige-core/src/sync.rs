@@ -191,6 +191,28 @@ impl Store {
             board: Storyboard::read(db)?,
         })
     }
+    pub(crate) fn open_current_at(root: &Path) -> Result<Self> {
+        let path = root.join("projects/storyboard.sqlite");
+        let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+            .map_err(Error::other)?;
+        db.busy_timeout(std::time::Duration::from_millis(250)).map_err(Error::other)?;
+        db.pragma_update(None, "foreign_keys", true).map_err(Error::other)?;
+        migrations::require_current(&db)?;
+        Ok(Self(db))
+    }
+    /// Read saved state without creating or migrating a database.
+    pub(crate) fn saved_snapshot_at(root: &Path) -> Result<Option<Snapshot>> {
+        let path = root.join("projects/storyboard.sqlite");
+        if !path.try_exists()? {
+            return Ok(None);
+        }
+        let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(Error::other)?;
+        db.busy_timeout(std::time::Duration::from_millis(250)).map_err(Error::other)?;
+        let tx = db.unchecked_transaction().map_err(Error::other)?;
+        migrations::require_current(&tx)?;
+        Self::read(&tx).map(Some)
+    }
     pub fn snapshot(&self) -> Result<Snapshot> {
         let tx = self.0.unchecked_transaction().map_err(Error::other)?;
         Self::read(&tx)

@@ -58,6 +58,8 @@ pub struct AgentReply {
     pub negative: Option<String>,
     pub steps: Vec<String>,
     pub undo_target: Option<String>,
+    pub generation_review_version: Option<String>,
+    pub asset_mark_draft: Option<String>,
 }
 
 #[test]
@@ -113,7 +115,7 @@ pub(super) async fn ask(this: Instance<Studio>, task: AgentTask) -> Result<Agent
         scope.bind(active, history);
         (state.epoch, state.history.clone())
     };
-    let (key, head, previous) = run(this, {
+    let (key, head, previous, studio_root) = run(this, {
         let version = task.project_version.clone();
         let endpoint = task.endpoint.clone();
         let model = task.chat_model.clone();
@@ -124,7 +126,7 @@ pub(super) async fn ask(this: Instance<Studio>, task: AgentTask) -> Result<Agent
             let key =
                 api_config::chat_key(&ws.data_root()?, &ws.session_secrets, &endpoint, &model)?;
             let Some(version) = version else {
-                return Ok((key, None, None));
+                return Ok((key, None, None, None));
             };
             let store = ws.store()?;
             let head = store.prompt_snapshot()?;
@@ -135,7 +137,7 @@ pub(super) async fn ask(this: Instance<Studio>, task: AgentTask) -> Result<Agent
                 Some(id) => store.prompt_revision(id)?.map(|r| r.before),
                 None => None,
             };
-            Ok((key, Some(head), previous))
+            Ok((key, Some(head), previous, Some(ws.data_root()?)))
         }
     })
     .await?;
@@ -167,9 +169,10 @@ pub(super) async fn ask(this: Instance<Studio>, task: AgentTask) -> Result<Agent
         };
         let start = std::time::Instant::now();
         let at = now_ms();
-        let result = creation_task::run_project_dialogue(
+        let result = creation_task::run_studio_dialogue(
             target,
             binding,
+            studio_root.as_deref(),
             &meter,
             &task.chat_model,
             &task.instruction,
@@ -208,6 +211,8 @@ pub(super) async fn ask(this: Instance<Studio>, task: AgentTask) -> Result<Agent
             return Err("任务已停止".to_owned());
         }
         let mut undo_target = None;
+        let mut generation_review_version = None;
+        let mut asset_mark_draft = None;
         let (text, positive, negative) = match result.draft {
             TaskDraft::UndoPrompt(id) => {
                 let before = previous.ok_or_else(|| String::from("撤销目标不可用"))?;
@@ -219,6 +224,14 @@ pub(super) async fn ask(this: Instance<Studio>, task: AgentTask) -> Result<Agent
                 )
             }
             TaskDraft::Reply(text) => (text, None, None),
+            TaskDraft::ReviewAssetMark(draft) => {
+                asset_mark_draft = Some(draft.to_string());
+                ("Review the proposed asset rating. Nothing has been changed.".into(), None, None)
+            }
+            TaskDraft::ReviewImage(version) => {
+                generation_review_version = Some(version.to_string());
+                ("Review image inputs and estimated cost. Nothing has been sent.".into(), None, None)
+            }
             TaskDraft::Illustration {
                 positive, negative, ..
             } => (
@@ -246,6 +259,8 @@ pub(super) async fn ask(this: Instance<Studio>, task: AgentTask) -> Result<Agent
             negative,
             steps: state.progress.clone(),
             undo_target,
+            generation_review_version,
+            asset_mark_draft,
         })
     })
     .await

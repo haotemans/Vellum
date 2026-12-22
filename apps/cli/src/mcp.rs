@@ -1,6 +1,10 @@
 //! Local stdio transport. Grants come only from process launch options.
 use huige_core::{
-    agent_tools::runtime::{self, Access, Mutation},
+    agent_tools::{
+        runtime::{self, Access, Mutation},
+        studio::{COMIC_NOTE_WRITE, comic_note_write_tool, is_studio_read_tool,
+            save_observed_comic_note, selected_comic_observation, studio_read_call, studio_read_tools},
+    },
     storage::LocalStore,
     sync::{PromptPatch, Store},
 };
@@ -10,7 +14,7 @@ use std::io::{self, BufRead, Read, Write};
 const CURRENT: &str = "2025-11-25";
 const MAX_LINE: u64 = 128 * 1024;
 
-fn tools(access: Access) -> Vec<Value> {
+fn tools(access: Access, studio_read: bool, comic_write: bool, image_review: bool, asset_mark: bool) -> Vec<Value> {
     let mut tools = runtime::public_tools();
     let version = json!({"type":"string","pattern":"^(0|[1-9][0-9]{0,18})$"});
     let mut add = |name: &str,
@@ -54,6 +58,19 @@ fn tools(access: Access) -> Vec<Value> {
             false,
         );
     }
+    if access != Access::Public && studio_read && image_review {
+        tools.push(huige_core::agent_tools::image_review::tool());
+    }
+    if studio_read {
+        tools.extend(studio_read_tools());
+        if asset_mark {
+            use huige_core::agent_tools::studio::{ASSET_MARK_WRITE, asset_mark_schema};
+            tools.push(asset_mark_schema(ASSET_MARK_WRITE));
+        }
+        if comic_write {
+            tools.push(comic_note_write_tool());
+        }
+    }
     tools
 }
 const INVALID: &str = "工具名称或参数无效";
@@ -66,19 +83,74 @@ fn version(v: &Value) -> Result<i64, &'static str> {
 }
 struct Session {
     access: Access,
+    studio_read: bool,
+    comic_write: bool,
+    image_review: bool,
+    asset_mark: bool,
+    seen_comic: Option<(std::path::PathBuf, (String, String))>,
     project: Option<(std::path::PathBuf, Store)>,
     seen: Option<i64>,
+    seen_for_review: Option<(std::path::PathBuf, i64)>,
 }
 impl Session {
-    fn new(access: Access) -> Self {
+    fn new(access: Access, studio_read: bool, comic_write: bool, image_review: bool, asset_mark: bool) -> Self {
         Self {
             access,
+            studio_read,
+            comic_write,
+            image_review,
+            asset_mark,
+            seen_comic: None,
             project: None,
             seen: None,
+            seen_for_review: None,
         }
     }
     fn call(&mut self, name: &str, args: &Value) -> Result<Value, &'static str> {
         let obj = args.as_object().ok_or(INVALID)?;
+        if name == huige_core::agent_tools::image_review::REQUEST_IMAGE_REVIEW {
+            if !self.studio_read || self.access == Access::Public || !self.image_review {
+                return Err("Image review needs the studio and saved-prompt read grants");
+            }
+            let root = LocalStore::default_root().ok_or("Studio directory unavailable")?;
+            let (_, seen) = self.seen_for_review.as_ref().filter(|(p, _)| *p == root)
+                .ok_or("Read the saved prompt before requesting image review")?;
+            return huige_core::agent_tools::image_review::request(&root, *seen, args.clone())
+                .map_err(|_| "Image review was not queued; read saved prompt and check pending requests");
+        }
+        if name == huige_core::agent_tools::studio::ASSET_MARK_WRITE {
+            if !self.studio_read || !self.asset_mark {
+                return Err("Asset mark permission is not enabled");
+            }
+            let root = LocalStore::default_root().ok_or("Studio directory unavailable")?;
+            return huige_core::agent_tools::studio::apply_asset_mark(&root, args.clone(), huige_core::sync::Origin::Mcp)
+                .map_err(|_| "Asset was not marked; check the asset and read its latest mark");
+        }
+        if is_studio_read_tool(name) {
+            if !self.studio_read {
+                return Err("Studio read permission is not enabled");
+            }
+            let root = LocalStore::default_root().ok_or("Studio directory unavailable")?;
+            let result = studio_read_call(&root, name, args).map_err(|_| "Studio read failed")?;
+            if name == "huige_read_selected_comic_panel" {
+                self.seen_comic = selected_comic_observation(&result).map(|seen| (root, seen));
+            }
+            return Ok(result);
+        }
+        if name == COMIC_NOTE_WRITE {
+            if !self.studio_read || !self.comic_write {
+                return Err("Comic write permission is not enabled");
+            }
+            let root = LocalStore::default_root().ok_or("Studio directory unavailable")?;
+            let (_, seen) = self.seen_comic.take().filter(|(observed_root, _)| *observed_root == root)
+                .ok_or("Read the selected panel before editing it")?;
+            let result = save_observed_comic_note(&root, &seen, args).map_err(|e| match e.kind() {
+                io::ErrorKind::WouldBlock => "Comic selection or revision changed; read again",
+                _ => "Comic note was not saved",
+            })?;
+            self.seen_comic = selected_comic_observation(&result).map(|seen| (root, seen));
+            return Ok(result);
+        }
         if !matches!(
             name,
             "huige_saved_prompt"
@@ -91,7 +163,10 @@ impl Session {
         let read = name == "huige_saved_prompt" && obj.is_empty();
         if read && self.access == Access::Saved {
             return Store::local_prompt_snapshot()
-                .map(|p| json!(p))
+                .map(|p| {
+                    self.seen_for_review = LocalStore::default_root().map(|root| (root, p.version));
+                    json!(p)
+                })
                 .map_err(|_| "尚无可读的已保存提示词");
         }
         if self.access != Access::Collaboration {
@@ -113,6 +188,7 @@ impl Session {
         if read {
             let p = db.prompt_snapshot().map_err(|_| "读取失败")?;
             self.seen = Some(p.version);
+            self.seen_for_review = Some((root, p.version));
             return Ok(json!(p));
         }
         if changes {
@@ -188,7 +264,7 @@ fn handle(req: &Value, phase: &mut Phase, session: &mut Session) -> Option<Value
             json!({"protocolVersion":version,"capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"huige","version":env!("CARGO_PKG_VERSION")}})
         }
         _ if *phase != Phase::Ready => return Some(error(id, -32002, "Not initialized")),
-        "tools/list" => json!({"tools":tools(session.access)}),
+        "tools/list" => json!({"tools":tools(session.access, session.studio_read, session.comic_write, session.image_review, session.asset_mark)}),
         "tools/call" => {
             let Some(name) = params["name"].as_str() else {
                 return Some(error(id, -32602, "Invalid params"));
@@ -204,8 +280,8 @@ fn handle(req: &Value, phase: &mut Phase, session: &mut Session) -> Option<Value
     };
     Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
 }
-pub fn serve(mut input: impl BufRead, mut output: impl Write, access: Access) -> io::Result<()> {
-    let mut session = Session::new(access);
+pub fn serve(mut input: impl BufRead, mut output: impl Write, access: Access, studio_read: bool, comic_write: bool, image_review: bool, asset_mark: bool) -> io::Result<()> {
+    let mut session = Session::new(access, studio_read, comic_write, image_review, asset_mark);
     let mut phase = Phase::New;
     let mut line = Vec::new();
     loop {
@@ -241,7 +317,7 @@ fn rpc_is_scoped_and_flushes_only_responses() {
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"huige_saved_prompt"}}
 "#;
     let mut out = Vec::new();
-    serve(&req[..], &mut out, Access::Public).unwrap();
+    serve(&req[..], &mut out, Access::Public, false, false, false, false).unwrap();
     let rows: Vec<Value> = out
         .lines()
         .map(|l| serde_json::from_str(&l.unwrap()).unwrap())
@@ -253,7 +329,15 @@ fn rpc_is_scoped_and_flushes_only_responses() {
     assert_eq!(rows[3]["result"]["isError"], false);
     assert_eq!(rows[4]["result"]["isError"], true);
     assert!(runtime::public_call("huige_parse_prompt", &json!({"text":"a","path":"x"})).is_err());
-    assert_eq!(tools(Access::Saved).len(), 3);
+    assert_eq!(tools(Access::Saved, false, false, false, false).len(), 3);
+    for name in ["huige_read_selected_comic_panel", "huige_list_assets"] {
+        for access in [Access::Public, Access::Saved, Access::Collaboration] {
+            assert!(!tools(access, false, false, false, false).iter().any(|t| t["name"] == name));
+            assert_eq!(tools(access, true, false, false, false).iter().find(|t| t["name"] == name).unwrap()
+                ["annotations"]["readOnlyHint"], true);
+            assert!(Session::new(access, false, false, false, false).call(name, &json!({})).is_err());
+        }
+    }
     for access in [Access::Public, Access::Saved] {
         for name in [
             "huige_patch_prompt",
@@ -261,7 +345,7 @@ fn rpc_is_scoped_and_flushes_only_responses() {
             "huige_undo_prompt",
         ] {
             assert!(
-                Session::new(access)
+                Session::new(access, false, false, false, false)
                     .call(name, &json!({"expectedVersion":"0","allow":true}))
                     .is_err()
             );
@@ -271,7 +355,11 @@ fn rpc_is_scoped_and_flushes_only_responses() {
         serve(
             &vec![b'a'; MAX_LINE as usize + 1][..],
             Vec::new(),
-            Access::Public
+            Access::Public,
+            false,
+            false,
+            false,
+            false
         )
         .is_err()
     );

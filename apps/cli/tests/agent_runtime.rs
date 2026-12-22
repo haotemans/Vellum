@@ -1,4 +1,4 @@
-use huige_core::sync::{Origin, PromptPatch, Store};
+use huige_core::sync::{Origin, PromptPatch, Store, comic_workspace::ComicEdit};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Write},
@@ -20,7 +20,7 @@ fn mcp_shares_commits_with_host_without_a_window() -> anyhow::Result<()> {
     );
     let mut host = Store::open(&root.join("projects/storyboard.sqlite"))?;
     let mut child = Command::new(exe)
-        .args(["mcp", "--allow-prompt-write"])
+        .args(["mcp", "--allow-prompt-write", "--allow-studio-read", "--allow-comic-write", "--allow-image-review", "--allow-asset-mark"])
         .env_remove("DISPLAY")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -51,7 +51,7 @@ fn mcp_shares_commits_with_host_without_a_window() -> anyhow::Result<()> {
             .as_array()
             .unwrap()
             .len(),
-        6
+        12
     );
     let mut call = |name: &str, args: Value| -> Option<Value> {
         let result = rpc("tools/call", json!({"name":name,"arguments":args}));
@@ -112,6 +112,29 @@ fn mcp_shares_commits_with_host_without_a_window() -> anyhow::Result<()> {
     );
     assert_eq!(host.prompt_changes(2)?.events[0].undo_of, Some(2));
     assert_eq!(host.prompt_snapshot()?.negative, page.snapshot.negative);
+    let version = host.snapshot()?.version;
+    let (board, _) = host.comic_edit(version, ComicEdit::AddPanel, Origin::Gui)?;
+    let panel_id = board.board.panel_id(0, 0).unwrap();
+    let (board, _) = host.comic_edit(board.version,
+        ComicEdit::SaveNote {id:panel_id.clone(), text:"same project".into()}, Origin::Gui)?;
+    let panel = call("huige_read_selected_comic_panel", json!({})).unwrap();
+    assert_eq!(panel["version"], board.version.to_string());
+    assert_eq!(panel["panel"]["id"], panel_id);
+    assert_eq!(panel["panel"]["note"], "same project");
+    assert!(call("huige_read_selected_comic_panel", json!({"path":"other"})).is_none());
+    assert_eq!(call("huige_list_assets", json!({"kind":"material"})).unwrap()["items"], json!([]));
+    assert_eq!(host.snapshot()?.version, board.version);
+    let args = json!({"expectedVersion":board.version.to_string(),"panelId":panel_id,"note":"MCP edit"});
+    let saved = call("huige_save_selected_comic_note", args.clone()).unwrap();
+    assert_eq!(saved["panel"]["note"], "MCP edit");
+    assert_eq!(host.snapshot()?.selected_story_note().unwrap().2, "MCP edit");
+    assert!(matches!(host.events(board.version)?[0].origin, Origin::Mcp));
+    assert!(call("huige_save_selected_comic_note", args).is_none());
+    let req = json!({"expectedVersion":saved["version"],"requestId":"isolated"});
+    assert!(call("huige_request_image_review", req.clone()).is_none());
+    call("huige_saved_prompt", json!({})).unwrap();
+    assert_eq!(call("huige_request_image_review", req).unwrap()["status"], "pending");
+    assert!(host.generation_changes("local-workbench","illustration",0)?.is_empty());
     drop(input);
     assert!(child.wait()?.success());
     Ok(())
