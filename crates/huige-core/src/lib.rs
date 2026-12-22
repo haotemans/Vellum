@@ -7,6 +7,7 @@ pub mod agent;
 pub mod yuntuan;
 pub mod tags;
 pub mod novelai_prompt;
+pub mod prompt_tokens;
 pub mod novelai_reference;
 pub mod novelai_compat;
 pub mod artist_presets;

@@ -58,6 +58,16 @@ pub struct AgentReply {
     pub steps: Vec<String>,
 }
 
+#[test]
+fn progress_is_incremental_and_resettable(){
+    let mut session=Session::default();
+    session.progress.extend(["one".to_owned(),"two".to_owned()]);
+    assert_eq!(session.progress(1),vec!["two"]);
+    assert!(session.progress(2).is_empty());
+    session.reset();
+    assert!(session.progress(1).is_empty());
+}
+
 impl Session {
     pub(super) fn reset(&mut self) {
         *self = Self {
@@ -66,8 +76,8 @@ impl Session {
         };
     }
 
-    pub(super) fn progress(&self) -> Vec<String> {
-        self.progress.clone()
+    pub(super) fn progress(&self, after: usize) -> Vec<String> {
+        self.progress.get(after..).unwrap_or_default().to_vec()
     }
 
     pub(super) fn outcome(&mut self, applied: bool) {

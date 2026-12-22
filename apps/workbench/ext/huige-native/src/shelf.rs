@@ -9,6 +9,46 @@ use std::io::Read;
 
 const PAGE: usize = 12;
 
+#[derive(Default)]
+pub(super) struct Cache {
+    listing: Option<(
+        (PathBuf, std::time::SystemTime),
+        std::time::Instant,
+        huige_core::gallery::GalleryListing,
+    )>,
+}
+#[derive(Default)]
+pub(super) struct Previews {
+    previews: std::collections::VecDeque<(PathBuf, std::time::SystemTime, u64, String)>,
+}
+impl Previews {
+    pub(super) fn preview(&mut self, path: &std::path::Path) -> Option<String> {
+        let meta = path.symlink_metadata().ok()?;
+        if !meta.is_file() || meta.len() > 512 * 1024 {
+            return None;
+        }
+        let Ok(stamp) = meta.modified() else {
+            return thumbnail(path);
+        };
+        if let Some((_, _, _, uri)) = self
+            .previews
+            .iter()
+            .find(|(p, t, n, _)| p == path && *t == stamp && *n == meta.len())
+        {
+            return Some(uri.clone());
+        }
+        let uri = thumbnail(path)?;
+        while self.previews.len() >= 36
+            || self.previews.iter().map(|x| x.3.len()).sum::<usize>() + uri.len() > 8 * 1024 * 1024
+        {
+            self.previews.pop_front()?;
+        }
+        self.previews
+            .push_back((path.to_owned(), stamp, meta.len(), uri.clone()));
+        Some(uri)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct Card {
     pub title: String,
@@ -61,29 +101,47 @@ pub(super) fn style_page(section: &str, query: &str, offset: usize) -> io::Resul
         _ => return Err(Error::new(ErrorKind::InvalidInput, "未知的风格版本")),
     };
     let rows = versions.iter().copied().flat_map(|(label, version)| {
-        artist_presets::search(version, query)
-            .into_iter()
-            .map(move |preset| Card {
-                title: format!("NovelAI {label}"),
-                detail: preset.prompt.clone(),
-                thumbnail: None,
-                asset_id: None,
-            })
+        artist_presets::matching(version, query).map(move |preset| (label, preset))
     });
-    Ok(page(rows, offset))
+    let mut rows = rows.skip(offset);
+    let cards = rows
+        .by_ref()
+        .take(PAGE)
+        .map(|(label, preset)| Card {
+            title: format!("NovelAI {label}"),
+            detail: preset.prompt.clone(),
+            thumbnail: None,
+            asset_id: None,
+        })
+        .collect();
+    Ok(Shelf {
+        cards,
+        more: rows.next().is_some(),
+        skipped: 0,
+    })
 }
 
 impl Workspace {
     pub(super) fn import_reference(&self, uri: &str) -> io::Result<Card> {
-        let invalid = || Error::new(ErrorKind::InvalidInput, "请拖入 20 MB 以内的本地 PNG、JPEG 或 WebP 图片");
+        let invalid = || {
+            Error::new(
+                ErrorKind::InvalidInput,
+                "请拖入 20 MB 以内的本地 PNG、JPEG 或 WebP 图片",
+            )
+        };
         let url = url::Url::parse(uri).map_err(|_| invalid())?;
-        if url.scheme() != "file" || url.host().is_some() || url.query().is_some() || url.fragment().is_some() {
+        if url.scheme() != "file"
+            || url.host().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
             return Err(invalid());
         }
         let path = url.to_file_path().map_err(|_| invalid())?;
         #[cfg(windows)]
         if !matches!(path.components().next(), Some(std::path::Component::Prefix(p))
-            if matches!(p.kind(), std::path::Prefix::Disk(_))) {
+            if matches!(p.kind(), std::path::Prefix::Disk(_)))
+        {
             return Err(invalid());
         }
         let meta = path.symlink_metadata()?;
@@ -92,14 +150,19 @@ impl Workspace {
         }
         let mut header = [0; 12];
         std::fs::File::open(&path)?.read_exact(&mut header)?;
-        if !matches!(image::guess_format(&header), Ok(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP)) {
+        if !matches!(
+            image::guess_format(&header),
+            Ok(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP)
+        ) {
             return Err(invalid());
         }
         let gallery = match &self.scratch {
             Some(tmp) => Gallery::new(tmp.path().to_owned()),
             None => Gallery::local().map_err(Error::other)?,
         };
-        let item = gallery.import(GalleryKind::Material, &path).map_err(|_| invalid())?;
+        let item = gallery
+            .import(GalleryKind::Material, &path)
+            .map_err(|_| invalid())?;
         Ok(Card {
             asset_id: Some(gallery.managed_id(&item)?),
             title: item.name,
@@ -150,20 +213,32 @@ impl Workspace {
                 } else {
                     GalleryKind::Material
                 };
-                let listing = gallery.list(kind).map_err(Error::other)?;
+                let stamp = gallery.bucket_stamp(kind);
+                let cache = &mut self.shelf_cache;
+                let fresh = cache.listing.as_ref().is_some_and(|(key, at, _)| {
+                    Some(key) == stamp.as_ref() && at.elapsed().as_secs() < 10
+                });
+                if !fresh {
+                    cache.listing = None;
+                    let listing = gallery.list(kind).map_err(Error::other)?;
+                    let key = stamp.unwrap_or_else(|| (PathBuf::new(), std::time::UNIX_EPOCH));
+                    cache.listing = Some((key, std::time::Instant::now(), listing));
+                }
+                let listing = &cache.listing.as_ref().unwrap().2;
+                let previews = &mut self.preview_cache;
                 let mut rows = listing
                     .items
-                    .into_iter()
-                    .filter(|item| item.name.to_lowercase().contains(&query))
+                    .iter()
+                    .filter(|item| query.is_empty() || item.name.to_lowercase().contains(&query))
                     .skip(offset);
                 let cards = rows
                     .by_ref()
                     .take(PAGE)
                     .map(|item| Card {
-                        asset_id: gallery.managed_id(&item).ok(),
-                        title: item.name,
+                        asset_id: gallery.managed_id(item).ok(),
+                        title: item.name.clone(),
                         detail: format!("{} × {}", item.width, item.height),
-                        thumbnail: thumbnail(&item.thumbnail),
+                        thumbnail: previews.preview(&item.thumbnail),
                     })
                     .collect();
                 Ok(Shelf {

@@ -5,7 +5,7 @@ fn fixture() -> Workspace {
     Workspace {
         db: None,
         scratch: Some(tempfile::tempdir().unwrap()),
-        session_secrets: HashMap::new(),
+        ..Default::default()
     }
 }
 
@@ -17,6 +17,13 @@ fn dropped_references_become_managed_materials_only() {
     let card = ws.import_reference(uri.as_str()).unwrap();
     assert!(card.asset_id.is_some() && card.thumbnail.is_some());
     assert_eq!(ws.shelf("materials", "icon", 0).unwrap().cards, vec![card]);
+    let again=ws.shelf("materials","ico",0).unwrap();
+    assert_eq!(again.cards.len(),1);
+    let path=ws.scratch.as_ref().unwrap().path().to_owned();
+    let gallery=huige_core::gallery::Gallery::new(path);
+    let item=gallery.managed_item(again.cards[0].asset_id.as_ref().unwrap()).unwrap();
+    std::fs::write(item.thumbnail,b"bad").unwrap();
+    assert!(ws.shelf("materials","",0).unwrap().cards[0].thumbnail.is_none());
     for raw in ["file://server/path/p.png", "https://example.invalid/p.png", "data:text/plain,abc"] {
         assert!(ws.import_reference(raw).is_err());
     }

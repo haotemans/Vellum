@@ -1,3 +1,5 @@
+import { Studio } from "huige-native";
+
 export type NovelAiGateway = "official" | "langbai" | "yesnai";
 export type NovelAiModel = "v5_full" | "v5_curated" | "v45_full" | "v45_curated";
 export type NovelAiEffort = "high" | "medium";
@@ -280,27 +282,9 @@ export function parseWeightInput(text: string): number | null {
 }
 
 export function parsePromptTokens(raw: string): PromptToken[] {
-  const tokens: PromptToken[] = [];
-  for (const match of raw.matchAll(/[^,，\n]+/g)) {
-    const seg = match[0].trim();
-    if (!seg) continue;
-    const start = match.index + match[0].indexOf(seg);
-    const m = seg.match(/^(?:(-?\d+(?:\.\d+)?)::)?(.+?)(?:::)?$/);
-    let weight = 1.0;
-    let core = seg;
-    if (m) {
-      if (m[1]) {
-        const parsed = Number.parseFloat(m[1]);
-        if (Number.isFinite(parsed)) {
-          weight = roundWeight(parsed);
-        }
-      }
-      core = m[2].trim();
-    }
-    const isArtist = /^artist:/i.test(core);
-    const label = isArtist ? core.replace(/^artist:/i, "").trim() : core;
-    tokens.push({ raw: seg, core, text: core, label, isArtist, weight, start });
-  }
+  if(!raw)return [];
+  const tokens:PromptToken[]=JSON.parse(Studio.promptTokens(raw));
+  for(const token of tokens)token.text=token.core;
   return tokens;
 }
 
@@ -333,8 +317,11 @@ export function appendPromptTag(raw: string, tag: string, prioritizeArtist = tru
   if (!clean) return raw;
   const tokens = parsePromptTokens(raw);
   const incoming = parsePromptTokens(clean);
+  const seen=new Set(tokens.map(t=>t.core.toLowerCase()));
   for (const tok of incoming) {
-    if (tokens.some(t => t.core.toLowerCase() === tok.core.toLowerCase())) continue;
+    const key=tok.core.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
     if (prioritizeArtist && tok.isArtist) tokens.unshift(tok);
     else tokens.push(tok);
   }

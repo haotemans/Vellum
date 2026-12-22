@@ -59,6 +59,7 @@ test("3-gateway rules, Langbai points, and prompt token weight roundtrip stay al
   });
   expect(cost.text).toBe("Langbai 约 155 点");
 
+  expect(updatePromptTokenWeight("🎨， 0.70::artist:雪::",1,0.95)).toBe("🎨， 0.95::artist:雪::");
   const tokens = parsePromptTokens("1.15::artist:ask_(askzy)::, 1girl");
   expect(tokens[0].isArtist).toBe(true);
   expect(tokens[0].label).toBe("ask_(askzy)");

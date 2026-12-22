@@ -28,6 +28,7 @@ export function Catalog(props: {
   const galleryPage = signal<Shelf | null>(null);
   const galleryMessage = signal("");
   const refresh = signal(0);
+  let loadedRefresh=0;
   let results: ScrollRef | undefined;
   const settledQuery = signal("");
   const reset = () => { search.set(""); offset.set(0); };
@@ -73,20 +74,22 @@ export function Catalog(props: {
     if (section === "style") return;
     const query = search();
     const start = offset();
-    refresh();
+    const generation=refresh();
 
     let active = true;
     galleryPage.set(null);
     galleryMessage.set("读取中…");
     const timer = setTimeout(() => {
-      void props.studio.shelf(section, query, start).then(data => {
+      void props.studio.shelf(section, query, start,generation!==loadedRefresh).then(data => {
         if (!active) return;
+        loadedRefresh=generation;
         galleryPage.set(data);
+        results?.scrollTo({y:0,animated:false});
         galleryMessage.set(
           data.cards.length ? "" : query ? "没有匹配的内容" : section === "comic" ? "还没有分镜" : "还没有图片",
         );
       }).catch(() => { if (active) galleryMessage.set("读取失败，原文件未改动"); });
-    }, 180);
+    }, query ? 70 : 0);
     return () => { active = false; clearTimeout(timer); };
   });
 

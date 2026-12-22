@@ -22,11 +22,17 @@ static PRESETS: LazyLock<Vec<ArtistPreset>> = LazyLock::new(|| {
 });
 
 pub fn search(version: Version, query: &str) -> Vec<&'static ArtistPreset> {
+    matching(version, query).collect()
+}
+
+pub fn matching(
+    version: Version,
+    query: &str,
+) -> impl Iterator<Item = &'static ArtistPreset> + use<> {
     let query = query.trim().to_lowercase().replace('_', " ");
     PRESETS
         .iter()
-        .filter(|p| p.version == version && p.prompt.contains(&query))
-        .collect()
+        .filter(move |p| p.version == version && p.prompt.contains(&query))
 }
 
 impl ArtistPreset {

@@ -80,6 +80,8 @@ pub struct Delta {
 
 #[derive(Default)]
 struct Workspace {
+    shelf_cache: shelf::Cache,
+    preview_cache: shelf::Previews,
     db: Option<Store>,
     // Tests opt into an isolated, disposable studio; JS can never choose a path.
     scratch: Option<tempfile::TempDir>,
@@ -212,7 +214,7 @@ impl Studio {
             workspace: Arc::new(Mutex::new(Workspace {
                 db: None,
                 scratch: Some(tempfile::tempdir().map_err(message)?),
-                session_secrets: HashMap::new(),
+                ..Default::default()
             })),
         })
     }
@@ -355,6 +357,11 @@ impl Studio {
         run(this, move |ws| ws.search_tags(&query, &category)).await
     }
 
+    /// Tokenize once in Core. Offsets use JS UTF-16 code units.
+    pub fn prompt_tokens(raw: String) -> Result<String,String> {
+        serde_json::to_string(&huige_core::prompt_tokens::tokens(&raw)).map_err(|_|"提示词解析失败".to_owned())
+    }
+
     /// Current prompt and opaque global revision, without unrelated project data.
     pub async fn snapshot(this: Instance<Self>) -> Result<Draft, String> {
         run(this, Workspace::snapshot).await
@@ -422,9 +429,9 @@ impl Studio {
         if let Ok(mut session) = self.agent.lock() { session.reset(); }
     }
 
-    /// Read tool progress without exposing credentials.
-    pub fn agent_progress(&self) -> Vec<String> {
-        self.agent.lock().map(|s| s.progress()).unwrap_or_default()
+    /// Return only new tool steps after the number already displayed.
+    pub fn agent_progress(&self, after: u32) -> Vec<String> {
+        self.agent.lock().map(|s| s.progress(after as usize)).unwrap_or_default()
     }
 
     /// Record whether a proposal was accepted.
@@ -453,7 +460,7 @@ impl Studio {
         run(this,move |ws|{
             let gallery=huige_core::gallery::Gallery::new(ws.data_root()?);
             let item=gallery.managed_item(&asset)?;
-            Ok(Card{title:item.name,asset_id:Some(asset),thumbnail:shelf::thumbnail(&item.thumbnail),
+            Ok(Card{title:item.name,asset_id:Some(asset),thumbnail:ws.preview_cache.preview(&item.thumbnail),
                 detail:format!("{} × {}",item.width,item.height)})
         }).await
     }
@@ -464,8 +471,15 @@ impl Studio {
         section: String,
         search: String,
         offset: u32,
+        force: bool,
     ) -> Result<Shelf, String> {
-        run(this, move |ws| ws.shelf(&section, &search, offset as usize)).await
+        run(this, move |ws| {
+            if force {
+                ws.shelf_cache=Default::default();
+                ws.preview_cache=Default::default();
+            }
+            ws.shelf(&section, &search, offset as usize)
+        }).await
     }
 }
 

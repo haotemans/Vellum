@@ -276,6 +276,13 @@ impl Gallery {
         Ok(recent.into_iter().rev().map(|(_, item)| item).collect())
     }
 
+    /// Managed entries are published by renaming a directory into this bucket.
+    pub fn bucket_stamp(&self, kind: GalleryKind) -> Option<(PathBuf, SystemTime)> {
+        let bucket = self.root.join(kind.directory());
+        let modified = fs::metadata(&bucket).ok()?.modified().ok()?;
+        Some((bucket, modified))
+    }
+
     pub fn list(&self, kind: GalleryKind) -> Result<GalleryListing, GalleryError> {
         let directory = self.root.join(kind.directory());
         let mut listing = GalleryListing::default();
@@ -338,9 +345,14 @@ fn prepare_entry(directory: &Path, name: String, bounded: bool) -> Result<Metada
         _ => return Err(GalleryError::Unsupported),
     };
     let image = reader.decode()?;
-    image
-        .thumbnail(320, 320)
-        .save_with_format(directory.join("preview.png"), ImageFormat::Png)?;
+    // Keep originals untouched. Bound the preview decoder to 8 bits per channel.
+    let preview = image.thumbnail(320, 320);
+    let preview = if preview.color().has_alpha() {
+        image::DynamicImage::ImageRgba8(preview.into_rgba8())
+    } else {
+        image::DynamicImage::ImageRgb8(preview.into_rgb8())
+    };
+    preview.save_with_format(directory.join("preview.png"), ImageFormat::Png)?;
     let metadata = Metadata {
         name,
         width: image.width(),
@@ -435,6 +447,24 @@ mod tests {
         assert_eq!(fs::read(output.original).unwrap(), original);
         let preview = image::open(first.thumbnail).unwrap();
         assert_eq!((preview.width(), preview.height()), (320, 240));
+    }
+
+    #[test]
+    fn high_depth_preview_is_bounded_without_changing_original() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("deep.png");
+        image::DynamicImage::new_rgba16(500, 100)
+            .save(&path)
+            .unwrap();
+        let gallery = Gallery::new(temp.path().to_owned());
+        let item = gallery.import(GalleryKind::Material, &path).unwrap();
+        let preview = image::open(item.thumbnail).unwrap();
+        assert_eq!(preview.width(), 320);
+        assert_eq!(preview.color(), image::ColorType::Rgba8);
+        assert_eq!(
+            std::fs::read(item.original).unwrap(),
+            std::fs::read(path).unwrap()
+        );
     }
 
     #[test]

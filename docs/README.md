@@ -1,4 +1,6 @@
 # 文档索引
+- [外部助手接入绘格](mcp.md)
+- [ADR 0012 工作台计算与本地工具](adr/0012-workbench.md)
 - [ADR 0011 调用中心画风索引](adr/0011-style-index.md)
 - [HUIGE32 正式岗位与验收进度](huige32/EXECUTION.md)
 - [HUIGE32 强制验收台账](huige32/ACCEPTANCE.md)

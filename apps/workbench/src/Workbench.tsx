@@ -39,7 +39,6 @@ import {
   parsePromptTokens,
   parseWeightInput,
   roundWeight,
-  updatePromptTokenWeight,
   WEIGHT_LIMIT,
   WEIGHT_STEP,
   type AspectRatioId,
@@ -495,6 +494,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   function promptCard(field: Field, t: ThemePalette) {
     const isPos = field === "positive";
     const promptText = computed(() => editor.state()?.text[field] ?? "");
+    const chips = computed(() => parsePromptTokens(promptText()));
     const conflict = () => editor.state()?.conflicts.includes(field);
     const v5MedLocked = () => !isPos && naiModel() === "v5_full" && effort() === "medium";
 
@@ -551,7 +551,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
 
         {() => {
           if (promptRawMode()) return null;
-          const tokens = parsePromptTokens(promptText());
+          const tokens = chips();
           if (!tokens.length) return null;
           return (
             <View style={{ ...row, flexWrap: "wrap", gap: 5, opacity: v5MedLocked() ? 0.45 : 1 }}>
@@ -1710,16 +1710,18 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     const context = agentContext();
     const before = JSON.stringify(context);
     thinking.set(true); progress.set([]); agentNote.set(""); taskText.set("");
+    let timer:ReturnType<typeof setTimeout>|undefined;
     const poll = () => {
       if (disposed || epoch !== agentEpoch || !thinking()) return;
-      progress.set(props.studio.agentProgress());
-      setTimeout(poll, 350);
+      const delta=props.studio.agentProgress(progress().length);
+      if(delta.length)progress.set([...progress(),...delta]);
+      timer=setTimeout(poll,350);
     };
     try {
       const pending = props.studio.askAgent({model:context.model, novelai:context.novelai,
         positive:context.positive, negative:context.negative, instruction,
         endpoint:chat.baseUrl, chatModel:chat.model});
-      setTimeout(poll,350);
+      timer=setTimeout(poll,350);
       const reply = await pending;
       if (disposed || epoch !== agentEpoch) return;
       turns.update(list=>[...list.slice(-7),{user:instruction,answer:reply.text,steps:reply.steps}]);
@@ -1732,6 +1734,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
         agentNote.set(err instanceof Error ? err.message : String(err));
       }
     } finally {
+      if(timer!==undefined)clearTimeout(timer);
       if (!disposed && epoch===agentEpoch) thinking.set(false);
     }
   }
@@ -2396,6 +2399,9 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     const tok = tokens[sel.index];
     if (!tok) return null;
 
+    // The outside text is stable until an external edit invalidates this selection.
+    const prefix=raw.slice(0,tok.start);
+    const suffix=raw.slice(tok.start+tok.raw.length);
     const committed = signal(tok.weight);
     const preview = signal(tok.weight);
     const atDefault = computed(() => preview() === 1);
@@ -2404,7 +2410,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       draft.set(null);
       if (activeToken() !== sel || activePrompt() !== raw) return;
       nextW = roundWeight(nextW);
-      const updated = updatePromptTokenWeight(raw, sel.index, nextW);
+      const updated = prefix + formatPromptToken({core:tok.core,weight:nextW}) + suffix;
       committed.set(nextW);
       preview.set(nextW);
       if (updated === raw) return;
