@@ -1,6 +1,8 @@
 # Changelog
 ## Unreleased
 
+- 缩小 Nano Banana 和 GPT Image 创作栏，空画布可预览最近作品或素材、拖入参考图，查看作品时可收起创作栏。
+
 - Windows 下载脚本和构建文档使用更名后的仓库 haotemans/Vellum。
 
 - 绘格更名为素笺 · Vellum，更新工作台标题、Windows 文件属性和多尺寸应用图标。程序更名为 Vellum.exe，保留原数据目录与 CLI 参数。

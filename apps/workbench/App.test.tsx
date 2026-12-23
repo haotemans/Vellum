@@ -300,6 +300,29 @@ test("unsupported NAI references and malformed seeds stop before submission", ()
   }
 });
 
+test("compact Flow keeps drafts and recovery reachable without idle controls", async () => {
+  const app = await open("./tests/InspectorHarness.tsx", { width: 980, height: 588, platform: "windows" });
+  await app.waitUntil(() => app.enabled("label:Nano Banana"));
+  await app.press("label:Nano Banana");
+  await app.waitFor("flow-start");
+  await app.waitFor("label:从图库选图");
+  expect(app.shows("label:加入当前画布图片")).toBe(false);
+  expect(app.shows("label:适应窗口")).toBe(false);
+  expect(app.shows("label:检查本地待保存项")).toBe(false);
+  await app.type("model-draft-positive", "silver reeds");
+  await app.press("label:属性");
+  await app.waitFor("label:检查本地待保存项");
+  await app.press("label:检查本地待保存项");
+  await app.waitFor("text:没有待恢复的暂存原图");
+  expect(app.value("model-draft-positive")).toBe("silver reeds");
+  await app.press("label:属性");
+  await app.press("label:GPT Image");
+  await app.waitFor("flow-start");
+  expect(app.shows("label:生成图像")).toBe(true);
+  await app.press("label:Nano Banana");
+  expect(app.value("model-draft-positive")).toBe("silver reeds");
+});
+
 test("Flow restores properties after leaving the Banana layer editor", async () => {
   const app = await open("./tests/InspectorHarness.tsx", { width: 980, height: 588, platform: "windows" });
   await app.waitUntil(() => app.enabled("label:Nano Banana"));

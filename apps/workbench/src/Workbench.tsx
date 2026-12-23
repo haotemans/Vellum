@@ -125,6 +125,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const apiSnapshot = signal<ApiSettingsSnapshot | null>(null);
   const directorOpen = signal(false);
   const flowParamsOpen = signal(false);
+  const foldedPreview = signal<Card | null>(null);
   const flowPropsOpen = signal(false);
   const compareOpen = signal(false);
   const zoom = signal(100);
@@ -1553,6 +1554,12 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const slotName = (i:number) => "图" + "一二三四五六七八九十".split("").concat(["十一","十二","十三","十四","十五","十六"])[i];
   const referenceLimit = () => service()==="gpt_image" ? 16 : selectedModel()==="gemini-2.5-flash-image" ? 3 : 14;
 
+  function nextReferenceSlot() {
+    const items = selectedInputs();
+    const gap = items.findIndex((a, i) => a.slot !== i);
+    return gap < 0 ? items.length : gap;
+  }
+
   async function dropReferences(uris:string[], index:number) {
     if (preparing() || running() || importing() || review() || service()==="novelai") return;
     if (!uris.length) { importNote.set("请从文件夹拖入本地图片"); return; }
@@ -1659,16 +1666,27 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     </View>;
   }
 
-  function liveFooter(t:ThemePalette) {
+  function checkPending(t: ThemePalette) {
+    return !recoveryId() && !running() && !review() ? <Action theme={t} compact label="检查本地待保存项" onPress={async()=>{
+        try {const ids=await props.studio.pendingImageSaves(); if(!disposed) {pendingSaves.set(ids); generationNote.set(ids.length?"已找到暂存原图；选择对应记录以恢复保存":"没有待恢复的暂存原图");}}
+        catch {if(!disposed)generationNote.set("读取本地待保存项失败；没有发送请求");}
+      }}/>:null;
+  }
+
+  function liveFooter(t:ThemePalette, flow = false) {
     const r=review();
     const view = apiSnapshot()?.image.find(item => item.provider === service());
     const offer = view
       ? { label: view.label, configured: view.configured, message: view.message }
       : { label: "", configured: false, message: apiReadError() ? "读取失败，请打开设置重试" : "正在读取本机配置…" };
+    const generate = <Action theme={t} primary pill label={running()?"等待实际结果…":apiSnapshot()?.confirmGeneration?"核对并生成":"生成图像"}
+        disabled={importing() || preparing() || running() || !offer.configured || !bound() || !editor.clean() || editing() || !editor.state()?.head.positive.trim()}
+        onPress={()=>void prepareGeneration()}/>;
     return <View style={{gap:6}}>
       <View style={{...row,justifyContent:"space-between",gap:6}}>
         <Text style={{fontSize:11,flex:1,color:offer.configured?t.muted:t.alert,userSelect:"text"}}>{(offer.label || serviceNames[service()]+" 官方")+" · "+offer.message}</Text>
         {!offer.configured ? <Action theme={t} compact bordered label="去设置" onPress={() => openSettings(service())} /> : null}
+        {flow && !r ? <View style={{width: 136}}>{generate}</View> : null}
       </View>
       {r?<View style={{...panelStyle(t),gap:6}}>
         <Text style={{fontSize:12,fontWeight:600,color:t.ink}}>确认发送到 {r.request.relay || serviceNames[service()]+" 官方"} · 1 次请求</Text>
@@ -1684,9 +1702,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
           }
         }}/>
           <Action theme={t} compact primary label="授权并发送一次" disabled={running() || !editor.clean() || editing()} onPress={()=>void dispatchGeneration()}/></View>
-      </View>:<Action theme={t} primary pill label={running()?"等待实际结果…":apiSnapshot()?.confirmGeneration?"核对并生成":"生成图像"}
-        disabled={importing() || preparing() || running() || !offer.configured || !bound() || !editor.clean() || editing() || !editor.state()?.head.positive.trim()}
-        onPress={()=>void prepareGeneration()}/>}
+      </View>:flow ? null : generate}
       {!r && !running() && !preparing() && bound() ? <Action theme={t} compact bordered
         label="核对 MCP 生图申请" onPress={async()=>{
           try {
@@ -1699,10 +1715,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
           } catch (e) { if (!disposed) generationNote.set(String(e)); }
         }}/> : null}
       {pendingSaves().map(id=><Action theme={t} compact bordered label={"选择待保存："+id} onPress={()=>recoveryId.set(id)}/>)}
-      {!recoveryId() && !running() && !r ? <Action theme={t} compact label="检查本地待保存项" onPress={async()=>{
-        try {const ids=await props.studio.pendingImageSaves(); if(!disposed) {pendingSaves.set(ids); generationNote.set(ids.length?"已找到暂存原图；选择对应记录以恢复保存":"没有待恢复的暂存原图");}}
-        catch {if(!disposed)generationNote.set("读取本地待保存项失败；没有发送请求");}
-      }}/>:null}
+      {!flow ? checkPending(t) : null}
       {recoveryId()?<Action theme={t} compact bordered label="仅核对或恢复本地保存" disabled={running()} onPress={async()=>{
         if (running()) return; running.set(true);
         try { const saved=await props.studio.resumeImageSave(recoveryId());
@@ -2177,6 +2190,7 @@ ${draft.note || "（清空备注）"}`});
           </View>
           <Scroll style={{ flex: 1 }} contentStyle={{ padding: 10, paddingBottom: 14 }}>
             {() => renderPropsTab(t)}
+            {() => checkPending(t)}
           </Scroll>
         </View>
       );
@@ -2283,16 +2297,65 @@ ${draft.note || "（清空备注）"}`});
     );
   }
 
+  // Fetch one local shelf page only when entering an empty Flow canvas.
+  const emptyFlow = computed(() => !props.sample && service() !== "novelai" &&
+    section() === "illustration" && !layersOpen() && !image() && !settingsOpen() && !centerOpen());
+  const recent = signal<{kind: "outputs" | "materials"; cards: Card[]} | null>(null);
+  effect(() => {
+    if (!emptyFlow()) return;
+    let active = true;
+    recent.set(null);
+    async function load() {
+      for (const kind of ["outputs", "materials"] as const) {
+        const page = await props.studio.shelf(kind, "", 0, false);
+        if (!active) return;
+        const cards = page.cards.filter(c => c.assetId && c.thumbnail).slice(0, 4);
+        if (cards.length) { recent.set({ kind, cards }); return; }
+      }
+    }
+    void load().catch(() => { if (active) showToast("最近图片读取失败，可从资产中心打开"); });
+    return () => { active = false; };
+  });
+
+  function renderFlowStart(t: ThemePalette) {
+    const items = recent();
+    const locked = editing() || running() || importing() || preparing() || !!review();
+    return (
+      <View testID="flow-start" style={{ width: "100%", maxWidth: 960, maxHeight: "100%", gap: 8 }}>
+        <View style={{ ...row, justifyContent: items ? "space-between" : "center" }}>
+          <Text style={sectionTitleStyle(t)}>{items ? items.kind === "outputs" ? "最近作品" : "最近素材" : "拖入参考图，或直接输入创作描述"}</Text>
+          <Action theme={t} compact bordered label="从图库选图" disabled={locked}
+            onPress={() => section.set(items?.kind ?? "outputs")} />
+        </View>
+        {items ? <View style={{ ...row, gap: 10, height: 156, flexShrink: 1, minHeight: 0 }}>
+          {items.cards.map(item => (
+            <Button accessibilityLabel={"预览 " + item.title} disabled={locked}
+              style={{ flex: 1, minWidth: 0, height: "100%", borderRadius: t.radius, overflow: "hidden",
+                backgroundColor: t.cardBg, borderColor: t.cardBorder, borderWidth: 1 }}
+              hoverStyle={{ borderColor: t.purple }}
+              onPress={() => { scope++; image.set(item); result.set(""); compareOpen.set(false); }}>
+              <Image src={item.thumbnail!} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            </Button>
+          ))}
+        </View> : null}
+      </View>
+    );
+  }
+
   // ===== Central Canvas Stage (Illustration & Comic) =====
   function renderCanvasStage(t: ThemePalette) {
     const art = activeArt();
+    const canFold = !props.sample && service() !== "novelai" && !!image()?.thumbnail &&
+      !running() && !preparing() && !importing() && !review() && !recoveryId() &&
+      !editor.state()?.conflicts.length;
+    const folded = canFold && foldedPreview() === image();
     const variant = art.variant;
     const frameW = ratio() === "1216x832" ? 360 : ratio() === "1024x1024" ? 300 : 268;
     const frameH = ratio() === "1216x832" ? 248 : ratio() === "1024x1024" ? 300 : 374;
 
     return (
       <View style={{ flex: 1, minWidth: 0, position: "relative", padding: 12, gap: 10 }}>
-        {/* Floating Capsule Toolbar (B2) */}
+        {(!emptyFlow() || editor.state()?.previous || editor.state()?.head.undoVersion) ? (
         <View style={{ alignItems: "center", zIndex: 20 }}>
           <View
             style={{
@@ -2304,6 +2367,7 @@ ${draft.note || "（清空备注）"}`});
               gap: 3,
             }}
           >
+            {!emptyFlow() ? <>
             <Action theme={t} compact pill label="−" onPress={() => zoom.update(z => Math.max(60, z - 15))} />
             <Text style={{ fontSize: 11.5, color: t.muted, paddingHorizontal: 5, fontVariant: ["tabular-nums"] }}>
               {`${zoom()}%`}
@@ -2311,6 +2375,7 @@ ${draft.note || "（清空备注）"}`});
             <Action theme={t} compact pill label="+" onPress={() => zoom.update(z => Math.min(160, z + 15))} />
             <View style={{ width: 1, height: 14, backgroundColor: t.edge, marginHorizontal: 3 }} />
             <Action theme={t} compact pill label="适应窗口" onPress={() => zoom.set(100)} />
+            </> : null}
             <Action
               theme={t}
               compact
@@ -2330,18 +2395,13 @@ ${draft.note || "（清空备注）"}`});
               disabled={!editor.clean() || !editor.state()?.head.undoVersion}
               onPress={editor.undo}
             />
-            <View style={{ width: 1, height: 14, backgroundColor: t.edge, marginHorizontal: 3 }} />
-            <Action
-              theme={t}
-              compact
-              pill
-              selected={directorOpen()}
-              disabled={!props.sample}
-              label={props.sample ? "Director 工具" : "Director 工具（未接入）"}
-              onPress={() => directorOpen.update(v => !v)}
-            />
+            {canFold ? <Action theme={t} compact pill label={folded ? "展开创作栏" : "收起创作栏"}
+              disabled={editing()} onPress={() => foldedPreview.set(folded ? null : image())} /> : null}
+            {props.sample ? <Action theme={t} compact pill selected={directorOpen()}
+              label="Director 工具" onPress={() => directorOpen.update(v => !v)} /> : null}
           </View>
         </View>
+        ) : null}
 
         {/* Director Tools Floating Popover */}
         {directorOpen() ? (
@@ -2394,7 +2454,7 @@ ${draft.note || "（清空备注）"}`});
         ) : null}
 
         {/* Center Art Viewport */}
-        <View style={{ flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+        <View onFileDrop={emptyFlow() ? ({uris}) => void dropReferences(uris, nextReferenceSlot()) : undefined} style={{ flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
           {compareOpen() && editor.state()?.previous ? (
             <Scroll style={{ flex: 1, width: "100%" }} contentStyle={{ gap: 10, padding: 8 }}>
               {fields.map(f => (
@@ -2426,7 +2486,7 @@ ${draft.note || "（清空备注）"}`});
                 style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 12 }}
               />
             </View>
-          ) : !props.sample ? (
+          ) : emptyFlow() ? renderFlowStart(t) : !props.sample ? (
             <View style={{ alignItems:"center", gap:8 }}>
               <Text style={{fontSize:14,color:t.muted}}>{image() ? "此图没有可用预览" : "画布尚未选择作品"}</Text>
               <Action theme={t} compact bordered label="从资产中心选择预览" disabled={editing()} onPress={() => section.set("outputs")} />
@@ -2480,7 +2540,7 @@ ${draft.note || "（清空备注）"}`});
         </View>
 
         {/* Bottom Flow Composer (Nano Banana / GPT Image) or Recent Images Strip (NovelAI) */}
-        {section() === "illustration" ? (
+        {section() === "illustration" && !folded ? (
           !props.sample && service() !== "novelai" ? renderFlowComposer(t) : (
             <View
               style={{
@@ -2538,8 +2598,7 @@ ${draft.note || "（清空备注）"}`});
     const max = referenceLimit();
     const locked = preparing() || importing() || running() || !!review();
     const slotCount = Math.min(max, Math.max(2, (chosen.at(-1)?.slot ?? -1) + 2));
-    const gap = chosen.findIndex((a, i) => a.slot !== i);
-    const nextSlot = gap < 0 ? chosen.length : gap;
+
     const promptValue = () => detached ? localText().positive : (editor.state()?.text.positive ?? "");
     const setPromptValue = (value: string) => {
       if (detached) {
@@ -2561,7 +2620,7 @@ ${draft.note || "（清空备注）"}`});
       <Scroll
         testID="flow-composer"
         contentStyle={{ gap: 8, padding: 2 }}
-        style={{ width: "100%", maxWidth: 800, alignSelf: "center", maxHeight: "82%", flexShrink: 1 }}
+        style={{ width: "100%", maxWidth: 1080, alignSelf: "center", maxHeight: "82%", flexShrink: 1 }}
       >
         {/* Inline Parameter Popover docked right above Flow Composer */}
         {flowParamsOpen() ? (
@@ -2576,16 +2635,16 @@ ${draft.note || "（清空备注）"}`});
 
         {/* Main Floating Liquid Glass Flow Composer Bar */}
         <View
-          onFileDrop={({ uris }) => void dropReferences(uris, nextSlot)}
+          onFileDrop={({ uris }) => void dropReferences(uris, nextReferenceSlot())}
           style={{
             ...glassIslandStyle(t, t.islandRadius, true),
-            padding: 10,
-            gap: 8,
+            padding: 8,
+            gap: 5,
           }}
         >
           {/* Row 1: Inline Reference Filmstrip (no separate tab) */}
           <View style={{ ...row, justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
-            <View style={{ ...row, flexWrap: "wrap", gap: 6, flex: 1 }}>
+            <View style={{ ...row, flexWrap: "wrap", gap: 6, flex: 1, minWidth: 126 }}>
               {Array.from({ length: slotCount }, (_, i) => {
                 const item = chosen.find(a => a.slot === i);
                 const label = slotName(i);
@@ -2596,7 +2655,7 @@ ${draft.note || "（清空备注）"}`});
                     onFileDrop={({ uris }) => void dropReferences(uris, i)}
                     style={{
                       ...row,
-                      height: 40,
+                      height: item ? 34 : 28,
                       paddingHorizontal: item ? 5 : 10,
                       gap: 6,
                       borderRadius: t.controlRadius,
@@ -2643,17 +2702,44 @@ ${draft.note || "（清空备注）"}`});
               })}
             </View>
 
-            <View style={{ ...row, gap: 5 }}>
+            <View style={{ ...row, flexWrap: "wrap", gap: 5 }}>
+              {detached ? <>
+                <StatusBadge theme={t} label="临时草稿" tone="accent" />
+                {bindVersion() !== editor.state()?.head.version ? (
+                <Action
+                  theme={t}
+                  compact
+                  bordered
+                  label="重新核对当前项目版本"
+                  disabled={!editor.clean() || drafting()}
+                  onPress={() => { if (editor.clean()) bindVersion.set(editor.state()!.head.version); }}
+                />
+              ) : (
+                <Action
+                  theme={t}
+                  compact
+                  bordered
+                  label="载入项目" accessibilityLabel="将本模型草稿载入项目"
+                  disabled={!editor.clean() || drafting() || !localText().positive.trim()}
+                  onPress={async () => {
+                    const model = selectedModel(), d = { ...localText() };
+                    if (await editor.activate(bindVersion(), d.positive, "") && model === selectedModel()) {
+                      boundModel.set(model); restorePending.set(false); ephemeral.delete(model);
+                    }
+                  }}
+                />
+              )}
+              </> : null}
               <Text style={{ fontSize: 11, color: t.muted, fontVariant: ["tabular-nums"] }}>{`${chosen.length}/${max}`}</Text>
               {p === "gemini" ? (
                 <Action theme={t} compact bordered label="Banana 3 分层编辑" disabled={editing() || locked}
                   onPress={() => { assistantOpen.set(false); layersOpen.set(true); }} />
               ) : null}
-              <Action
+              {current?.assetId ? <Action
                 theme={t}
                 compact
                 bordered
-                label="编辑当前画布"
+                label="加入参考图"
                 accessibilityLabel="加入当前画布图片"
                 disabled={locked || !current?.assetId || chosen.some(a => a.id === current.assetId) || chosen.length >= max}
                 onPress={() => {
@@ -2665,14 +2751,14 @@ ${draft.note || "（清空备注）"}`});
                     });
                   }
                 }}
-              />
-              <Action
+              /> : null}
+              {current ? <Action
                 theme={t}
                 compact
                 bordered
                 label="从图库选图" disabled={locked}
                 onPress={() => { scope++; review.set(null); section.set("outputs"); }}
-              />
+              /> : null}
             </View>
           </View>
 
@@ -2690,44 +2776,12 @@ ${draft.note || "（清空备注）"}`});
             onChange={({ value }) => setPromptValue(value)}
             style={{
               ...inputFieldStyle(t, true),
-              minHeight: 54,
-              lineHeight: 20,
+              minHeight: 46,
+              lineHeight: 19,
             }}
           />
 
-          {/* Compact Sync / Conflict Strip (replaces bulky detached warning block) */}
-          {detached ? (
-            <View style={{ ...row, justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
-              <View style={{ ...row, gap: 6, flex: 1 }}>
-                <StatusBadge theme={t} label="临时草稿" tone="accent" />
-                <Text style={{ fontSize: 11, color: t.muted, flex: 1 }}>载入项目后可与助手、CLI 协同编辑并撤销</Text>
-              </View>
-              {bindVersion() !== editor.state()?.head.version ? (
-                <Action
-                  theme={t}
-                  compact
-                  bordered
-                  label="重新核对当前项目版本"
-                  disabled={!editor.clean() || drafting()}
-                  onPress={() => { if (editor.clean()) bindVersion.set(editor.state()!.head.version); }}
-                />
-              ) : (
-                <Action
-                  theme={t}
-                  compact
-                  bordered
-                  label="将本模型草稿载入项目"
-                  disabled={!editor.clean() || drafting() || !localText().positive.trim()}
-                  onPress={async () => {
-                    const model = selectedModel(), d = { ...localText() };
-                    if (await editor.activate(bindVersion(), d.positive, "") && model === selectedModel()) {
-                      boundModel.set(model); restorePending.set(false); ephemeral.delete(model);
-                    }
-                  }}
-                />
-              )}
-            </View>
-          ) : editor.state()?.conflicts.includes("positive") ? (
+          {editor.state()?.conflicts.includes("positive") && !detached ? (
             <View style={{ ...row, flexWrap: "wrap", gap: 6 }}>
               <Text style={{ fontSize: 11, color: t.alert, flex: 1 }}>{"外部版本：" + editor.state()!.head.positive}</Text>
               <Action theme={t} compact bordered label="保留我的" onPress={() => editor.choose("positive", "mine")} />
@@ -2774,7 +2828,7 @@ ${draft.note || "（清空备注）"}`});
           </View>
 
           {/* Compact Live Generation Footer */}
-          {liveFooter(t)}
+          {liveFooter(t, true)}
         </View>
       </Scroll>
     );
