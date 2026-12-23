@@ -523,3 +523,16 @@ test("style presets appear on navigation and ignore interrupted searches", async
   await app.waitFor("positive");
   expect(app.value("positive")!.includes(first)).toBe(true);
 });
+
+test("Banana layer workspace opens independently and rejects unconfigured calls", async () => {
+  const app = await open("./tests/InspectorHarness.tsx", {width:1180,height:740,platform:"windows"});
+  await app.waitUntil(() => app.enabled("label:Nano Banana"));
+  await app.press("label:Nano Banana");
+  await app.press("label:Banana 3 分层编辑");
+  await app.waitFor("layer-drop");
+  await app.waitUntil(()=>app.enabled("label:返回插画"));
+  expect(app.enabled("label:自动拆层")).toBe(false);
+  expect(app.enabled("label:编辑选中层")).toBe(false);
+  await app.press("label:返回插画");
+  await app.waitFor("model-draft-positive");
+});

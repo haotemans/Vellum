@@ -84,3 +84,34 @@ assert status.returncode != 0, "Review must not queue a generation or incur a ch
 events = [json.loads(line) for line in cli("agent", "events", str(v)).splitlines()]
 assert len(events) == 1 and events[0]["origin"] == "mcp"
 print("PASS: bundled MCP permissions, shared comic revision, asset query and non-billing review replay")
+
+# Local layers share a ledger across independent processes. No network grant.
+import struct
+import zlib
+
+def chunk(kind, content):
+    return struct.pack(">I", len(content)) + kind + content + struct.pack(">I", zlib.crc32(kind + content))
+
+def fixture(name, pixel):
+    path = profile / name
+    raw = (b"\0" + bytes(pixel) * 160) * 90
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B",160,90,8,6,0,0,0))
+                     + chunk(b"IDAT",zlib.compress(raw)) + chunk(b"IEND",b""))
+    item = Path(json.loads(cli("gallery","import",str(path)))["original"])
+    return f"materials-{item.parent.name}-png"
+
+def apply(version, index, op, **kw):
+    return json.loads(cli("layers","apply",str(version),str(index),json.dumps(dict(op=op,**kw))))
+
+assert json.loads(cli("layers"))["version"] == 0
+bg = fixture("ground.png",[20,80,150,255])
+fg = fixture("overlay.png",[240,180,100,120])
+apply(0,0,"start",id=bg)
+apply(1,0,"add",id=fg)
+apply(2,1,"transform",x=8,y=12,scale=70,opacity=80)
+assert apply(3,1,"undo")["layers"][1]["scale"] == 100
+assert apply(4,1,"redo")["layers"][1]["scale"] == 70
+assert json.loads(cli("layers","export","5"))["assetId"].startswith("materials-")
+assert len(json.loads(cli("layers","events","0"))) == 5
+assert subprocess.run([str(exe),"--cli","layers-generate"],env=env,capture_output=True,timeout=10).returncode != 0
+print("PASS: offline layer history, transform, undo, redo, export and missing approval")

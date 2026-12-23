@@ -20,6 +20,12 @@ mod assistant;
 use assistant::{AgentReply, AgentTask};
 pub use api_config::{ApiSettingsSnapshot, ChatApiSave, ChatApiView, ImageApiSave, ImageApiView};
 mod live_image;
+mod banana;
+/// Windows CLI delegates explicitly approved calls to the desktop transport.
+pub fn approved_layer_request(raw:&str)->io::Result<String>{
+    let root=LocalStore::default_root().ok_or_else(||Error::other("找不到数据目录"))?;
+    banana::generate(Origin::Cli,root,HashMap::new(),raw)
+}
 pub use live_image::{mcp_image, LiveCharacter, LiveImageEdit, LiveImageHistory, LiveImageOffer, LiveImageResult};
 mod sample;
 mod shelf;
@@ -231,6 +237,21 @@ impl Studio {
         model: String,
     ) -> Result<Card, String> {
         run(this, move |ws| ws.sample_chart(&expected, &model)).await
+    }
+
+    /// Typed Core layer commands. Only managed gallery identifiers are accepted.
+    pub async fn layer_command(this:Instance<Self>, command:String)->Result<String,String>{
+        run(this,move|ws|banana::local(ws,&command)).await
+    }
+
+    /// Freeze local inputs and release the workspace mutex before network I/O.
+    pub async fn layer_generate(this:Instance<Self>, command:String)->Result<String,String>{
+        let (root,secrets)=run(this,|ws|{
+            if ws.scratch.is_some(){return Err(Error::new(ErrorKind::InvalidInput,"测试工作区禁止联网"))}
+            Ok((ws.data_root()?,ws.session_secrets.clone()))
+        }).await?;
+        blocking(move||banana::generate(Origin::Gui,root,secrets,&command).map_err(message)).await
+            .map_err(|_|"任务中断，请核对调用记录".to_owned())?
     }
 
     /// Display provider-specific local budget policy without a key.

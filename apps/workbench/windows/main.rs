@@ -9,6 +9,19 @@ fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
     if args.next().as_deref() == Some("--cli".as_ref()) {
         let command = args.next().unwrap_or_else(|| "--help".into());
+        if command == "layers-generate" {
+            use std::io::Read;
+            let mut input=String::new();
+            if args.next().as_deref()!=Some("--approve".as_ref()) || args.next().is_some()
+                || io::stdin().take(16385).read_to_string(&mut input).is_err(){
+                eprintln!("layers-generate --approve 需要标准输入中的版本化请求");
+                return ExitCode::FAILURE;
+            }
+            return match huige_native::approved_layer_request(&input){
+                Ok(doc)=>{println!("{doc}");ExitCode::SUCCESS}
+                Err(error)=>{eprintln!("{error}");ExitCode::FAILURE}
+            }
+        }
         return match huige_cli::run_with_images(&command, args, Some(huige_native::mcp_image)) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {

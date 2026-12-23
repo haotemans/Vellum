@@ -16,6 +16,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 mod comic_approval;
 pub mod comic_workspace;
 pub mod generation;
+pub mod layers;
 pub mod activity;
 mod migrations;
 mod prompt;

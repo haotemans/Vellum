@@ -308,12 +308,21 @@ fn guard(db: &Connection, order: &GenerationIntent, limit: Cost, additional: u64
     if limit.unit != order.quote.unit || limit.amount > i64::MAX as u64 {
         return Err(invalid());
     }
-    let text = Store::read_text(db)?;
-    if Store::version(db)? != order.prompt_version
-        || text.positive != order.positive
-        || text.negative != order.negative
-    {
-        return Err(Error::new(ErrorKind::WouldBlock, conflict()));
+    if order.key.project_id == "local-workbench" && order.key.session_id == "banana-layers" {
+        if order.model_id != "gemini-nano-banana-3"
+            || order.prompt_version == 0
+            || super::layers::revision(db)? != order.prompt_version
+        {
+            return Err(conflict());
+        }
+    } else {
+        let text = Store::read_text(db)?;
+        if Store::version(db)? != order.prompt_version
+            || text.positive != order.positive
+            || text.negative != order.negative
+        {
+            return Err(Error::new(ErrorKind::WouldBlock, conflict()));
+        }
     }
     let used = budget_in_use(db, &pool(order)?)?;
     if additional > limit.amount || used > limit.amount - additional {

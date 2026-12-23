@@ -1,4 +1,6 @@
 # 文档索引
+- [Banana 3 分层工作台](design/banana-layers.md)
+- [ADR 0014 本地图层文档](adr/0014-banana-layers.md)
 - [ADR 0013 绘格 Agent Runtime](adr/0013-agent-runtime.md)
 - [外部助手接入绘格](mcp.md)
 - [助手、漫画与生图交互](design/agent-studio.md)

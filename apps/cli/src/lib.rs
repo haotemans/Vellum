@@ -18,6 +18,21 @@ pub fn run(flag: &OsStr, args: impl Iterator<Item = OsString>) -> Result<()> {
 
 pub fn run_with_images(flag: &OsStr, mut args: impl Iterator<Item = OsString>, images: Option<ImageHost>) -> Result<()> {
     match flag.to_str() {
+        Some("layers") => {
+            use huige_core::{gallery::Gallery,sync::{Store,Origin,layers::Edit}};
+            let mut store=Store::local()?;
+            let gallery=Gallery::local().map_err(std::io::Error::other)?;
+            let values:Vec<_>=args.map(|v|v.to_string_lossy().into_owned()).collect();
+            let result=match values.as_slice() {
+                []=>serde_json::to_value(store.layer_head()?)?,
+                [op,v] if op=="events"=>serde_json::to_value(store.layer_events(v.parse()?)?)?,
+                [op,v,i,edit] if op=="apply"=>serde_json::to_value(store.layer_edit(&gallery,v.parse()?,i.parse()?,serde_json::from_str::<Edit>(edit)?,Origin::Cli)?)?,
+                [op,v] if op=="export"=>{let d=store.layer_head()?;ensure!(d.version==v.parse::<i64>()?,"版本过期");serde_json::json!({"assetId":huige_core::sync::layers::save_png(&gallery,&d.render(&gallery,None,8192)?)?})},
+                _=>bail!("layers [events AFTER | apply VERSION INDEX JSON | export VERSION]"),
+            };
+            println!("{result}");
+            Ok(())
+        }
         Some("--data-dir") => {
             ensure!(args.next().is_none(), "--data-dir 不接受参数");
             let dir = LocalStore::default_root().context("找不到本地数据目录")?;

@@ -24,6 +24,7 @@ import { CallCenter } from "./CallCenter";
 import { ApiSettings, type SettingsSection } from "./ApiSettings";
 import { ComicWorkspace } from "./ComicWorkspace";
 import { offerSummary, freezeEdit, needsGenerationReview, retainPrompt, liveModels, serviceNames, type Service } from "./liveGeneration";
+import { Banana } from "./Banana";
 import { session } from "./session";
 import { type Field, fields } from "./editor";
 import {
@@ -108,6 +109,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const editor = session(props.studio);
 
   // Workspace & Chrome state
+  const layersOpen=signal(false), layerBusy=signal(false);
   const section = signal<Section>("illustration");
   const themeId = signal<ThemeId>("apple");
   const inspectorTab = signal<InspectorTab>("prompt");
@@ -431,7 +433,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   }
 
   const close = () => Window.get("main")?.close();
-  const editing = () => apiSaving() || editor.composing() !== null || drafting() || comicDirty();
+  const editing = () => layerBusy() || apiSaving() || editor.composing() !== null || drafting() || comicDirty();
   const theme = () => THEMES[themeId()];
   const rules = () => getBackendRules(gateway(), naiModel(), effort(), genOp());
   const activeArt = () => artworks().find(a => a.id === activeArtId()) ?? artworks()[0];
@@ -1675,6 +1677,8 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       </View>:<Action theme={t} primary pill label={running()?"等待实际结果…":apiSnapshot()?.confirmGeneration?"核对并生成":"生成图像"}
         disabled={importing() || preparing() || running() || !offer.configured || !bound() || !editor.clean() || editing() || !editor.state()?.head.positive.trim()}
         onPress={()=>void prepareGeneration()}/>}
+      {service()==="gemini" ? <Action theme={t} bordered label="Banana 3 分层编辑" disabled={editing()||running()||preparing()||importing()||!!r}
+        onPress={()=>{assistantOpen.set(false);layersOpen.set(true)}}/>:null}
       {!r && !running() && !preparing() && bound() ? <Action theme={t} compact bordered
         label="核对 MCP 生图申请" onPress={async()=>{
           try {
@@ -2887,7 +2891,8 @@ ${draft.note || "（清空备注）"}`});
     const navValue: "illustration" | "comic" | "style" | "outputs" =
       section() === "materials" ? "outputs" : section() as "illustration" | "comic" | "style" | "outputs";
     const isCanvasWs = section() === "illustration";
-    const showRight = isCanvasWs || assistantOpen();
+    const layerView = isCanvasWs && layersOpen();
+    const showRight = (isCanvasWs && !layerView) || assistantOpen();
 
     return (
       <View
@@ -2942,7 +2947,7 @@ ${draft.note || "（清空备注）"}`});
             ]}
             onChange={v => {
               settingsOpen.set(false); centerOpen.set(false);
-              section.set(v);
+              section.set(v);layersOpen.set(false);
               scope++; review.set(null);
               if (v !== "illustration") assistantOpen.set(false);
             }}
@@ -2955,7 +2960,7 @@ ${draft.note || "（清空备注）"}`});
               bordered
               selected={assistantOpen()}
               label="创作助手"
-              disabled={editing() || settingsOpen() || centerOpen()}
+              disabled={editing() || settingsOpen() || centerOpen() || layerView}
               onPress={() => assistantOpen.update(v => !v)}
             />
             <Action
@@ -3050,7 +3055,9 @@ ${draft.note || "（清空备注）"}`});
           ) : (
             <>
               {/* Center Canvas or Full-Width Style / Assets Catalog (isolated reactive scope) */}
-              {() => section() === "comic" ? <ComicWorkspace hideInspector={assistantOpen()} studio={props.studio} theme={t} onDirty={v=>comicDirty.set(v)} /> : isCanvasWs ? (
+              {() => layerView ? <Banana studio={props.studio} theme={t} initial={image()?.assetId??undefined}
+                config={apiSnapshot()?.image.find(c=>c.provider==="gemini")} token={operationId} busy={layerBusy.set}
+                back={()=>layersOpen.set(false)} settings={()=>openSettings("gemini")}/> : section() === "comic" ? <ComicWorkspace hideInspector={assistantOpen()} studio={props.studio} theme={t} onDirty={v=>comicDirty.set(v)} /> : isCanvasWs ? (
                 renderCanvasStage(t)
               ) : (
                 <Catalog

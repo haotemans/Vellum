@@ -172,7 +172,7 @@ pub(super) fn offer(provider: &str) -> LiveImageOffer {
     }
 }
 
-fn read_input(gallery: &Gallery, id: &str) -> io::Result<ImageInput> {
+pub(super) fn read_input(gallery: &Gallery, id: &str) -> io::Result<ImageInput> {
     let item = gallery.managed_item(id)?;
     if !item.original.symlink_metadata()?.is_file() {
         return Err(user_error("输入必须是图库中已管理的普通文件"));
@@ -196,7 +196,7 @@ fn read_input(gallery: &Gallery, id: &str) -> io::Result<ImageInput> {
     })
 }
 
-fn version_digest(bytes: &[u8]) -> String {
+pub(super) fn version_digest(bytes: &[u8]) -> String {
     let digest = ring::digest::digest(&ring::digest::SHA256, bytes);
     digest
         .as_ref()

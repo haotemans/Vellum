@@ -1,5 +1,6 @@
 //! One bounded, official or explicitly configured HTTPS transport shared by image adapters.
 //! It does not authorize a job, retry it, or claim a provider charge.
+pub mod layers;
 use crate::settings::SessionKey;
 use serde_json::Value;
 use std::{fmt, time::Duration};
@@ -251,7 +252,19 @@ pub fn generate(
 
 pub fn generate_at(service: ImageService, request: &ImageRequest, raw_key: &str, relay: Option<&str>) -> Result<WireResponse, ImageError> {
     let (url, body, key) = prepared(service, request, raw_key, relay)?;
-    let output_format = request.output_format.clone();
+    send(service, url, body, key, raw_key, relay, request.output_format.as_deref(), false)
+}
+
+fn send(
+    service: ImageService,
+    url: Url,
+    body: String,
+    key: SessionKey<'_>,
+    raw_key: &str,
+    relay: Option<&str>,
+    output_format: Option<&str>,
+    layers: bool,
+) -> Result<WireResponse, ImageError> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -262,7 +275,7 @@ pub fn generate_at(service: ImageService, request: &ImageRequest, raw_key: &str,
             .http1_only()
             .redirect_policy(zed_reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(8))
-            .timeout(Duration::from_secs(180))
+            .timeout(Duration::from_secs(if layers { 360 } else { 180 }))
             .build()
             .map_err(|_| ImageError::TransportSetup)?;
         let request = client
@@ -277,6 +290,7 @@ pub fn generate_at(service: ImageService, request: &ImageRequest, raw_key: &str,
         } else {
             key.authorize(request)
         };
+        let request = if layers { request.header("Api-Revision","2026-05-20") } else {request};
         let mut response = request
             .body(body)
             .send()
@@ -314,7 +328,9 @@ pub fn generate_at(service: ImageService, request: &ImageRequest, raw_key: &str,
             }
             bytes.extend_from_slice(&chunk);
         }
-        let mut result = if service == ImageService::NovelAi && relay.is_some() {
+        let mut result = if layers {
+            layers::parse(&bytes)?
+        } else if service == ImageService::NovelAi && relay.is_some() {
             crate::novelai_image::parse_relay(&bytes)?
         } else {
             parse_wire(service, &bytes)?
