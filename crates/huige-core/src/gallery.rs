@@ -113,7 +113,7 @@ pub struct Gallery {
 impl Gallery {
     pub fn local() -> Result<Self, GalleryError> {
         let root = LocalStore::default_root()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "找不到绘格本地数据目录"))?;
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "找不到素笺本地数据目录"))?;
         Ok(Self::new(root))
     }
 

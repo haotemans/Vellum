@@ -1,6 +1,6 @@
-# 绘格
+# 素笺 · Vellum
 
-本地插画与漫画创作工作台。桌面端全线采用 [Longbridge Native Shell (NSH)](https://nsh.dev/)（底层 GPUI 渲染、TSX/Signals + Rust `nshm` 原生模块）与共享 Rust Core；素材、出图、分镜和标签词库全部留在本地，Windows x64 优先。
+本地插画与漫画创作工作台（原名「绘格」）。桌面端全线采用 [Longbridge Native Shell (NSH)](https://nsh.dev/)（底层 GPUI 渲染、TSX/Signals + Rust `nshm` 原生模块）与共享 Rust Core；素材、出图、分镜和标签词库全部留在本地，Windows x64 优先。
 
 ## 仓库结构
 

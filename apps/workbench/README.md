@@ -1,6 +1,8 @@
-# 绘格 · Native Shell 工作台
+# 素笺 · Vellum 工作台
 
-绘格唯一桌面入口（已移除旧版独立 `huige-gpui-poc`）。采用 [Longbridge NSH 0.10.1](https://nsh.dev/zh-CN/docs/nshm/)（底层 GPUI 渲染）、TSX、Signals 与应用内 Rust 原生模块。根目录为纯 Cargo virtual workspace；此目录使用 NSH 自己生成的宿主，`ext/huige-native` 是可单测的独立 Cargo 工作区，通过路径依赖同一份 `huige-core` 和 `huige-agent`。没有 WebView、HTTP 中转或第二套存储。
+Windows 标题栏与文件描述使用「素笺 · Vellum」。应用图标使用用户确认的纸张与彩色羽毛原图 `assets/icon.png`，构建时生成 16 至 256 像素的九档 ICO 并嵌入程序。顶栏不重复展示图标。保留 Huige.exe、应用 ID、MCP 工具名和已有数据路径，升级无需迁移。
+
+素笺唯一桌面入口（已移除旧版独立 `huige-gpui-poc`）。采用 [Longbridge NSH 0.10.1](https://nsh.dev/zh-CN/docs/nshm/)（底层 GPUI 渲染）、TSX、Signals 与应用内 Rust 原生模块。根目录为纯 Cargo virtual workspace；此目录使用 NSH 自己生成的宿主，`ext/huige-native` 是可单测的独立 Cargo 工作区，通过路径依赖同一份 `huige-core` 和 `huige-agent`。没有 WebView、HTTP 中转或第二套存储。
 
 ## 调用中心
 
@@ -16,7 +18,7 @@ CLI 使用 `Huige.exe --cli activity` 查看本地 JSON 快照，`activity mark 
 
 设置 → 生成与存储。手动点击「生成图像」直接发送当前提示词和已选参考图。开启「生成前确认」后按钮变为「核对并生成」，需要再次授权。助手权限不变。接入站、预算、版本和选图校验始终生效，失败不会自动重发。
 
-「打开目录」查看当前数据。选择空目录或输入新目录绝对路径（上级已存在），按「重启后迁移」。关闭所有绘格版本和 CLI，再启动新版。切换前可取消。迁移包括配置、密钥、图库、项目和数据库，Windows 加密密钥仅在原用户环境使用。原目录保留，完成前勿修改源文件。失败请检查空间和权限，保留原数据并换一个空目录重试。旧版不会识别新目录。首次复制耗时取决于数据量。清理风格缓存仅释放内存中的内置页。
+「打开目录」查看当前数据。选择空目录或输入新目录绝对路径（上级已存在），按「重启后迁移」。关闭所有素笺版本和 CLI，再启动新版。切换前可取消。迁移包括配置、密钥、图库、项目和数据库，Windows 加密密钥仅在原用户环境使用。原目录保留，完成前勿修改源文件。失败请检查空间和权限，保留原数据并换一个空目录重试。旧版不会识别新目录。首次复制耗时取决于数据量。清理风格缓存仅释放内存中的内置页。
 
 ## 本地调试
 

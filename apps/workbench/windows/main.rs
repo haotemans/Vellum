@@ -31,7 +31,7 @@ fn main() -> ExitCode {
         };
     }
     desktop().unwrap_or_else(|error| {
-        nsh::fatal_error(&format!("无法启动绘格：{error}"));
+        nsh::fatal_error(&format!("无法启动素笺：{error}"));
         ExitCode::FAILURE
     })
 }
@@ -55,7 +55,7 @@ fn desktop() -> io::Result<ExitCode> {
     ]);
     let options = AppOptions {
         app_id: id.into(),
-        title: "绘格".into(),
+        title: "素笺 · Vellum".into(),
         appearance: Appearance::Light,
         asset_base: Some(AssetBase::Directory(assets.path().to_owned())),
         limits: Limits::standalone(),

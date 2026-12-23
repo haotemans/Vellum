@@ -201,7 +201,7 @@ pub fn png(img: &RgbaImage) -> Result<Vec<u8>> {
 }
 pub fn save_png(g: &Gallery, img: &RgbaImage) -> Result<String> {
     let d = tempfile::tempdir()?;
-    let path = d.path().join("绘格合成.png");
+    let path = d.path().join("素笺合成.png");
     std::fs::write(&path, png(img)?)?;
     let item = g
         .import(GalleryKind::Material, &path)

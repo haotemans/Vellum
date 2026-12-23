@@ -12,6 +12,9 @@ if ($files.Count -ne 1 -or $files[0].Name -cne 'Huige.exe' -or $files[0].PSIsCon
 }
 $exe = $files[0].FullName
 $info = $files[0].VersionInfo
+if ($info.ProductName -cne 'Vellum' -or $info.FileDescription -cne '素笺 · Vellum') {
+  throw 'Unexpected Windows product name or file description'
+}
 if ($info.ProductVersion -cne "Actions run: $RunId" -or $info.Comments -cne "Source: $Source") {
   throw "Unexpected version: $($info.ProductVersion), $($info.Comments)"
 }

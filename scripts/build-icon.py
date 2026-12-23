@@ -1,28 +1,16 @@
-"""Render the approved 57-color ring SVG into the 1024x1024 PNG icon for NSH."""
+"""Generate the multi-size Windows ICO from the approved Vellum (素笺) 1024x1024 master PNG."""
 from pathlib import Path
-from PIL import Image, ImageDraw
-import xml.etree.ElementTree as ET
+from PIL import Image
 
 root = Path(__file__).resolve().parents[1]
-svg = ET.parse(root / "assets/huige.svg").getroot()
-colors = [node.attrib["fill"] for node in svg]
-assert len(colors) == 7
-s = 8
-im = Image.new("RGBA", (128 * s, 128 * s))
-d = ImageDraw.Draw(im)
+master = root / "apps/workbench/assets/icon.png"
+im = Image.open(master).convert("RGBA")
+if im.size != (1024, 1024):
+    im = im.resize((1024, 1024), Image.Resampling.LANCZOS)
+    im.save(master, "PNG", optimize=True)
 
-
-def box(*coords):
-    return tuple(v * s for v in coords)
-
-
-d.rounded_rectangle(box(0, 0, 128, 128), radius=22 * s, fill=colors[0])
-d.rounded_rectangle(box(20, 20, 108, 108), radius=22 * s, fill=colors[1])
-for (start, end), color in zip([(180, 270), (270, 360), (0, 90), (90, 180)], colors[2:6]):
-    d.pieslice(box(30, 30, 98, 98), start, end, fill=color)
-d.ellipse(box(48, 48, 80, 80), fill=colors[6])
-
-nsh_icon = root / "apps/workbench/assets/icon.png"
-nsh_icon.parent.mkdir(parents=True, exist_ok=True)
-im.save(nsh_icon)
-im.save(root / "assets/huige.ico", sizes=[(n, n) for n in (16, 20, 24, 32, 40, 48, 64, 128, 256)])
+im.save(
+    root / "assets/huige.ico",
+    "ICO",
+    sizes=[(n, n) for n in (16, 20, 24, 32, 40, 48, 64, 128, 256)],
+)

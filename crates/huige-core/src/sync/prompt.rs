@@ -118,7 +118,7 @@ impl Store {
             root.join("projects/storyboard.sqlite"),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )
-        .map_err(|_| Error::other("没有可读的工作室，请先打开绘格并保存提示词"))?;
+        .map_err(|_| Error::other("没有可读的工作室，请先打开素笺并保存提示词"))?;
         db.busy_timeout(std::time::Duration::from_millis(250))
             .map_err(Error::other)?;
         let tx = db.unchecked_transaction().map_err(Error::other)?;

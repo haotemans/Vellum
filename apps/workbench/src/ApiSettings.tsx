@@ -217,7 +217,7 @@ export function ApiSettings(props: {
           <Action compact bordered theme={t} label="打开目录" disabled={busy()} onPress={()=>void folder(false)}/>
         </View>
         <Text style={{fontSize:12,color:t.ink,userSelect:"text"}}>{s.dataRoot}</Text>
-        <Text style={{fontSize:12,color:t.muted}}>项目、图库、数据库与本机加密配置将一起复制。请退出所有绘格窗口再启动，迁移成功后启用新目录，原件保留。</Text>
+        <Text style={{fontSize:12,color:t.muted}}>项目、图库、数据库与本机加密配置将一起复制。请退出所有素笺窗口再启动，迁移成功后启用新目录，原件保留。</Text>
         {s.pendingRoot ? <View style={{gap:8}}>
           <Text style={{fontSize:12,color:t.ink,userSelect:"text"}}>{"重启后迁移到 "+s.pendingRoot}</Text>
           <Action theme={t} bordered label="取消迁移" disabled={busy()} onPress={()=>void update("storage",()=>props.studio.moveData(""),"迁移已取消")}/>

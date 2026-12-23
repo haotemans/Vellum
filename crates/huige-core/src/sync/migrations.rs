@@ -134,7 +134,7 @@ fn version(db: &Connection) -> Result<i64> {
         .map_err(Error::other)?;
     match value {
         0..=CURRENT => Ok(value),
-        _ => Err(invalid("不支持此工作室数据库版本，请使用对应版本的绘格")),
+        _ => Err(invalid("不支持此工作室数据库版本，请使用对应版本的素笺")),
     }
 }
 
@@ -192,7 +192,7 @@ fn existing(db: &Connection) -> Result<usize> {
     if !empty
         && (!matches!(count, 1 | 3..=5 | V2_OBJECTS | OBJECTS) || present[count..].contains(&true))
     {
-        return Err(invalid("文件不是已知绘格工作室数据库或结构不完整"));
+        return Err(invalid("文件不是已知素笺工作室数据库或结构不完整"));
     }
     Ok(count)
 }
@@ -288,7 +288,7 @@ fn check_current(count: usize) -> Result<()> {
 /// A restricted observer must not run migrations or mistake an empty file for a studio.
 pub(super) fn require_current(db: &Connection) -> Result<()> {
     if version(db)? != CURRENT {
-        return Err(invalid("工作室需要升级，请先用绘格打开"));
+        return Err(invalid("工作室需要升级，请先用素笺打开"));
     }
     check_current(existing(db)?)
 }

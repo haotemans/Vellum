@@ -34,8 +34,8 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "FileDescription", "绘格"
-      VALUE "ProductName", "Huige"
+      VALUE "FileDescription", "素笺 · Vellum"
+      VALUE "ProductName", "Vellum"
       VALUE "OriginalFilename", "Huige.exe"
       VALUE "Comments", "Source: $Source"
       VALUE "FileVersion", "0.1.0"

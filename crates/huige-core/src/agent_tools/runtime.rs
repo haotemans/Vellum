@@ -57,7 +57,7 @@ impl Access {
 
 pub fn public_tools() -> Vec<Value> {
     let mut tools = vec![
-        json!({"name":"huige_search_styles","description":"搜索绘格内置 NovelAI 画师串，每页最多 12 条。","inputSchema":{"type":"object","properties":{"version":{"enum":["5","4.5"],"type":"string"},"query":{"type":"string","maxLength":256},"offset":{"type":"integer","minimum":0,"maximum":10000}},"required":["version"],"additionalProperties":false}}),
+        json!({"name":"huige_search_styles","description":"搜索素笺内置 NovelAI 画师串，每页最多 12 条。","inputSchema":{"type":"object","properties":{"version":{"enum":["5","4.5"],"type":"string"},"query":{"type":"string","maxLength":256},"offset":{"type":"integer","minimum":0,"maximum":10000}},"required":["version"],"additionalProperties":false}}),
         json!({"name":"huige_parse_prompt","description":"解析传入的提示词片段及权重，偏移量为 UTF-16 单元。","inputSchema":{"type":"object","properties":{"text":{"type":"string","maxLength":4096}},"required":["text"],"additionalProperties":false}}),
     ];
     for t in &mut tools {

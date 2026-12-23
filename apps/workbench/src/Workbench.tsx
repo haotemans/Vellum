@@ -3411,7 +3411,7 @@ ${draft.note || "（清空备注）"}`});
   return (
     <Window
       id="main"
-      title={props.sample ? "绘格 · 临时测试项目" : "绘格"}
+      title={props.sample ? "素笺 · 临时测试项目" : "素笺 · Vellum"}
       minSize={{ width: 620, height: 560 }}
       restoreBounds
       backdrop="window"
