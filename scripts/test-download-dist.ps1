@@ -14,6 +14,7 @@ function Assert($ok, $message) {
 
 function gh {
   $parts = $args
+  Assert ($parts -contains 'haotemans/Vellum') 'unexpected repository'
   Assert ($parts[0] -eq 'run') 'unexpected gh invocation'
   if ($parts[1] -eq 'list') {
     Assert ($parts -contains '--branch=feature/test') 'branch not forwarded'

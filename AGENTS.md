@@ -16,7 +16,7 @@
 
 ## GitHub Actions 编译与产物调试（必须）
 - 每次改动可运行代码后，用 GitHub Actions 对当前分支或 PR 的目标提交运行核心测试并构建目标平台；Windows 使用「Windows EXE」工作流。构建失败先查日志、修复并重跑，不用旧包替代失败的提交。
-- 构建成功后，核对提交 SHA 和 Actions 运行编号，用 `gh run download <run-id> -R haotemans/huige -n <artifact-name> -D <新目录>` 下载这次的编译产物。Windows 默认交付 `huige-windows-x64` 中的单文件 `Vellum.exe`，不另做便携包。不得用本地旧 EXE 或不同提交的产物验收。
+- 构建成功后，核对提交 SHA 和 Actions 运行编号，用 `gh run download <run-id> -R haotemans/Vellum -n <artifact-name> -D <新目录>` 下载这次的编译产物。Windows 默认交付 `huige-windows-x64` 中的单文件 `Vellum.exe`，不另做便携包。不得用本地旧 EXE 或不同提交的产物验收。
 - 解压并在目标平台运行产物，复现本次涉及的实际操作；GUI 改动从窗口入口点击验证，必要时留截图和日志。记录对应提交、运行编号、产物、已验证的行为和未验收项。
 - 若没有可用的目标平台或实机，把编译、打包检查和实际运行分别报告；提供精确下载命令与复现步骤，不把 CI 通过写成实机调试通过。
 

@@ -7,7 +7,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$repo = 'haotemans/huige'
+$repo = 'haotemans/Vellum'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $artifact = if ($Portable) { 'huige-windows-portable-x64' } else { 'huige-windows-x64' }
 

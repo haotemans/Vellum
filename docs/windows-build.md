@@ -2,7 +2,7 @@
 
 ## 下载
 
-从 [Windows EXE 工作流](https://github.com/haotemans/huige/actions/workflows/windows-build.yml) 选择目标提交的成功运行，核对 SHA 与运行编号。下载 `huige-windows-x64`，解开 GitHub 提供的 ZIP 后，双击唯一的 `Vellum.exe`。可单独移动该文件，无需安装 NSH、Rust、Python 或另带资源目录。
+从 [Windows EXE 工作流](https://github.com/haotemans/Vellum/actions/workflows/windows-build.yml) 选择目标提交的成功运行，核对 SHA 与运行编号。下载 `huige-windows-x64`，解开 GitHub 提供的 ZIP 后，双击唯一的 `Vellum.exe`。可单独移动该文件，无需安装 NSH、Rust、Python 或另带资源目录。
 
 已登录 GitHub CLI 时，在仓库根目录运行以下任一命令。
 
