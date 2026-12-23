@@ -2,7 +2,7 @@
 
 ## 下载
 
-从 [Windows EXE 工作流](https://github.com/haotemans/huige/actions/workflows/windows-build.yml) 选择目标提交的成功运行，核对 SHA 与运行编号。下载 `huige-windows-x64`，解开 GitHub 提供的 ZIP 后，双击唯一的 `Huige.exe`。可单独移动该文件，无需安装 NSH、Rust、Python 或另带资源目录。
+从 [Windows EXE 工作流](https://github.com/haotemans/huige/actions/workflows/windows-build.yml) 选择目标提交的成功运行，核对 SHA 与运行编号。下载 `huige-windows-x64`，解开 GitHub 提供的 ZIP 后，双击唯一的 `Vellum.exe`。可单独移动该文件，无需安装 NSH、Rust、Python 或另带资源目录。
 
 已登录 GitHub CLI 时，在仓库根目录运行以下任一命令。
 
@@ -16,8 +16,8 @@
 默认项目数据仍在 `%LOCALAPPDATA%\Huige`。不要覆盖旧便携目录或移除其中的 `portable.flag`，该标记会让 Core 继续使用旁边的 `data/`。新 EXE 自带 CLI，在 PowerShell 中使用管道等待 GUI 子系统进程并接收输出。
 
 ```powershell
-.\Huige.exe --cli --data-dir | Out-Host
-.\Huige.exe --cli agent snapshot | ConvertFrom-Json
+.\Vellum.exe --cli --data-dir | Out-Host
+.\Vellum.exe --cli agent snapshot | ConvertFrom-Json
 ```
 
 ## 构建
@@ -34,7 +34,7 @@ Pop-Location
 .\scripts\test-windows-exe.ps1 -Directory dist/single -RunId 0 -Source (git rev-parse HEAD)
 ```
 
-构建脚本将 NSH 发行字节码、图标和 CLI 链接进 `dist/single/Huige.exe`。本地运行编号默认为 0。设计见 [ADR 0007](adr/0007-windows-single-exe.md)。
+构建脚本将 NSH 发行字节码、图标和 CLI 链接进 `dist/single/Vellum.exe`。本地运行编号默认为 0。设计见 [ADR 0007](adr/0007-windows-single-exe.md)。
 
 ## 验收
 

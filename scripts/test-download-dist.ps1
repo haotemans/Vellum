@@ -32,7 +32,7 @@ function gh {
     return
   }
   if ($global:HuigeDistTestMode -in @('no-version','extra-file')) {
-    Set-Content -LiteralPath (Join-Path $destination 'Huige.exe') -Value 'no version metadata'
+    Set-Content -LiteralPath (Join-Path $destination 'Vellum.exe') -Value 'no version metadata'
     if ($global:HuigeDistTestMode -eq 'extra-file') {
       Set-Content -LiteralPath (Join-Path $destination 'unexpected') -Value 'extra'
     }

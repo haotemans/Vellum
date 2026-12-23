@@ -36,7 +36,7 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "素笺 · Vellum"
       VALUE "ProductName", "Vellum"
-      VALUE "OriginalFilename", "Huige.exe"
+      VALUE "OriginalFilename", "Vellum.exe"
       VALUE "Comments", "Source: $Source"
       VALUE "FileVersion", "0.1.0"
       VALUE "ProductVersion", "Actions run: $RunId"
@@ -54,8 +54,8 @@ END
 
   $res = (Resolve-Path assets/huige.res).Path
   $target = Join-Path $PWD 'apps/workbench/windows/target'
-  cargo rustc --locked --manifest-path apps/workbench/windows/Cargo.toml --target-dir $target --bin Huige --release -- -C "link-arg=$res"
+  cargo rustc --locked --manifest-path apps/workbench/windows/Cargo.toml --target-dir $target --bin Vellum --release -- -C "link-arg=$res"
   if ($LASTEXITCODE) { throw 'Windows EXE build failed' }
   New-Item -ItemType Directory -Force dist/single | Out-Null
-  Copy-Item -LiteralPath "$target/release/Huige.exe" -Destination dist/single/Huige.exe
+  Copy-Item -LiteralPath "$target/release/Vellum.exe" -Destination dist/single/Vellum.exe
 } finally { Pop-Location }

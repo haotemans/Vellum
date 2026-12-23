@@ -1,6 +1,6 @@
 # 从外部助手调用绘格
 
-使用稳定位置的单文件 Huige.exe。在相应客户端合并以下配置，替换示例绝对路径，保留其他服务。客户端通过标准输入输出启动子进程，无需先启动工作台。不需要 API Key 或监听端口。
+使用稳定位置的单文件 Vellum.exe。在相应客户端合并以下配置，替换示例绝对路径，保留其他服务。客户端通过标准输入输出启动子进程，无需先启动工作台。不需要 API Key 或监听端口。
 
 ## Codex
 
@@ -8,7 +8,7 @@
 
 ```toml
 [mcp_servers.huige]
-command = "D:/Apps/Huige.exe"
+command = "D:/Apps/Vellum.exe"
 args = ["--cli", "mcp"]
 ```
 
@@ -20,7 +20,7 @@ args = ["--cli", "mcp"]
 {
   "mcpServers": {
     "huige": {
-      "command": "D:/Apps/Huige.exe",
+      "command": "D:/Apps/Vellum.exe",
       "args": ["--cli", "mcp"]
     }
   }
@@ -73,7 +73,7 @@ Windows 单文件程序的两种方式都需要 `--allow-studio-read` 和提示�
 args = ["--cli", "mcp", "--allow-prompt-read", "--allow-studio-read", "--allow-image-once=novelai:20:job-001"]
 ```
 
-内置助手可用 `Huige.exe --allow-image-once=novelai:20:job-002` 启动。在对应服务绑定的项目里输入「/生图」即可使用已保存的提示词，或让已配置的对话模型发起生图。无匹配授权时进入工作台审核。手动生图设置独立。
+内置助手可用 `Vellum.exe --allow-image-once=novelai:20:job-002` 启动。在对应服务绑定的项目里输入「/生图」即可使用已保存的提示词，或让已配置的对话模型发起生图。无匹配授权时进入工作台审核。手动生图设置独立。
 
 直出只发送保存的提示词，不附参考图或角色。novelai 使用 4.5 Full、832×1216、23 步，含负面词。gpt_image 使用 gpt-image-2.6-flare、1024×1024，gemini 使用 gemini-3.1-flash-image、1:1，后两者上限单位为百万分之一美元。上限约束本地配置的单次预留额，总预算仍生效，实际收费由服务商决定。只授权可信客户端，允许它发出付费请求。若同时开放提示词写入，它可以先改提示词再生图。
 

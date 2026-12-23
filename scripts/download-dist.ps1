@@ -44,7 +44,9 @@ try {
   if ($LASTEXITCODE -ne 0) { throw "Failed to download $artifact from run $RunId." }
 
   $single = -not $Portable -and -not (Test-Path -LiteralPath (Join-Path $stage 'VERSION.txt'))
-  $required = @('Huige.exe')
+  # Historical packages still use the original executable name.
+  $exeName = if ($single -and (Test-Path -LiteralPath (Join-Path $stage 'Vellum.exe'))) { 'Vellum.exe' } else { 'Huige.exe' }
+  $required = @($exeName)
   if (-not $single) { $required += @('huige-cli.exe', 'VERSION.txt', 'nsh/app.json', 'nsh/bundle.nshc') }
   if ($Portable) { $required += @('portable.flag', 'Start-Huige.cmd', 'Install-Tags.cmd', 'data/README.txt') }
   foreach ($name in $required) {
@@ -56,7 +58,7 @@ try {
   }
   if ($single) {
     if (@(Get-ChildItem -LiteralPath $stage -Force).Count -ne 1) { throw 'Unexpected files in single EXE artifact' }
-    $info = (Get-Item -LiteralPath (Join-Path $stage 'Huige.exe')).VersionInfo
+    $info = (Get-Item -LiteralPath (Join-Path $stage $exeName)).VersionInfo
     $version = @($info.Comments, $info.ProductVersion)
   } else {
     $version = Get-Content -LiteralPath (Join-Path $stage 'VERSION.txt')
@@ -68,7 +70,7 @@ try {
 
   # Directory.Move on the same volume fails if another download already won.
   [IO.Directory]::Move($stage, $target)
-  Write-Host "EXE: $(Join-Path $target 'Huige.exe')"
+  Write-Host "EXE: $(Join-Path $target $exeName)"
   $version | Write-Host
 } finally {
   # Only the temporary directory created above is eligible for cleanup.

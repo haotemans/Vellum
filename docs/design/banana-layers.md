@@ -12,7 +12,7 @@
 
 ## 本地命令
 
-单文件程序在命令前加 `Huige.exe --cli`。索引从 0 开始，底层在前。查询 `layers` 返回快照，`layers events 0` 从指定版本之后读取最多 32 条事件。用最后一条版本续读。`layers apply 0 0 '{"op":"start","id":"图库托管编号"}'` 建立底图。其他操作见 Core 的 Edit 类型。`layers export 1` 导出指定当前版本的合成图。
+单文件程序在命令前加 `Vellum.exe --cli`。索引从 0 开始，底层在前。查询 `layers` 返回快照，`layers events 0` 从指定版本之后读取最多 32 条事件。用最后一条版本续读。`layers apply 0 0 '{"op":"start","id":"图库托管编号"}'` 建立底图。其他操作见 Core 的 Edit 类型。`layers export 1` 导出指定当前版本的合成图。
 
 Windows 宿主的 `layers-generate --approve` 从标准输入接收 JSON，必须显式授权。字段为 action（split 或 edit）、version、index、prompt、refs（托管编号数组）、hashes（目标原图及各参考图 SHA-256 小写十六进制）、token（唯一操作编号）、amount（配置的单次上限字符串）、relay（官方省略，中转需匹配本地设置）。不接受调用方密钥。该命令可能扣费，不应在未授权时交给其他程序。出现失败先核对服务回执，切勿换编号重复发送。
 

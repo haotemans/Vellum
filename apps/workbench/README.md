@@ -1,6 +1,6 @@
 # 素笺 · Vellum 工作台
 
-Windows 标题栏与文件描述使用「素笺 · Vellum」。应用图标使用用户确认的纸张与彩色羽毛原图 `assets/icon.png`，构建时生成 16 至 256 像素的九档 ICO 并嵌入程序。顶栏不重复展示图标。保留 Huige.exe、应用 ID、MCP 工具名和已有数据路径，升级无需迁移。
+Windows 标题栏与文件描述使用「素笺 · Vellum」。应用图标使用用户确认的纸张与彩色羽毛原图 `assets/icon.png`，构建时生成 16 至 256 像素的九档 ICO 并嵌入程序。顶栏不重复展示图标。程序文件名改为 Vellum.exe。请更新快捷方式与 MCP 启动路径。应用 ID、工具名和数据目录不变。
 
 素笺唯一桌面入口（已移除旧版独立 `huige-gpui-poc`）。采用 [Longbridge NSH 0.10.1](https://nsh.dev/zh-CN/docs/nshm/)（底层 GPUI 渲染）、TSX、Signals 与应用内 Rust 原生模块。根目录为纯 Cargo virtual workspace；此目录使用 NSH 自己生成的宿主，`ext/huige-native` 是可单测的独立 Cargo 工作区，通过路径依赖同一份 `huige-core` 和 `huige-agent`。没有 WebView、HTTP 中转或第二套存储。
 

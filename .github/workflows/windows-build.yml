@@ -63,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: huige-windows-x64
-          path: dist/single/Huige.exe
+          path: dist/single/Vellum.exe
           if-no-files-found: error
   verify-exe:
     needs: [build, test-nsh]

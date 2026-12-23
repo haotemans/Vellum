@@ -10,12 +10,12 @@
 
 本地「写提示词」预览使用同一草稿校验。点击「应用」之前不会改变生成面板，模型要一致，草稿与当前提示词也必须与预览时一致，否则要求重新预览。应用不会发送出图任务。
 
-CLI 是给开发者与本地 Agent 使用的工具入口，你日常仍使用 GUI。Windows 便携包可运行同目录的 `huige-cli.exe`；以下旧命令仍兼容。独立 CLI 不链接 GPUI，不启动窗口。
+CLI 是给开发者与本地 Agent 使用的工具入口，你日常仍使用 GUI。Windows 便携包可运行同目录的 `huige-cli.exe`；以下示例使用单文件程序的 --cli 入口。独立 CLI 不链接 GPUI，不启动窗口。
 
 ```powershell
-.\huige.exe agent tools
-.\huige.exe agent tool-call '{"name":"lookup_tag","arguments":{"category":"character","query":"初音未来"}}'
-.\huige.exe agent tool-call '{"name":"submit_prompt_draft","arguments":{"model":"anima","positive":"masterpiece, a rainy street"}}'
+.\Vellum.exe --cli agent tools
+.\Vellum.exe --cli agent tool-call '{"name":"lookup_tag","arguments":{"category":"character","query":"初音未来"}}'
+.\Vellum.exe --cli agent tool-call '{"name":"submit_prompt_draft","arguments":{"model":"anima","positive":"masterpiece, a rainy street"}}'
 ```
 
 第二条依赖已安装的离线词库。第三条只输出 `needs_user_approval`，不会在另一个窗口中创建草稿或改变状态。对话栏根据当前工作区单独提供受限工具，见[创作助手](scene-planner.md)。模型不能调用 CLI 的批准写入接口。
@@ -43,9 +43,9 @@ if ($LASTEXITCODE -ne 0) { throw "请先在绘格保存提示词" }
 以下是独立于模型工具注册表的宿主命令。GUI 与 CLI 的 `--data-dir` 必须一致。先读快照，再从返回的 version 订阅。以下示例使用 PowerShell 7.3+。
 
 ```powershell
-$s = .\huige.exe agent snapshot | ConvertFrom-Json
-.\huige.exe agent events $s.version
-.\huige.exe agent watch $s.version
+$s = .\Vellum.exe --cli agent snapshot | ConvertFrom-Json
+.\Vellum.exe --cli agent events $s.version
+.\Vellum.exe --cli agent watch $s.version
 ```
 
 两个读取命令按版本升序输出 JSON Lines。events 读到当前末尾后退出，watch 持续等待。重连时传最后处理成功的版本。版本有缺口或更换数据目录时重新取快照。
@@ -53,9 +53,9 @@ $s = .\huige.exe agent snapshot | ConvertFrom-Json
 用户批准后，宿主才可执行以下写入。每条命令返回新快照，冲突时退出失败，应重新读取并确认。不要用 read_selected_panel 的 revision 代替工作室 version。
 
 ```powershell
-$s = .\huige.exe agent snapshot | ConvertFrom-Json
-$s = .\huige.exe agent apply $s.version '{"op":"prompt","positive":"purple lotus","negative":"fog"}' --approve | ConvertFrom-Json
-.\huige.exe agent apply $s.version (ConvertTo-Json -Compress @{op="undo_revision";version=$s.version}) --approve
+$s = .\Vellum.exe --cli agent snapshot | ConvertFrom-Json
+$s = .\Vellum.exe --cli agent apply $s.version '{"op":"prompt","positive":"purple lotus","negative":"fog"}' --approve | ConvertFrom-Json
+.\Vellum.exe --cli agent apply $s.version (ConvertTo-Json -Compress @{op="undo_revision";version=$s.version}) --approve
 ```
 
 幕和格都从 1 开始。其他命令如下。
@@ -78,15 +78,15 @@ $s = .\huige.exe agent apply $s.version '{"op":"prompt","positive":"purple lotus
 以下命令不是模型可直接调用的工具。例子假定第二幕第一格已存在：
 
 ```powershell
-$s = .\huige.exe agent snapshot | ConvertFrom-Json
-$p = .\huige.exe agent comic-note stage $s.version 2 1 '新备注' | ConvertFrom-Json
-.\huige.exe agent comic-note pending
+$s = .\Vellum.exe --cli agent snapshot | ConvertFrom-Json
+$p = .\Vellum.exe --cli agent comic-note stage $s.version 2 1 '新备注' | ConvertFrom-Json
+.\Vellum.exe --cli agent comic-note pending
 # 用户明确确认之后才执行：
-$r = .\huige.exe agent comic-note approve $s.version $p.id --approve | ConvertFrom-Json
-.\huige.exe agent comic-note receipt $p.id
+$r = .\Vellum.exe --cli agent comic-note approve $s.version $p.id --approve | ConvertFrom-Json
+.\Vellum.exe --cli agent comic-note receipt $p.id
 # 撤销前重新读取工作室当前版本：
-$s = .\huige.exe agent snapshot | ConvertFrom-Json
-.\huige.exe agent comic-note undo $s.version $r.id --approve
+$s = .\Vellum.exe --cli agent snapshot | ConvertFrom-Json
+.\Vellum.exe --cli agent comic-note undo $s.version $r.id --approve
 ```
 
 用 `comic-note discard <ID> --approve` 丢弃；只清指定的未确认提案。读取 `pending` 或

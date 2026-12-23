@@ -15,7 +15,7 @@
 
 **[查看 Windows 构建](https://github.com/haotemans/huige/actions/workflows/windows-build.yml)** · [Windows 构建与下载说明](docs/windows-build.md)
 
-- **Windows 单文件桌面版**。从目标提交的 Actions 下载 `huige-windows-x64`，解压后双击唯一的 `Huige.exe`。也可运行 `.\scripts\download-dist.ps1 -RunId <运行编号>` 下载到独立目录。默认数据保存在 `%LOCALAPPDATA%\Huige`，无需随 EXE 携带资源文件夹。
+- **Windows 单文件桌面版**。从目标提交的 Actions 下载 `huige-windows-x64`，解压后双击唯一的 `Vellum.exe`。也可运行 `.\scripts\download-dist.ps1 -RunId <运行编号>` 下载到独立目录。默认数据保存在 `%LOCALAPPDATA%\Huige`，无需随 EXE 携带资源文件夹。
 - **从源码本地调试**：安装 Rust stable 与 Longbridge NSH v0.10.1 后，在 `apps/workbench` 运行 `nsh run` 或 `nsh test -j 1`；核心测试运行 `cargo test --locked --workspace`。
 
 ## 图像服务
@@ -24,6 +24,6 @@
 
 ## 离线标签词库
 
-内置 91,580 个 Danbooru 标签，支持中文检索、中文释义与原标签插入。如需更多扩展标签，可从 [Tag library 工作流](https://github.com/haotemans/huige/actions/workflows/tag-library.yml) 下载 `huige-tag-library`，在 PowerShell 中运行 `.\Huige.exe --cli tag install .\tags.sqlite | Out-Host` 安装到本地数据库。
+内置 91,580 个 Danbooru 标签，支持中文检索、中文释义与原标签插入。如需更多扩展标签，可从 [Tag library 工作流](https://github.com/haotemans/huige/actions/workflows/tag-library.yml) 下载 `huige-tag-library`，在 PowerShell 中运行 `.\Vellum.exe --cli tag install .\tags.sqlite | Out-Host` 安装到本地数据库。
 
 [NSH 工作台说明](apps/workbench/README.md) · [三家接口兼容与主题规范](docs/design/novelai-3gateway-compat.md) · [离线词库](docs/tag-engine.md) · [本地图库](docs/gallery.md) · [Windows 构建与下载](docs/windows-build.md) · [文档索引](docs/README.md) · [更新记录](CHANGELOG.md)

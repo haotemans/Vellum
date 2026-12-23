@@ -7,7 +7,7 @@ publish = false
 [workspace]
 
 [[bin]]
-name = "Huige"
+name = "Vellum"
 path = "main.rs"
 
 [dependencies]
