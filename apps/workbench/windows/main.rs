@@ -55,7 +55,7 @@ fn desktop() -> io::Result<ExitCode> {
     ]);
     let options = AppOptions {
         app_id: id.into(),
-        title: "素笺 · Vellum".into(),
+        title: "素笺".into(),
         appearance: Appearance::Light,
         asset_base: Some(AssetBase::Directory(assets.path().to_owned())),
         limits: Limits::standalone(),

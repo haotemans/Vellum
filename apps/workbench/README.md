@@ -1,6 +1,6 @@
-# 素笺 · Vellum 工作台
+# 素笺 工作台
 
-Windows 标题栏与文件描述使用「素笺 · Vellum」。应用图标使用用户确认的纸张与彩色羽毛原图 `assets/icon.png`，构建时生成 16 至 256 像素的九档 ICO 并嵌入程序。顶栏不重复展示图标。程序文件名改为 Vellum.exe。请更新快捷方式与 MCP 启动路径。应用 ID、工具名和数据目录不变。
+Windows 标题栏与文件描述使用「素笺」。应用图标使用用户确认的纸张与彩色羽毛原图 `assets/icon.png`，构建时生成 16 至 256 像素的九档 ICO 并嵌入程序。顶栏不重复展示图标。程序文件名改为 Vellum.exe。请更新快捷方式与 MCP 启动路径。应用 ID、工具名和数据目录不变。
 
 素笺唯一桌面入口（已移除旧版独立 `huige-gpui-poc`）。采用 [Longbridge NSH 0.10.1](https://nsh.dev/zh-CN/docs/nshm/)（底层 GPUI 渲染）、TSX、Signals 与应用内 Rust 原生模块。根目录为纯 Cargo virtual workspace；此目录使用 NSH 自己生成的宿主，`ext/huige-native` 是可单测的独立 Cargo 工作区，通过路径依赖同一份 `huige-core` 和 `huige-agent`。没有 WebView、HTTP 中转或第二套存储。
 
@@ -12,7 +12,7 @@ Windows 标题栏与文件描述使用「素笺 · Vellum」。应用图标使�
 
 「调用记录」按模型查看已入队的本地插画任务，未入队的本地输入校验失败不计入。出图率为有已保存作品的任务数除以任务总数，不等于服务端结算率。「费用分析」按服务、渠道类别、模型、账户和单位分组，预留上限不作实际扣费。「Agent 记录」只收录新版起进入工具循环并尝试调用的桌面助手任务。有完整用量时才统计 Token，工具数来自模型返回的请求条目。历史上没有采集的渠道、错误、耗时和用量均不推断。
 
-CLI 使用 `Huige.exe --cli activity` 查看本地 JSON 快照，`activity mark <作品ID> <true|false> <0-5> <当前版本>` 更新收藏评分，首次版本 0。更新后刷新界面可见。详见 [ADR 0010](../../docs/adr/0010-activity.md)。
+CLI 使用 `Vellum.exe --cli activity` 查看本地 JSON 快照，`activity mark <作品ID> <true|false> <0-5> <当前版本>` 更新收藏评分，首次版本 0。更新后刷新界面可见。详见 [ADR 0010](../../docs/adr/0010-activity.md)。
 
 ## 生成与存储
 

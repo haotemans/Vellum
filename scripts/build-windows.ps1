@@ -34,8 +34,8 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "FileDescription", "素笺 · Vellum"
-      VALUE "ProductName", "Vellum"
+      VALUE "FileDescription", "素笺"
+      VALUE "ProductName", "素笺"
       VALUE "OriginalFilename", "Vellum.exe"
       VALUE "Comments", "Source: $Source"
       VALUE "FileVersion", "0.1.0"

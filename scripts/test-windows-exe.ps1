@@ -12,7 +12,7 @@ if ($files.Count -ne 1 -or $files[0].Name -cne 'Vellum.exe' -or $files[0].PSIsCo
 }
 $exe = $files[0].FullName
 $info = $files[0].VersionInfo
-if ($info.OriginalFilename -cne 'Vellum.exe' -or $info.ProductName -cne 'Vellum' -or $info.FileDescription -cne '素笺 · Vellum') {
+if ($info.OriginalFilename -cne 'Vellum.exe' -or $info.ProductName -cne '素笺' -or $info.FileDescription -cne '素笺') {
   throw 'Unexpected Windows product name or file description'
 }
 if ($info.ProductVersion -cne "Actions run: $RunId" -or $info.Comments -cne "Source: $Source") {
