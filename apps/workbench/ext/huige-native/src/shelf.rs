@@ -121,7 +121,24 @@ pub(super) fn style_page(section: &str, query: &str, offset: usize) -> io::Resul
     })
 }
 
+#[derive(Debug, JsObject)]
+pub struct CanvasOriginal {
+    pub uri: String,
+    pub width: u32,
+    pub height: u32,
+}
+
 impl Workspace {
+    pub(super) fn canvas_original(&self, asset: &str) -> io::Result<CanvasOriginal> {
+        let item = Gallery::new(self.data_root()?).managed_item(asset)?;
+        let uri = url::Url::from_file_path(&item.original)
+            .map_err(|_| Error::new(ErrorKind::InvalidData, "原图路径不可用"))?;
+        if uri.host_str().is_some() || item.width == 0 || item.height == 0 {
+            return Err(Error::new(ErrorKind::InvalidData, "原图不可用"));
+        }
+        Ok(CanvasOriginal { uri: uri.into(), width: item.width, height: item.height })
+    }
+
     pub(super) fn import_reference(&self, uri: &str) -> io::Result<Card> {
         let invalid = || {
             Error::new(

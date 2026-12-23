@@ -2,6 +2,7 @@ import { cleanup, computed, effect, Image, keymap, Overlay, Scroll, signal, Text
 import { Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { Studio, type ApiSettingsSnapshot, type Card, type LiveImageEdit, type LiveImageHistory } from "huige-native";
+import { createCanvasPreview } from "./CanvasPreview";
 import compare from "../icons/compare.svg";
 import gallery from "../icons/gallery.svg";
 import undo from "../icons/undo.svg";
@@ -128,8 +129,9 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const foldedPreview = signal<Card | null>(null);
   const flowPropsOpen = signal(false);
   const compareOpen = signal(false);
-  const zoom = signal(100);
   const image = signal<Card | null>(null);
+  const canvas = createCanvasPreview(props.studio, () => image()?.assetId);
+  const zoom = canvas.percent;
   const brief = signal("");
   const drafting = signal(false);
   const writerModel = signal<"novelai" | "anima">("novelai");
@@ -2345,7 +2347,7 @@ ${draft.note || "（清空备注）"}`});
   // ===== Central Canvas Stage (Illustration & Comic) =====
   function renderCanvasStage(t: ThemePalette) {
     const art = activeArt();
-    const canFold = !props.sample && service() !== "novelai" && !!image()?.thumbnail &&
+    const canFold = !props.sample && service() !== "novelai" && !!image()?.assetId &&
       !running() && !preparing() && !importing() && !review() && !recoveryId() &&
       !editor.state()?.conflicts.length;
     const folded = canFold && foldedPreview() === image();
@@ -2368,13 +2370,13 @@ ${draft.note || "（清空备注）"}`});
             }}
           >
             {!emptyFlow() ? <>
-            <Action theme={t} compact pill label="−" onPress={() => zoom.update(z => Math.max(60, z - 15))} />
+            <Action theme={t} compact pill label="−" onPress={() => canvas.step(-15)} />
             <Text style={{ fontSize: 11.5, color: t.muted, paddingHorizontal: 5, fontVariant: ["tabular-nums"] }}>
-              {`${zoom()}%`}
+              {() => `${zoom()}%`}
             </Text>
-            <Action theme={t} compact pill label="+" onPress={() => zoom.update(z => Math.min(160, z + 15))} />
+            <Action theme={t} compact pill label="+" onPress={() => canvas.step(15)} />
             <View style={{ width: 1, height: 14, backgroundColor: t.edge, marginHorizontal: 3 }} />
-            <Action theme={t} compact pill label="适应窗口" onPress={() => zoom.set(100)} />
+            <Action theme={t} compact pill label="适应窗口" onPress={canvas.fit} />
             </> : null}
             <Action
               theme={t}
@@ -2469,7 +2471,7 @@ ${draft.note || "（清空备注）"}`});
                 </View>
               ))}
             </Scroll>
-          ) : image()?.thumbnail ? (
+          ) : image()?.assetId ? canvas.render(t, image()!.title) : props.sample && image()?.thumbnail ? (
             <View
               style={{
                 flex: 1,

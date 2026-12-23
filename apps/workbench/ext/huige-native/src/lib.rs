@@ -33,7 +33,7 @@ mod tag_shelf;
 pub use tag_shelf::TagHit;
 mod comic;
 use comic::{ComicState, ComicMutation};
-use shelf::{Card, Shelf};
+use shelf::{CanvasOriginal, Card, Shelf};
 
 #[native_module("huige-native")]
 fn native(registry: &mut Registry) {
@@ -558,6 +558,11 @@ impl Studio {
             let mut db=huige_core::sync::activity::Activity::open(&ws.data_root()?)?;
             Ok(db.mark(ws.store()?,&asset,fav,stars,revision(&version)?,"gui")?.to_string())
         }).await
+    }
+
+    /// Resolve the selected original for native image decoding without copying pixels into JS.
+    pub async fn canvas_original(this: Instance<Self>, asset: String) -> Result<CanvasOriginal, String> {
+        run(this, move |ws| ws.canvas_original(&asset)).await
     }
 
     /// Load one managed preview only when a page is shown.

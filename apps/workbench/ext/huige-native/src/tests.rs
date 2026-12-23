@@ -24,6 +24,10 @@ fn dropped_references_become_managed_materials_only() {
     let item=gallery.managed_item(again.cards[0].asset_id.as_ref().unwrap()).unwrap();
     std::fs::write(item.thumbnail,b"bad").unwrap();
     assert!(ws.shelf("materials","",0).unwrap().cards[0].thumbnail.is_none());
+    let original = ws.canvas_original(again.cards[0].asset_id.as_ref().unwrap()).unwrap();
+    assert_eq!(url::Url::parse(&original.uri).unwrap().to_file_path().unwrap(), item.original);
+    assert_eq!((original.width, original.height), (item.width, item.height));
+    assert!(ws.canvas_original("../outside.png").is_err());
     for raw in ["file://server/path/p.png", "https://example.invalid/p.png", "data:text/plain,abc"] {
         assert!(ws.import_reference(raw).is_err());
     }

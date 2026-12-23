@@ -1,5 +1,24 @@
 import { expect, open, test } from "nsh/test";
 import { Studio } from "huige-native";
+import { decodeSize, placement } from "./src/CanvasPreview";
+
+test("original canvas fits, anchors zoom, clamps drags and resets", () => {
+  const view = { width: 800, height: 600 };
+  const image = decodeSize({ width: 1600, height: 900 });
+  expect(image.width).toBe(1600);
+  expect(decodeSize({ width: 20000, height: 20000 }).width).toBe(4096);
+  expect(decodeSize({ width: 20000, height: 200 }).width).toBe(8192);
+  const focus = { x: 120, y: -80 };
+  const p = placement(view, image, 200, { x: 0, y: 0 }, 2, focus);
+  expect(p.scale).toBe(1);
+  expect(p.x).toBe(-120);
+  expect(p.y).toBe(80);
+  expect(placement(view, image, 200, { x: 500, y: 0 }).x).toBe(400);
+  const fit = placement(view, image, 100, p);
+  expect(fit.scale).toBe(0.5);
+  expect(fit.x).toBe(0);
+  expect(fit.y).toBe(0);
+});
 
 test("approved assistant edits share GUI revisions and targeted undo",async()=>{
   const studio=Studio.scratch();
