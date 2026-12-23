@@ -1,10 +1,11 @@
 import {cleanup,computed,Image,Scroll,signal,Text,View} from "nsh";
-import {Button,Input} from "nsh/base";
+import {Button} from "nsh/base";
 import type {Card,Studio} from "huige-native";
-import {Action,glassIslandStyle,panelStyle,row,type ThemePalette} from "./ui";
+import {Action,glassIslandStyle,LAYOUT,mutedTextStyle,pageTitleStyle,panelStyle,row,sectionTitleStyle,Segmented,TextField,type ThemePalette} from "./ui";
 import {day,duration,outcome,scopeRanks,searchWorks,series,stamp,total,weights,type Activity,type Call,type Entry,type Work} from "./activity";
 
 const tabs=["数据概览","画风统计","调用记录","费用分析","Agent 记录"];
+const periods=["全部","今天","近 7 天","近 30 天","自定义"];
 export function CallCenter(props:{studio:Studio;theme:ThemePalette;back:()=>void;
   preview:(card:Card,restore:boolean)=>void;apply:(style:string)=>void}) {
   const t=props.theme;
@@ -14,9 +15,8 @@ export function CallCenter(props:{studio:Studio;theme:ThemePalette;back:()=>void
   const page=signal(0),rankPage=signal(0),model=signal("");
   const group={...row,gap:7,flexWrap:"wrap" as const};
   const panel={...panelStyle(t),gap:10};
-  const hint={fontSize:11.5,color:t.muted};
-  const title={fontSize:14,fontWeight:600 as const,color:t.ink};
-  const field={height:31,borderRadius:8,borderWidth:1,borderColor:t.edge,backgroundColor:t.inputBg,paddingHorizontal:9,fontSize:12,color:t.ink};
+  const hint=mutedTextStyle(t);
+  const title=sectionTitleStyle(t);
   let alive=true,serial=0;
   cleanup(()=>{alive=false});
   async function refresh(){
@@ -213,7 +213,7 @@ export function CallCenter(props:{studio:Studio;theme:ThemePalette;back:()=>void
           {["画师","组合"].map(k=>action(k,()=>{reset();mode.set(k)},mode()===k))}
           {action("只看收藏",()=>{reset();fav.update(v=>!v)},fav())}
         </View>
-        <Input testID="artist-query" style={field} value={search()} placeholder="搜索画师…" accessibilityLabel="搜索历史画师" onChange={({value})=>{reset();search.set(value)}}/>
+        <TextField theme={t} testID="artist-query" value={search()} placeholder="搜索画师…" accessibilityLabel="搜索历史画师" onChange={({value})=>{reset();search.set(value)}}/>
         {rankPanel}
       </View>
       {workPanel}
@@ -227,7 +227,7 @@ export function CallCenter(props:{studio:Studio;theme:ThemePalette;back:()=>void
         {action("全部作品",()=>{filter.set("");weight.set("");page.set(0);search.set("")},!name)}
         {rows.slice(rankPage()*10,rankPage()*10+10).map(([k,ids])=>
           <Button accessibilityLabel={label(k)} selected={name===k} onPress={()=>{filter.set(k);weight.set("");page.set(0)}}
-            style={{padding:8,borderRadius:8,gap:6,backgroundColor:name===k?t.wash:t.inputBg}}>
+            style={{padding:8,borderRadius:t.controlRadius,borderWidth:1,borderColor:name===k?t.purple:"transparent",gap:6,backgroundColor:name===k?t.tint:t.inputBg}}>
             <View style={{...row,gap:6}}>
               <Text style={{fontSize:12,color:name===k?t.purple:t.ink,flex:1}}>{label(k)}</Text>
               <Text style={{...hint,color:t.purple}}>{ids.length+" 张"}</Text>
@@ -316,21 +316,23 @@ export function CallCenter(props:{studio:Studio;theme:ThemePalette;back:()=>void
       {pager(data.length,12)}
     </View>;
   }
-  return <View style={{...glassIslandStyle(t,16,true),flex:1,margin:10,padding:14,gap:11}}>
+  return <View style={{...glassIslandStyle(t,t.islandRadius,true),flex:1,marginTop:LAYOUT.topGap,marginHorizontal:LAYOUT.pageMargin,marginBottom:LAYOUT.pageMargin,padding:LAYOUT.pagePad,gap:12}}>
     <View style={{...group,justifyContent:"space-between"}}>
-      <Text style={{...title,fontSize:16}}>调用中心</Text>
+      <Text style={pageTitleStyle(t)}>调用中心</Text>
       <View style={group}>
-        {["全部","今天","近 7 天","近 30 天","自定义"].map(k=>action(k,()=>{reset();period.set(k)},period()===k))}
+        <Segmented theme={t} pill value={period()} items={periods.map(k=>({id:k,label:k}))} onChange={k=>{reset();period.set(k)}}/>
         {action("刷新",()=>{reset();void refresh()})}{action("返回工作台",props.back)}
       </View>
     </View>
     {period()==="自定义"?<View style={group}>
-      <Input style={{...field,width:130}} accessibilityLabel="开始日期" value={from()} onChange={({value})=>{reset();from.set(value)}}/>
+      <TextField theme={t} style={{width:130}} accessibilityLabel="开始日期" value={from()} onChange={({value})=>{reset();from.set(value)}}/>
       <Text style={hint}>至</Text>
-      <Input style={{...field,width:130}} accessibilityLabel="结束日期" value={to()} onChange={({value})=>{reset();to.set(value)}}/>
+      <TextField theme={t} style={{width:130}} accessibilityLabel="结束日期" value={to()} onChange={({value})=>{reset();to.set(value)}}/>
       <Text style={hint}>YYYY-MM-DD</Text>
     </View>:null}
-    <View style={group}>{tabs.map((label,i)=>action(label,()=>{tab.set(i);page.set(0)},tab()===i))}</View>
+    <View style={{alignSelf:"flex-start"}}>
+      <Segmented theme={t} pill value={String(tab())} items={tabs.map((label,i)=>({id:String(i),label}))} onChange={v=>{tab.set(Number(v));page.set(0)}}/>
+    </View>
     {notice()?<Text style={hint}>{notice()}</Text>:null}
     {()=>!snapshot()?null:period()==="自定义"&&(!valid(from())||!valid(to())||from()>to())?<Text style={hint}>请输入有效起止日期</Text>:
       <Scroll style={{flex:1}} contentStyle={{paddingBottom:10}}>

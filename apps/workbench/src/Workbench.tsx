@@ -10,10 +10,14 @@ import {
   CapsuleSlider,
   glassIslandStyle,
   hintTooltip,
+  inputFieldStyle,
   IosSwitch,
+  LAYOUT,
   panelStyle,
   row,
+  sectionTitleStyle,
   Segmented,
+  StatusBadge,
   THEMES,
   type ThemeId,
   type ThemePalette,
@@ -120,6 +124,8 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const settingsSection = signal<SettingsSection>(props.sample ? "compat" : "novelai");
   const apiSnapshot = signal<ApiSettingsSnapshot | null>(null);
   const directorOpen = signal(false);
+  const flowParamsOpen = signal(false);
+  const flowPropsOpen = signal(false);
   const compareOpen = signal(false);
   const zoom = signal(100);
   const image = signal<Card | null>(null);
@@ -1126,14 +1132,14 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
               justifyContent: "space-between",
               paddingHorizontal: 9,
               paddingVertical: 6,
-              borderRadius: 11,
+              borderRadius: t.controlRadius,
               backgroundColor: isRelayWarn ? t.alertBg : t.tint,
               borderWidth: 1,
               borderColor: isRelayWarn ? t.alertEdge : t.edge,
             }}
           >
             <View style={{ ...row, gap: 6, flex: 1 }}>
-              <View style={{ width: 7, height: 7, borderRadius: 99, backgroundColor: isRelayWarn ? "#F59E0B" : "#10B981" }} />
+              <View style={{ width: 7, height: 7, borderRadius: 99, backgroundColor: isRelayWarn ? t.statusWarn : t.statusOk }} />
               <Text style={{ fontSize: 11.5, fontWeight: 600, color: t.ink }}>{gp.name}</Text>
               <Text style={{ fontSize: 10.5, color: t.muted }}>{`· ${gp.tokenPrefix}`}</Text>
             </View>
@@ -1552,6 +1558,10 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     if (!uris.length) { importNote.set("请从文件夹拖入本地图片"); return; }
     const before = scope;
     const items = [...selectedInputs()];
+    if (index >= referenceLimit()) {
+      importNote.set("参考图已满，请移除图片或拖到指定位置替换");
+      return;
+    }
     const slots = [index];
     for (let i=index+1;i<referenceLimit();i++) {
       if (!items.some(a=>a.slot===i)) slots.push(i);
@@ -1635,7 +1645,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
         <CapsuleSlider theme={t} label="Steps" value={stepPreview()} min={1} max={50} step={1}
           valueText={String(stepPreview())} onChange={stepPreview.set} onChangeEnd={v=>steps.set(Math.round(v))}/>
         <Input accessibilityLabel="Seed" placeholder="留空为随机 Seed" value={seed()} onChange={({value})=>seed.set(value)}
-          onCompositionChange={({composing})=>drafting.set(composing)} style={{height:32,color:t.ink,backgroundColor:t.inputBg}}/>
+          onCompositionChange={({composing})=>drafting.set(composing)} style={inputFieldStyle(t)}/>
         {chips(t,"Sampler",["Euler Ancestral","DPM++ 2M SDE","DDIM"],sampler(),v=>sampler.set(v as ReturnType<typeof sampler>))}
         {chips(t,"Noise Schedule",["karras","exponential","polyexponential"],noiseSchedule(),v=>noiseSchedule.set(v as ReturnType<typeof noiseSchedule>))}
       </>:p==="gpt_image"?<>
@@ -1677,8 +1687,6 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       </View>:<Action theme={t} primary pill label={running()?"等待实际结果…":apiSnapshot()?.confirmGeneration?"核对并生成":"生成图像"}
         disabled={importing() || preparing() || running() || !offer.configured || !bound() || !editor.clean() || editing() || !editor.state()?.head.positive.trim()}
         onPress={()=>void prepareGeneration()}/>}
-      {service()==="gemini" ? <Action theme={t} bordered label="Banana 3 分层编辑" disabled={editing()||running()||preparing()||importing()||!!r}
-        onPress={()=>{assistantOpen.set(false);layersOpen.set(true)}}/>:null}
       {!r && !running() && !preparing() && bound() ? <Action theme={t} compact bordered
         label="核对 MCP 生图申请" onPress={async()=>{
           try {
@@ -2151,14 +2159,37 @@ ${draft.note || "（清空备注）"}`});
       vibeCount: vibeRefs().filter(x => x.enabled).length,
     }));
 
+    if (!props.sample && service() !== "novelai") {
+      return (
+        <View
+          style={{
+            ...glassIslandStyle(t, t.islandRadius, true),
+            width: t.inspectorWidth,
+            marginTop: LAYOUT.topGap,
+            marginRight: LAYOUT.pageMargin,
+            marginBottom: LAYOUT.pageMargin,
+            overflow: "hidden",
+          }}
+        >
+          <View style={{ ...row, justifyContent: "space-between", padding: 12, borderBottomWidth: 1, borderColor: t.edge }}>
+            <Text style={sectionTitleStyle(t)}>图像属性</Text>
+            <Action theme={t} compact bordered label="收起" onPress={() => flowPropsOpen.set(false)} />
+          </View>
+          <Scroll style={{ flex: 1 }} contentStyle={{ padding: 10, paddingBottom: 14 }}>
+            {() => renderPropsTab(t)}
+          </Scroll>
+        </View>
+      );
+    }
+
     return (
       <View
         style={{
-          ...glassIslandStyle(t, 18, !!activeToken() || inspectorTab() === "params"),
+          ...glassIslandStyle(t, t.islandRadius, !!activeToken() || inspectorTab() === "params"),
           width: t.inspectorWidth,
-          marginTop: 10,
-          marginRight: 12,
-          marginBottom: 12,
+          marginTop: LAYOUT.topGap,
+          marginRight: LAYOUT.pageMargin,
+          marginBottom: LAYOUT.pageMargin,
           overflow: "hidden",
         }}
       >
@@ -2448,51 +2479,304 @@ ${draft.note || "（清空备注）"}`});
           )}
         </View>
 
-        {/* Bottom Recent Images Strip (B3, Illustration only) */}
+        {/* Bottom Flow Composer (Nano Banana / GPT Image) or Recent Images Strip (NovelAI) */}
         {section() === "illustration" ? (
-          <View
-            style={{
-              ...island(t, 14),
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              padding: 8,
-              gap: 10,
-            }}
-          >
-            <View style={{ ...row, gap: 7 }}>
-              {(props.sample ? artworks() : []).map(a => {
-                const active = a.id === activeArtId();
+          !props.sample && service() !== "novelai" ? renderFlowComposer(t) : (
+            <View
+              style={{
+                ...island(t, t.radius),
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: 8,
+                gap: 10,
+              }}
+            >
+              <View style={{ ...row, gap: 7 }}>
+                {(props.sample ? artworks() : []).map(a => {
+                  const active = a.id === activeArtId();
+                  return (
+                    <Button
+                      accessibilityLabel={a.name}
+                      onPress={() => { activeArtId.set(a.id); image.set(null); }}
+                      style={{
+                        padding: 2,
+                        borderRadius: t.controlRadius,
+                        borderWidth: 2,
+                        borderColor: active ? t.purple : "transparent",
+                      }}
+                    >
+                      <ArtSwatch variant={a.variant} width={40} height={40} radius={7} />
+                    </Button>
+                  );
+                })}
+              </View>
+              <View style={{ ...row, gap: 8 }}>
+                <View style={{ alignItems: "flex-end" }}>
+                  <Text style={{ fontSize: 12, fontWeight: 600, color: t.ink }}>
+                    {image()?.title ?? (props.sample ? art.name : "未选择作品")}
+                  </Text>
+                  <Text style={{ fontSize: 11, color: t.muted }}>
+                    {history() ? history()!.model : image() || !props.sample ? "此图无可套用参数" : `${MODEL_LABELS[art.model]} · ${art.ratio.replace("x", "×")}`}
+                  </Text>
+                </View>
+                <Action theme={t} compact primary label="套用参数" disabled={props.sample?image()!==null:!history() || !editor.clean() || editing() || running()} onPress={() => props.sample?applyArtParams(art):restoreHistory()} />
+              </View>
+            </View>
+          )
+        ) : null}
+      </View>
+    );
+  }
+
+  // ===== Google Flow-Style Floating Liquid Glass Composer (Nano Banana & GPT Image) =====
+  function renderFlowComposer(t: ThemePalette) {
+    const p = service();
+    const detached = !bound();
+    const chosen = selectedInputs();
+    const current = image();
+    const max = referenceLimit();
+    const locked = preparing() || importing() || running() || !!review();
+    const slotCount = Math.min(max, Math.max(2, (chosen.at(-1)?.slot ?? -1) + 2));
+    const gap = chosen.findIndex((a, i) => a.slot !== i);
+    const nextSlot = gap < 0 ? chosen.length : gap;
+    const promptValue = () => detached ? localText().positive : (editor.state()?.text.positive ?? "");
+    const setPromptValue = (value: string) => {
+      if (detached) {
+        localText.update(d => ({ ...d, positive: value }));
+        ephemeral.add(selectedModel());
+      } else {
+        editor.input("positive", value);
+      }
+    };
+    const insertSlotRef = (name: string) => {
+      const cur = promptValue();
+      setPromptValue(cur ? `${cur} ${name}` : name);
+    };
+    const paramSummary = p === "gemini"
+      ? `${googleAspect()}${selectedModel() !== "gemini-2.5-flash-image" ? " · " + googleSize() : ""}`
+      : `${gptSize()} · ${gptQuality()} · ${gptFormat()}`;
+
+    return (
+      <Scroll
+        testID="flow-composer"
+        contentStyle={{ gap: 8, padding: 2 }}
+        style={{ width: "100%", maxWidth: 800, alignSelf: "center", maxHeight: "82%", flexShrink: 1 }}
+      >
+        {/* Inline Parameter Popover docked right above Flow Composer */}
+        {flowParamsOpen() ? (
+          <View style={{ ...glassIslandStyle(t, t.islandRadius, true), padding: 12, gap: 8 }}>
+            <View style={{ ...row, justifyContent: "space-between" }}>
+              <Text style={sectionTitleStyle(t)}>{`${serviceNames[p]} · 生成参数`}</Text>
+              <Action theme={t} compact bordered label="收起" onPress={() => flowParamsOpen.set(false)} />
+            </View>
+            {liveParams(t)}
+          </View>
+        ) : null}
+
+        {/* Main Floating Liquid Glass Flow Composer Bar */}
+        <View
+          onFileDrop={({ uris }) => void dropReferences(uris, nextSlot)}
+          style={{
+            ...glassIslandStyle(t, t.islandRadius, true),
+            padding: 10,
+            gap: 8,
+          }}
+        >
+          {/* Row 1: Inline Reference Filmstrip (no separate tab) */}
+          <View style={{ ...row, justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
+            <View style={{ ...row, flexWrap: "wrap", gap: 6, flex: 1 }}>
+              {Array.from({ length: slotCount }, (_, i) => {
+                const item = chosen.find(a => a.slot === i);
+                const label = slotName(i);
                 return (
-                  <Button
-                    accessibilityLabel={a.name}
-                    onPress={() => { activeArtId.set(a.id); image.set(null); }}
+                  <View
+                    testID={"reference-slot-" + i}
+                    accessibilityLabel={label}
+                    onFileDrop={({ uris }) => void dropReferences(uris, i)}
                     style={{
-                      padding: 2,
-                      borderRadius: 10,
-                      borderWidth: 2,
-                      borderColor: active ? t.purple : "transparent",
+                      ...row,
+                      height: 40,
+                      paddingHorizontal: item ? 5 : 10,
+                      gap: 6,
+                      borderRadius: t.controlRadius,
+                      borderWidth: 1,
+                      borderColor: item ? t.purple : t.edge,
+                      backgroundColor: item ? t.tint : t.inputBg,
                     }}
                   >
-                    <ArtSwatch variant={a.variant} width={40} height={40} radius={7} />
-                  </Button>
+                    {item ? (
+                      <>
+                        {item.thumbnail ? (
+                          <Image
+                            src={item.thumbnail}
+                            accessibilityLabel={item.title}
+                            style={{ width: 28, height: 28, borderRadius: 6, objectFit: "cover" }}
+                          />
+                        ) : null}
+                        <Button
+                          disabled={locked || editing()}
+                          accessibilityLabel={`插入 ${label}`}
+                          onPress={() => insertSlotRef(label)}
+                          style={{ paddingHorizontal: 2 }}
+                        >
+                          <Text style={{ fontSize: 11.5, fontWeight: 600, color: t.purple }}>{label}</Text>
+                        </Button>
+                        <Button
+                          accessibilityLabel={`移除 ${label}`}
+                          disabled={locked}
+                          onPress={() => {
+                            selectedInputs.update(l => l.filter(a => a.id !== item.id));
+                            importNote.set("");
+                          }}
+                          style={{ paddingHorizontal: 4, paddingVertical: 2, borderRadius: 999 }}
+                          hoverStyle={{ backgroundColor: t.wash }}
+                        >
+                          <Text style={{ fontSize: 11, color: t.muted }}>×</Text>
+                        </Button>
+                      </>
+                    ) : (
+                      <Text style={{ fontSize: 11.5, color: t.muted }}>{`+ ${label}`}</Text>
+                    )}
+                  </View>
                 );
               })}
             </View>
-            <View style={{ ...row, gap: 8 }}>
-              <View style={{ alignItems: "flex-end" }}>
-                <Text style={{ fontSize: 12, fontWeight: 600, color: t.ink }}>
-                  {image()?.title ?? (props.sample ? art.name : "未选择作品")}
-                </Text>
-                <Text style={{ fontSize: 11, color: t.muted }}>
-                  {history() ? history()!.model : image() || !props.sample ? "此图无可套用参数" : `${MODEL_LABELS[art.model]} · ${art.ratio.replace("x", "×")}`}
-                </Text>
-              </View>
-              <Action theme={t} compact primary label="套用参数" disabled={props.sample?image()!==null:!history() || !editor.clean() || editing() || running()} onPress={() => props.sample?applyArtParams(art):restoreHistory()} />
+
+            <View style={{ ...row, gap: 5 }}>
+              <Text style={{ fontSize: 11, color: t.muted, fontVariant: ["tabular-nums"] }}>{`${chosen.length}/${max}`}</Text>
+              {p === "gemini" ? (
+                <Action theme={t} compact bordered label="Banana 3 分层编辑" disabled={editing() || locked}
+                  onPress={() => { assistantOpen.set(false); layersOpen.set(true); }} />
+              ) : null}
+              <Action
+                theme={t}
+                compact
+                bordered
+                label="编辑当前画布"
+                accessibilityLabel="加入当前画布图片"
+                disabled={locked || !current?.assetId || chosen.some(a => a.id === current.assetId) || chosen.length >= max}
+                onPress={() => {
+                  const c = image();
+                  if (c?.assetId && !selectedInputs().some(a => a.id === c.assetId) && selectedInputs().length < max) {
+                    selectedInputs.update(l => {
+                      const gap = l.findIndex((a, idx) => a.slot !== idx);
+                      return [...l, { slot: gap < 0 ? l.length : gap, id: c.assetId!, title: c.title, thumbnail: c.thumbnail }].sort((a, b) => a.slot - b.slot);
+                    });
+                  }
+                }}
+              />
+              <Action
+                theme={t}
+                compact
+                bordered
+                label="从图库选图" disabled={locked}
+                onPress={() => { scope++; review.set(null); section.set("outputs"); }}
+              />
             </View>
           </View>
-        ) : null}
-      </View>
+
+          {importNote() ? <Text style={{ fontSize: 11, color: t.alert }}>{importNote()}</Text> : null}
+
+          {/* Row 2: Natural-Language Edit & Generation Input */}
+          <Input
+            multiline
+            testID={detached ? "model-draft-positive" : "positive"}
+            accessibilityLabel="创作描述"
+            readonly={editor.busy()}
+            value={promptValue()}
+            placeholder="描述想画的画面，或直接对图一说修改指令（支持直接拖入参考图）…"
+            onCompositionChange={({ composing }) => detached ? drafting.set(composing) : editor.compose("positive", composing)}
+            onChange={({ value }) => setPromptValue(value)}
+            style={{
+              ...inputFieldStyle(t, true),
+              minHeight: 54,
+              lineHeight: 20,
+            }}
+          />
+
+          {/* Compact Sync / Conflict Strip (replaces bulky detached warning block) */}
+          {detached ? (
+            <View style={{ ...row, justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
+              <View style={{ ...row, gap: 6, flex: 1 }}>
+                <StatusBadge theme={t} label="临时草稿" tone="accent" />
+                <Text style={{ fontSize: 11, color: t.muted, flex: 1 }}>载入项目后可与助手、CLI 协同编辑并撤销</Text>
+              </View>
+              {bindVersion() !== editor.state()?.head.version ? (
+                <Action
+                  theme={t}
+                  compact
+                  bordered
+                  label="重新核对当前项目版本"
+                  disabled={!editor.clean() || drafting()}
+                  onPress={() => { if (editor.clean()) bindVersion.set(editor.state()!.head.version); }}
+                />
+              ) : (
+                <Action
+                  theme={t}
+                  compact
+                  bordered
+                  label="将本模型草稿载入项目"
+                  disabled={!editor.clean() || drafting() || !localText().positive.trim()}
+                  onPress={async () => {
+                    const model = selectedModel(), d = { ...localText() };
+                    if (await editor.activate(bindVersion(), d.positive, "") && model === selectedModel()) {
+                      boundModel.set(model); restorePending.set(false); ephemeral.delete(model);
+                    }
+                  }}
+                />
+              )}
+            </View>
+          ) : editor.state()?.conflicts.includes("positive") ? (
+            <View style={{ ...row, flexWrap: "wrap", gap: 6 }}>
+              <Text style={{ fontSize: 11, color: t.alert, flex: 1 }}>{"外部版本：" + editor.state()!.head.positive}</Text>
+              <Action theme={t} compact bordered label="保留我的" onPress={() => editor.choose("positive", "mine")} />
+              <Action theme={t} compact bordered label="采用外部版本" onPress={() => editor.choose("positive", "theirs")} />
+            </View>
+          ) : null}
+
+          {/* Row 3: Service Switcher + Inline Parameter Pills + Properties Toggle */}
+          <View style={{ ...row, justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
+            <View style={{ ...row, flexWrap: "wrap", gap: 6 }}>
+              <Segmented
+                theme={t}
+                pill
+                value={p}
+                items={(Object.keys(serviceNames) as Service[]).map(s => ({
+                  id: s,
+                  label: serviceNames[s],
+                  disabled: editing() || locked || !editor.clean(),
+                }))}
+                onChange={s => selectProfile(s, selectedModels()[s])}
+              />
+              <Action
+                theme={t}
+                compact
+                pill
+                bordered
+                selected={flowParamsOpen()}
+                accessibilityLabel="参数"
+                label={`参数 · ${paramSummary}`}
+                onPress={() => flowParamsOpen.update(v => !v)}
+              />
+              <Action
+                theme={t}
+                compact
+                pill
+                bordered
+                selected={flowPropsOpen()}
+                accessibilityLabel="属性"
+                label="属性"
+                onPress={() => flowPropsOpen.update(v => !v)}
+              />
+            </View>
+            <Text style={{ fontSize: 11, color: t.muted }}>{selectedModel()}</Text>
+          </View>
+
+          {/* Compact Live Generation Footer */}
+          {liveFooter(t)}
+        </View>
+      </Scroll>
     );
   }
 
@@ -2892,7 +3176,8 @@ ${draft.note || "（清空备注）"}`});
       section() === "materials" ? "outputs" : section() as "illustration" | "comic" | "style" | "outputs";
     const isCanvasWs = section() === "illustration";
     const layerView = isCanvasWs && layersOpen();
-    const showRight = (isCanvasWs && !layerView) || assistantOpen();
+    const isFlowMode = !props.sample && isCanvasWs && service() !== "novelai";
+    const showRight = assistantOpen() || (isCanvasWs && !layerView && (!isFlowMode || flowPropsOpen()));
 
     return (
       <View
@@ -2906,9 +3191,9 @@ ${draft.note || "（清空备注）"}`});
         {/* Floating Centered Liquid Glass Topbar (A1 — NO red/yellow/green window dots) */}
         <View
           style={{
-            ...island(t, 16),
-            marginTop: 10,
-            marginHorizontal: 12,
+            ...island(t, t.islandRadius),
+            marginTop: LAYOUT.topGap,
+            marginHorizontal: LAYOUT.pageMargin,
             height: 46,
             paddingHorizontal: 12,
             flexDirection: "row",
@@ -3108,14 +3393,14 @@ ${draft.note || "（清空备注）"}`});
           >
             <View
               style={{
-                backgroundColor: "#232036",
+                backgroundColor: t.toastBg,
                 paddingHorizontal: 14,
                 paddingVertical: 7,
                 borderRadius: 999,
                 boxShadow: "0 10px 26px rgba(0,0,0,0.22)",
               }}
             >
-              <Text style={{ fontSize: 12, color: "#FFFFFF" }}>{toast()}</Text>
+              <Text style={{ fontSize: 12, color: t.toastInk }}>{toast()}</Text>
             </View>
           </View>
         ) : null}

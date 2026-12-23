@@ -1,7 +1,6 @@
 import { cleanup, computed, effect, Image, openUrl, Scroll, type ScrollRef, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
 import { type Card, type Shelf, Studio } from "huige-native";
-import { Action, glassIslandStyle, panelStyle, row, Segmented, THEMES, type ThemePalette } from "./ui";
+import { Action, glassIslandStyle, LAYOUT, pageTitleStyle, panelStyle, row, Segmented, TextField, THEMES, type ThemePalette } from "./ui";
 
 export type Section = "illustration" | "comic" | "style" | "outputs" | "materials";
 
@@ -95,7 +94,7 @@ export function Catalog(props: {
 
   const t = props.theme ?? THEMES.apple;
   return (
-    <View style={{ ...glassIslandStyle(t, 18, isStyle()), flex: 1, margin: 10, padding: 14, gap: 12 }}>
+    <View style={{ ...glassIslandStyle(t, t.islandRadius, isStyle()), flex: 1, marginTop: LAYOUT.topGap, marginHorizontal: LAYOUT.pageMargin, marginBottom: LAYOUT.pageMargin, padding: LAYOUT.pagePad, gap: 12 }}>
       <View style={{ ...row, justifyContent: "space-between", flexWrap: "wrap" }}>
         {assets() ? (
           <View style={{ width: 210 }}>
@@ -111,7 +110,7 @@ export function Catalog(props: {
           </View>
         ) : isStyle() ? (
           <View style={{ ...row, gap: 8 }}>
-            <Text style={{ fontSize: 15, fontWeight: 600, color: t.ink }}>风格实验室</Text>
+            <Text style={pageTitleStyle(t)}>风格实验室</Text>
             <View style={{ width: 240 }}>
               <Segmented
                 theme={t}
@@ -126,24 +125,15 @@ export function Catalog(props: {
             </View>
           </View>
         ) : (
-          <Text style={{ fontSize: 15, fontWeight: 600, color: t.ink }}>分镜备注</Text>
+          <Text style={pageTitleStyle(t)}>分镜备注</Text>
         )}
         <View style={{ ...row, flex: 1, maxWidth: 320 }}>
-          <Input
+          <TextField
+            theme={t}
             accessibilityLabel="筛选"
             placeholder={assets() ? "搜索文件名或标签…" : "筛选画师串风格…"}
             value={search()}
-            style={{
-              flex: 1,
-              height: 32,
-              paddingHorizontal: 10,
-              backgroundColor: t.inputBg,
-              borderWidth: 1,
-              borderColor: t.edge,
-              borderRadius: 9,
-              color: t.ink,
-              fontSize: 12.5,
-            }}
+            style={{ flex: 1 }}
             onChange={({ value }) => { search.set(value); offset.set(0); }}
           />
           <Action theme={t} bordered label="刷新" onPress={() => {
@@ -160,7 +150,7 @@ export function Catalog(props: {
             justifyContent: "space-between",
             paddingHorizontal: 10,
             paddingVertical: 7,
-            borderRadius: 11,
+            borderRadius: t.controlRadius,
             backgroundColor: t.tint,
             borderWidth: 1,
             borderColor: t.edge,
@@ -198,7 +188,7 @@ export function Catalog(props: {
                 <View
                   style={{
                     height: 128,
-                    borderRadius: 9,
+                    borderRadius: t.controlRadius,
                     overflow: "hidden",
                     backgroundColor: t.wash,
                     alignItems: "center",

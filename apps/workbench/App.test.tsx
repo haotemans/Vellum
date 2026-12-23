@@ -300,10 +300,26 @@ test("unsupported NAI references and malformed seeds stop before submission", ()
   }
 });
 
-test("parameter tab stays open across model and size changes", async () => {
+test("Flow restores properties after leaving the Banana layer editor", async () => {
+  const app = await open("./tests/InspectorHarness.tsx", { width: 980, height: 588, platform: "windows" });
+  await app.waitUntil(() => app.enabled("label:Nano Banana"));
+  await app.press("label:Nano Banana");
+  await app.press("label:属性");
+  await app.waitFor("text:图像属性");
+  await app.press("label:Banana 3 分层编辑");
+  await app.waitFor("label:返回插画");
+  expect(app.shows("text:图像属性")).toBe(false);
+  await app.press("label:返回插画");
+  await app.waitFor("text:图像属性");
+  await app.press("label:GPT Image");
+  expect(app.shows("label:Banana 3 分层编辑")).toBe(false);
+});
+
+test("parameter popover stays open across model and size changes in Flow composer", async () => {
   const app = await open("./tests/InspectorHarness.tsx", { width: 1240, height: 860, platform: "windows" });
   await app.waitUntil(() => app.enabled("label:Nano Banana"));
   await app.press("label:Nano Banana");
+  await app.waitFor("flow-composer");
   await app.press("label:参数");
   await app.press("label:gemini-nano-banana-3");
   await app.waitFor("label:4K");
@@ -315,7 +331,6 @@ test("parameter tab stays open across model and size changes", async () => {
   expect(app.shows("label:4K")).toBe(false);
   await app.press("label:GPT Image");
   await app.waitFor("text:输出格式");
-  await app.press("label:提示词");
   await app.waitFor("model-draft-positive");
 });
 
@@ -465,11 +480,11 @@ test("relay drafts stay separate and changing destinations clears unsaved keys",
   expect(app.value("image-base-url")).toBe("https://relay.invalid");
 });
 
-test("detached illustration agent opens and reference slots reject missing files", async () => {
+test("detached illustration agent opens and Flow reference slots reject missing files", async () => {
   const app = await open("./tests/InspectorHarness.tsx", {width:1240,height:840,platform:"windows"});
   await app.waitUntil(() => app.enabled("label:Nano Banana"));
   await app.press("label:Nano Banana");
-  await app.press("label:参考图");
+  await app.waitFor("flow-composer");
   await app.waitFor("reference-slot-0");
   expect(app.shows("reference-slot-1")).toBe(true);
   await app.dropFiles("reference-slot-0", ["file:///missing-huige-test-xyz.png"]);

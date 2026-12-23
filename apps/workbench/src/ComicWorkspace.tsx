@@ -1,7 +1,6 @@
 import { cleanup, effect, keymap, Scroll, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
 import type { ComicMutation, ComicShot, ComicState, Studio } from "huige-native";
-import { Action, glassIslandStyle, row, type ThemePalette } from "./ui";
+import { Action, glassIslandStyle, LAYOUT, ListItem, row, sectionTitleStyle, TextField, type ThemePalette } from "./ui";
 
 /** An empty project starts empty. Drafts never adopt a new revision silently. */
 export function ComicWorkspace(props: {
@@ -78,53 +77,53 @@ export function ComicWorkspace(props: {
   cleanup(() => { unbindNew(); unbindSave(); });
   const target = () => head()?.bubbles[bubble()];
   return (
-    <View testID="comic-workspace" style={{ flex: 1, minWidth: 0, flexDirection: "row", padding: 10, gap: 9 }}>
-      <View style={{ ...glassIslandStyle(t), width: 154, minWidth: 100, flexShrink: 1, padding: 8, gap: 6 }}>
-        <Text style={{fontSize:13,fontWeight:600,color:t.ink}}>分镜</Text>
-        <Action theme={t} compact primary label="+ 分镜" disabled={!clean()} onPress={() => void change({action:"add_panel"})}/>
+    <View testID="comic-workspace" style={{ flex: 1, minWidth: 0, flexDirection: "row", paddingTop: LAYOUT.topGap, paddingHorizontal: LAYOUT.pageMargin, paddingBottom: LAYOUT.pageMargin, gap: LAYOUT.islandGap }}>
+      <View style={{ ...glassIslandStyle(t), width: 168, minWidth: 100, flexShrink: 1, padding: 10, gap: 8 }}>
+        <Text style={sectionTitleStyle(t)}>分镜</Text>
+        <Action theme={t} compact primary pill label="+ 分镜" disabled={!clean()} onPress={() => void change({action:"add_panel"})}/>
         <View style={{...row,flexWrap:"wrap"}}>
-          <Action theme={t} compact label="上一幕" disabled={!clean() || (head()?.shots[0]?.scene ?? 1) < 2} onPress={() => goScene(-1)}/>
-          <Action theme={t} compact label="下一幕" disabled={!clean() || (head()?.shots[0]?.scene ?? 1) >= (head()?.scenes.length ?? 0)} onPress={() => goScene(1)}/>
+          <Action theme={t} compact bordered label="上一幕" disabled={!clean() || (head()?.shots[0]?.scene ?? 1) < 2} onPress={() => goScene(-1)}/>
+          <Action theme={t} compact bordered label="下一幕" disabled={!clean() || (head()?.shots[0]?.scene ?? 1) >= (head()?.scenes.length ?? 0)} onPress={() => goScene(1)}/>
         </View>
         <Scroll style={{flex:1}} contentStyle={{gap:4}}>
-          {() => (head()?.shots ?? []).map(s => <Action theme={t} compact
+          {() => (head()?.shots ?? []).map(s => <ListItem theme={t}
             label={`第 ${s.scene} 幕 · 分镜 ${s.panel}`} selected={head()?.activeId === s.id}
             disabled={!clean()} onPress={() => select(s)}/>)}
         </Scroll>
       </View>
-      <View testID="comic-center" style={{ flex:1,minWidth:120,padding:10,gap:8 }}>
+      <View testID="comic-center" style={{ ...glassIslandStyle(t, t.islandRadius, true), flex:1,minWidth:120,padding:12,gap:10 }}>
         {() => {
           const active = shot();
           const title = active
             ? `第 ${active.scene} 幕 · 分镜 ${active.panel} · 对白布局`
             : head()?.shots.length ? "请选择分镜"
             : head() ? "尚无分镜，点击「+ 分镜」开始创作" : "正在读取分镜…";
-          return <Text testID="comic-canvas-title" style={{fontSize:13,fontWeight:600,color:t.ink}}>{title}</Text>;
+          return <Text testID="comic-canvas-title" style={sectionTitleStyle(t)}>{title}</Text>;
         }}
-        <View style={{flex:1,minWidth:0,minHeight:100,backgroundColor:t.paper,borderWidth:1,borderColor:t.edge,borderRadius:10,position:"relative",overflow:"hidden"}}>
-          {() => (head()?.bubbles ?? []).map((b,i) => <View style={{position:"absolute",left:`${b.x / 10}%`,top:`${b.y / 10}%`,width:`${b.w / 10}%`,backgroundColor:t.cardBg,borderRadius:12,borderWidth:1,borderColor:bubble()===i?t.purple:t.edge,padding:6}}>
+        <View style={{flex:1,minWidth:0,minHeight:100,backgroundColor:t.paper,borderWidth:1,borderColor:t.edge,borderRadius:t.radius,position:"relative",overflow:"hidden"}}>
+          {() => (head()?.bubbles ?? []).map((b,i) => <View style={{position:"absolute",left:`${b.x / 10}%`,top:`${b.y / 10}%`,width:`${b.w / 10}%`,backgroundColor:t.cardBg,borderRadius:t.controlRadius,borderWidth:1,borderColor:bubble()===i?t.purple:t.edge,padding:6}}>
             <Text style={{fontSize:13,color:t.ink}}>{b.text}</Text>
           </View>)}
         </View>
         {() => (error() || incoming()) ? <Text style={{fontSize:12,color:t.alert}}>{incoming() ? "其他端已更新。草稿保留；请先复制需要的内容，再载入新版本。" : error()}</Text> : null}
       </View>
-      {!props.hideInspector ? <Scroll testID="comic-inspector" style={{...glassIslandStyle(t),width:256,minWidth:120,flexShrink:1}} contentStyle={{padding:12,gap:8}}>
-        <Text style={{fontSize:13,fontWeight:600,color:t.ink}}>镜头备注</Text>
-        <Input testID="comic-note" accessibilityLabel="分镜备注" multiline value={note()}
+      {!props.hideInspector ? <Scroll testID="comic-inspector" style={{...glassIslandStyle(t),width:264,minWidth:120,flexShrink:1}} contentStyle={{padding:12,gap:9}}>
+        <Text style={sectionTitleStyle(t)}>镜头备注</Text>
+        <TextField theme={t} testID="comic-note" accessibilityLabel="分镜备注" multiline value={note()}
           disabled={!shot() || busy() || !!bubbleText()} onCompositionChange={({composing:c})=>composing.set(c)}
           onChange={({value})=>note.set(value)} placeholder="镜头、动作、构图…"
-          style={{minHeight:102,padding:8,backgroundColor:t.inputBg,color:t.ink}}/>
+          style={{minHeight:102}}/>
         <View style={{...row,flexWrap:"wrap"}}>
           <Action theme={t} compact primary label="保存备注" disabled={!shot() || busy() || composing() || !!incoming() || !!bubbleText() || note()===head()?.note}
             onPress={()=>void change({action:"save_note",shot:shot(),text:note()})}/>
-          <Action theme={t} compact label="放弃草稿并载入" disabled={busy() || composing() || (!dirty() && !incoming())} onPress={discard}/>
+          <Action theme={t} compact bordered label="放弃草稿并载入" disabled={busy() || composing() || (!dirty() && !incoming())} onPress={discard}/>
         </View>
-        <Text style={{fontSize:13,fontWeight:600,color:t.ink}}>对白气泡</Text>
-        <Input accessibilityLabel="新气泡对白" value={bubbleText()} disabled={!shot() || busy() || note()!==head()?.note}
+        <Text style={sectionTitleStyle(t)}>对白气泡</Text>
+        <TextField theme={t} accessibilityLabel="新气泡对白" value={bubbleText()} disabled={!shot() || busy() || note()!==head()?.note}
           onCompositionChange={({composing:c})=>composing.set(c)} onChange={({value})=>bubbleText.set(value)} placeholder="输入对白，不改动镜头备注"/>
         <Action theme={t} compact bordered label="添加气泡" disabled={!shot() || busy() || composing() || !!incoming() || !bubbleText().trim() || (head()?.bubbles.length ?? 0)>=8}
           onPress={()=>void change({action:"add_bubble",shot:shot(),text:bubbleText()})}/>
-        {() => (head()?.bubbles ?? []).map((b,i)=><Action theme={t} compact selected={bubble()===i} label={`${i+1} · ${b.text.slice(0,20)}`}
+        {() => (head()?.bubbles ?? []).map((b,i)=><ListItem theme={t} selected={bubble()===i} label={`${i+1} · ${b.text.slice(0,20)}`}
           onPress={()=>bubble.set(i)}/>)}
         <View style={{...row,flexWrap:"wrap"}}>
           <Action theme={t} compact bordered label="上移" disabled={!clean() || !target() || target()!.y===0} onPress={()=>void change({action:"bubble_up",shot:shot(),bubble:bubble()})}/>

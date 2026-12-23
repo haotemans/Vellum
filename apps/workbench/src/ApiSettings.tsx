@@ -1,6 +1,6 @@
 import { cleanup, computed, Scroll, signal, Text, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
-import { Button, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import {
   type ApiSettingsSnapshot,
   type ChatApiView,
@@ -9,7 +9,7 @@ import {
 } from "huige-native";
 import { serviceNames, type Service } from "./liveGeneration";
 import { clearStyleCache } from "./Shelf";
-import { IosSwitch, Action, glassIslandStyle, panelStyle, row, type ThemePalette } from "./ui";
+import { IosSwitch, Action, glassIslandStyle, inputFieldStyle, LAYOUT, ListItem, pageTitleStyle, panelStyle, row, StatusBadge, type ThemePalette } from "./ui";
 
 export type SettingsSection = Service | "chat" | "compat" | "storage";
 
@@ -158,33 +158,12 @@ export function ApiSettings(props: {
   }
 
   const inputStyle = {
-    height: 36,
-    paddingHorizontal: 10,
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: t.edge,
-    backgroundColor: t.inputBg,
-    fontSize: 12.5,
-    color: t.ink,
+    ...inputFieldStyle(t),
+    height: 34,
   };
 
   function statusPill(configured: boolean) {
-    return (
-      <View
-        style={{
-          paddingHorizontal: 9,
-          paddingVertical: 3,
-          borderRadius: 999,
-          backgroundColor: configured ? t.okBg : t.alertBg,
-          borderWidth: 1,
-          borderColor: configured ? "rgba(30, 122, 80, 0.22)" : t.alertEdge,
-        }}
-      >
-        <Text style={{ fontSize: 11, fontWeight: 600, color: configured ? t.ok : t.alert }}>
-          {configured ? "已配置" : "待配置"}
-        </Text>
-      </View>
-    );
+    return <StatusBadge theme={t} label={configured ? "已配置" : "待配置"} tone={configured ? "ok" : "alert"} dot />;
   }
 
   function navItem(
@@ -195,45 +174,16 @@ export function ApiSettings(props: {
   ) {
     const selected = computed(() => active() === id);
     return (
-      <Button
+      <ListItem
+        theme={t}
+        label={label}
         accessibilityLabel={accessibilityLabel}
         selected={selected()}
         disabled={busy()}
+        dotColor={configured !== undefined ? (configured ? t.ok : t.muted) : undefined}
+        dotOpacity={configured ? 1 : 0.45}
         onPress={() => selectSection(id)}
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          paddingHorizontal: 10,
-          paddingVertical: 8,
-          borderRadius: 10,
-          borderWidth: 1,
-          borderColor: selected() ? t.purple : "transparent",
-          backgroundColor: selected() ? t.tint : "transparent",
-          gap: 8,
-        }}
-      >
-        <Text
-          style={{
-            fontSize: 12.5,
-            fontWeight: selected() ? 600 : 500,
-            color: selected() ? t.purple : t.ink,
-          }}
-        >
-          {label}
-        </Text>
-        {configured !== undefined ? (
-          <View
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: 99,
-              backgroundColor: configured ? t.ok : t.muted,
-              opacity: configured ? 1 : 0.45,
-            }}
-          />
-        ) : null}
-      </Button>
+      />
     );
   }
 
@@ -638,22 +588,22 @@ export function ApiSettings(props: {
         flex: 1,
         minHeight: 0,
         flexDirection: "row",
-        marginTop: 10,
-        marginHorizontal: 12,
-        marginBottom: 12,
-        gap: 12,
+        marginTop: LAYOUT.topGap,
+        marginHorizontal: LAYOUT.pageMargin,
+        marginBottom: LAYOUT.pageMargin,
+        gap: LAYOUT.islandGap,
       }}
     >
       {/* Left Navigation Column */}
       <View
         style={{
-          ...glassIslandStyle(t, 18, true),
+          ...glassIslandStyle(t, t.islandRadius, true),
           width: 200,
           overflow: "hidden",
         }}
       >
-        <View style={{ padding: 14, borderBottomWidth: 1, borderColor: t.edge, gap: 4 }}>
-          <Text style={{ fontSize: 14.5, fontWeight: 600, color: t.ink }}>配置设置</Text>
+        <View style={{ padding: LAYOUT.pagePad, borderBottomWidth: 1, borderColor: t.edge, gap: 4 }}>
+          <Text style={pageTitleStyle(t)}>配置设置</Text>
           <Text style={{ fontSize: 11, color: t.muted }}>
             {props.snapshot?.storageLabel ?? "读取本机配置中…"}
           </Text>
@@ -700,7 +650,7 @@ export function ApiSettings(props: {
       {/* Right Settings Form Column */}
       <View
         style={{
-          ...glassIslandStyle(t, 18, true),
+          ...glassIslandStyle(t, t.islandRadius, true),
           flex: 1,
           minWidth: 0,
           overflow: "hidden",

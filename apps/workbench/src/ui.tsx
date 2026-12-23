@@ -1,7 +1,14 @@
 import { computed, Image, Text, View, type ImageAsset, type ViewStyle } from "nsh";
-import { Button, Slider, Switch, Tooltip } from "nsh/base";
+import { Button, Input, Slider, Switch, Tooltip } from "nsh/base";
 
 export type ThemeId = "apple" | "sony" | "muji" | "linear";
+
+export const LAYOUT = {
+  pageMargin: 12,
+  topGap: 10,
+  islandGap: 10,
+  pagePad: 14,
+} as const;
 
 export interface ThemePalette {
   id: ThemeId;
@@ -40,10 +47,17 @@ export interface ThemePalette {
   alertEdge: string;
   ok: string;
   okBg: string;
+  okEdge: string;
+  statusOk: string;
+  statusWarn: string;
+  toastBg: string;
+  toastInk: string;
   swatchGrad: string;
   inspectorWidth: number;
   cardPad: number;
+  islandRadius: number;
   radius: number;
+  controlRadius: number;
 }
 
 export const THEMES: Record<ThemeId, ThemePalette> = {
@@ -85,10 +99,17 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
     alertEdge: "rgba(243, 212, 176, 0.92)",
     ok: "#1E7A50",
     okBg: "rgba(236, 253, 243, 0.92)",
+    okEdge: "rgba(30, 122, 80, 0.24)",
+    statusOk: "#10B981",
+    statusWarn: "#F59E0B",
+    toastBg: "rgba(35, 32, 54, 0.94)",
+    toastInk: "#FFFFFF",
     swatchGrad: "linear-gradient(135deg, #E2E9F5 0%, #F2DFEA 50%, #EAE7FA 100%)",
     inspectorWidth: 336,
     cardPad: 10,
+    islandRadius: 18,
     radius: 14,
+    controlRadius: 10,
   },
   sony: {
     id: "sony",
@@ -127,10 +148,17 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
     alertEdge: "rgba(245, 158, 11, 0.42)",
     ok: "#34D399",
     okBg: "rgba(16, 185, 129, 0.20)",
+    okEdge: "rgba(52, 211, 153, 0.34)",
+    statusOk: "#34D399",
+    statusWarn: "#FBBF24",
+    toastBg: "rgba(242, 244, 248, 0.94)",
+    toastInk: "#11131A",
     swatchGrad: "linear-gradient(135deg, #121828 0%, #1F2538 50%, #142530 100%)",
     inspectorWidth: 336,
     cardPad: 10,
+    islandRadius: 16,
     radius: 12,
+    controlRadius: 9,
   },
   muji: {
     id: "muji",
@@ -169,10 +197,17 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
     alertEdge: "rgba(240, 196, 160, 0.90)",
     ok: "#2B7A54",
     okBg: "rgba(236, 250, 242, 0.92)",
+    okEdge: "rgba(43, 122, 84, 0.26)",
+    statusOk: "#2B7A54",
+    statusWarn: "#D97706",
+    toastBg: "rgba(44, 38, 32, 0.94)",
+    toastInk: "#FFFDF9",
     swatchGrad: "linear-gradient(135deg, #F6EAD6 0%, #F1DDD3 50%, #EAECE2 100%)",
     inspectorWidth: 340,
     cardPad: 11,
+    islandRadius: 18,
     radius: 16,
+    controlRadius: 11,
   },
   linear: {
     id: "linear",
@@ -211,10 +246,17 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
     alertEdge: "rgba(253, 186, 116, 0.85)",
     ok: "#15803D",
     okBg: "rgba(240, 253, 244, 0.94)",
+    okEdge: "rgba(21, 128, 61, 0.24)",
+    statusOk: "#16A34A",
+    statusWarn: "#D97706",
+    toastBg: "rgba(17, 24, 39, 0.94)",
+    toastInk: "#FFFFFF",
     swatchGrad: "linear-gradient(135deg, #E3EEFC 0%, #ECE8FB 50%, #E2F4F8 100%)",
     inspectorWidth: 316,
     cardPad: 9,
+    islandRadius: 14,
     radius: 10,
+    controlRadius: 8,
   },
 };
 
@@ -223,7 +265,7 @@ export const colors = {
   purple: "#6858DC", tint: "rgba(104, 88, 220, 0.13)", wash: "#F5F5F7", alert: "#925016",
 };
 
-export function glassIslandStyle(t: ThemePalette, radius = 18, flat = false): ViewStyle {
+export function glassIslandStyle(t: ThemePalette, radius = t.islandRadius, flat = false): ViewStyle {
   return {
     // Overlapping backdrop filters expand a thumb's dirty region across the window.
     backgroundColor: flat ? t.glassStrong : t.glass,
@@ -233,6 +275,31 @@ export function glassIslandStyle(t: ThemePalette, radius = 18, flat = false): Vi
     borderColor: t.glassBorder,
     borderRadius: radius,
     boxShadow: t.glassShadow,
+  };
+}
+
+export function pageTitleStyle(t: ThemePalette) {
+  return { fontSize: 15, fontWeight: 600 as const, color: t.ink };
+}
+
+export function sectionTitleStyle(t: ThemePalette) {
+  return { fontSize: 13, fontWeight: 600 as const, color: t.ink };
+}
+
+export function mutedTextStyle(t: ThemePalette) {
+  return { fontSize: 11.5, color: t.muted };
+}
+
+export function inputFieldStyle(t: ThemePalette, multiline = false) {
+  return {
+    ...(multiline ? { paddingVertical: 8 } : { height: 32 }),
+    paddingHorizontal: 10,
+    borderRadius: t.controlRadius,
+    borderWidth: 1,
+    borderColor: t.edge,
+    backgroundColor: t.inputBg,
+    fontSize: 12.5,
+    color: t.ink,
   };
 }
 
@@ -259,15 +326,152 @@ export function hintTooltip(text: string, t: ThemePalette = THEMES.apple) {
   return (
     <Tooltip
       style={{
-        backgroundColor: t.dark ? "#1E2230" : "#232036",
+        backgroundColor: t.toastBg,
         paddingHorizontal: 8,
         paddingVertical: 4,
-        borderRadius: 7,
+        borderRadius: Math.max(6, t.controlRadius - 2),
         boxShadow: "0 4px 12px rgba(0, 0, 0, 0.20)",
       }}
     >
-      <Text style={{ fontSize: 11.5, color: "#FFFFFF" }}>{text}</Text>
+      <Text style={{ fontSize: 11.5, color: t.toastInk }}>{text}</Text>
     </Tooltip>
+  );
+}
+
+export function StatusBadge(props: {
+  theme: ThemePalette;
+  label: string;
+  tone?: "ok" | "alert" | "accent" | "neutral";
+  dot?: boolean;
+}) {
+  const t = props.theme;
+  const tone = props.tone ?? "neutral";
+  const bg = tone === "ok" ? t.okBg : tone === "alert" ? t.alertBg : tone === "accent" ? t.tint : t.wash;
+  const border = tone === "ok" ? t.okEdge : tone === "alert" ? t.alertEdge : tone === "accent" ? t.edge : t.edge;
+  const fg = tone === "ok" ? t.ok : tone === "alert" ? t.alert : tone === "accent" ? t.purple : t.inkSoft;
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 5,
+        paddingHorizontal: 9,
+        paddingVertical: 3,
+        borderRadius: 999,
+        backgroundColor: bg,
+        borderWidth: 1,
+        borderColor: border,
+      }}
+    >
+      {props.dot ? (
+        <View style={{ width: 6, height: 6, borderRadius: 99, backgroundColor: fg }} />
+      ) : null}
+      <Text style={{ fontSize: 11, fontWeight: 600, color: fg }}>{props.label}</Text>
+    </View>
+  );
+}
+
+export function ListItem(props: {
+  theme: ThemePalette;
+  label: string;
+  accessibilityLabel?: string;
+  selected?: boolean;
+  disabled?: boolean;
+  meta?: string;
+  dotColor?: string;
+  dotOpacity?: number;
+  onPress: () => void;
+}) {
+  const t = props.theme;
+  return (
+    <Button
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      selected={props.selected}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        paddingHorizontal: 10,
+        paddingVertical: 7,
+        borderRadius: t.controlRadius,
+        borderWidth: 1,
+        borderColor: props.selected ? t.purple : "transparent",
+        backgroundColor: props.selected ? t.tint : "transparent",
+        gap: 8,
+      }}
+      hoverStyle={{ backgroundColor: props.selected ? t.tint : t.wash }}
+      disabledStyle={{ opacity: 0.42 }}
+    >
+      <Text
+        style={{
+          flex: 1,
+          fontSize: 12.5,
+          fontWeight: props.selected ? 600 : 500,
+          color: props.selected ? t.purple : t.ink,
+        }}
+      >
+        {props.label}
+      </Text>
+      {props.meta ? (
+        <Text style={{ fontSize: 11, color: props.selected ? t.purple : t.muted, fontVariant: ["tabular-nums"] }}>
+          {props.meta}
+        </Text>
+      ) : null}
+      {props.dotColor ? (
+        <View
+          style={{
+            width: 7,
+            height: 7,
+            borderRadius: 99,
+            backgroundColor: props.dotColor,
+            opacity: props.dotOpacity ?? 1,
+          }}
+        />
+      ) : null}
+    </Button>
+  );
+}
+
+export function TextField(props: {
+  theme: ThemePalette;
+  testID?: string;
+  accessibilityLabel: string;
+  value: string;
+  placeholder?: string;
+  multiline?: boolean;
+  disabled?: boolean;
+  readonly?: boolean;
+  masked?: boolean;
+  autoCorrect?: boolean;
+  autoCapitalize?: "none" | "sentences" | "words" | "characters";
+  selectTextOnFocus?: boolean;
+  style?: ViewStyle;
+  onChange: (event: { value: string }) => void;
+  onSubmit?: () => void;
+  onBlur?: () => void;
+  onCompositionChange?: (event: { composing: boolean }) => void;
+}) {
+  return (
+    <Input
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel}
+      value={props.value}
+      placeholder={props.placeholder}
+      multiline={props.multiline}
+      disabled={props.disabled}
+      readonly={props.readonly}
+      masked={props.masked}
+      autoCorrect={props.autoCorrect}
+      autoCapitalize={props.autoCapitalize}
+      selectTextOnFocus={props.selectTextOnFocus}
+      onChange={props.onChange}
+      onSubmit={props.onSubmit}
+      onBlur={props.onBlur}
+      onCompositionChange={props.onCompositionChange}
+      style={{ ...inputFieldStyle(props.theme, props.multiline), ...props.style }}
+    />
   );
 }
 
@@ -299,7 +503,7 @@ export function Action(props: {
         paddingHorizontal: props.icon ? 6 : props.compact ? 8 : 11,
         alignItems: "center",
         justifyContent: "center",
-        borderRadius: props.pill ? 999 : props.compact ? 7 : 10,
+        borderRadius: props.pill ? 999 : props.compact ? Math.max(6, t.controlRadius - 2) : t.controlRadius,
         borderWidth: 1,
         borderColor: props.primary
           ? "transparent"
