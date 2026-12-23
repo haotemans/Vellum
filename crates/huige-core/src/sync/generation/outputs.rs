@@ -45,6 +45,7 @@ pub(super) fn normalize_details(raw: &str) -> Result<String> {
     let object = value.as_object().ok_or_else(invalid)?;
     for (k, v) in object {
         let ok = match k.as_str() {
+            "source" => matches!(v.as_str(), Some("gui" | "assistant" | "mcp")),
             "service" | "channel" | "image_size" | "aspect_ratio" | "quality" | "output_format"
             | "sampler" | "noise_schedule" => v.is_null() || v.as_str().is_some_and(safe_word),
             "width" | "height" | "steps" | "seed" => {
@@ -88,6 +89,25 @@ pub(super) fn normalize_details(raw: &str) -> Result<String> {
         }
     }
     serde_json::to_string(&value).map_err(Error::other)
+}
+
+#[test]
+fn validate_image_host_sources() {
+    let mut details = serde_json::json!({
+        "service":"novelai", "channel":"relay", "input_assets":[],
+        "width":832, "height":1216, "steps":23, "guidance":5.0,
+        "seed":42, "characters":[], "sampler":"k_euler_ancestral", "noise_schedule":"karras"
+    });
+    assert!(normalize_details(&details.to_string()).is_ok());
+    for host in ["gui", "assistant", "mcp"] {
+        details["source"] = host.into();
+        let saved = normalize_details(&details.to_string()).unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&saved).unwrap(), details);
+    }
+    for invalid in [serde_json::json!("unknown"), serde_json::Value::Null, serde_json::json!(12)] {
+        details["source"] = invalid;
+        assert!(normalize_details(&details.to_string()).is_err());
+    }
 }
 
 impl Store {
