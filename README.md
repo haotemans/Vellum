@@ -1,8 +1,12 @@
-# 绘格
+# 素笔 · Vellum
+
+> 原名绘格（Huige）。本仓库延续原项目及其开发历史。
 
 本地插画与漫画创作工作台。桌面端全线采用 [Longbridge Native Shell (NSH)](https://nsh.dev/)（底层 GPUI 渲染、TSX/Signals + Rust `nshm` 原生模块）与共享 Rust Core；素材、出图、分镜和标签词库全部留在本地，Windows x64 优先。
 
 ## 仓库结构
+
+为保持现有构建、Agent 接口及数据兼容性，暂保留 `huige-*` 内部模块名称、`Huige.exe` 和原数据目录。
 
 - `apps/workbench`：Longbridge NSH 桌面工作台（TSX/Signals UI + `ext/huige-native` Rust 原生扩展）
 - `apps/cli`：无 GUI 的独立命令行工具 `huige-cli`（主要供 Agent 与脚本调用）
@@ -13,7 +17,7 @@
 
 ## 下载与运行
 
-**[查看 Windows 构建](https://github.com/haotemans/huige/actions/workflows/windows-build.yml)** · [Windows 构建与下载说明](docs/windows-build.md)
+**[查看 Windows 构建](https://github.com/haotemans/Vellum/actions/workflows/windows-build.yml)** · [Windows 构建与下载说明](docs/windows-build.md)
 
 - **Windows 单文件桌面版**。从目标提交的 Actions 下载 `huige-windows-x64`，解压后双击唯一的 `Huige.exe`。也可运行 `.\scripts\download-dist.ps1 -RunId <运行编号>` 下载到独立目录。默认数据保存在 `%LOCALAPPDATA%\Huige`，无需随 EXE 携带资源文件夹。
 - **从源码本地调试**：安装 Rust stable 与 Longbridge NSH v0.10.1 后，在 `apps/workbench` 运行 `nsh run` 或 `nsh test -j 1`；核心测试运行 `cargo test --locked --workspace`。
@@ -24,6 +28,6 @@
 
 ## 离线标签词库
 
-内置 91,580 个 Danbooru 标签，支持中文检索、中文释义与原标签插入。如需更多扩展标签，可从 [Tag library 工作流](https://github.com/haotemans/huige/actions/workflows/tag-library.yml) 下载 `huige-tag-library`，在 PowerShell 中运行 `.\Huige.exe --cli tag install .\tags.sqlite | Out-Host` 安装到本地数据库。
+内置 91,580 个 Danbooru 标签，支持中文检索、中文释义与原标签插入。如需更多扩展标签，可从 [Tag library 工作流](https://github.com/haotemans/Vellum/actions/workflows/tag-library.yml) 下载 `huige-tag-library`，在 PowerShell 中运行 `.\Huige.exe --cli tag install .\tags.sqlite | Out-Host` 安装到本地数据库。
 
 [NSH 工作台说明](apps/workbench/README.md) · [三家接口兼容与主题规范](docs/design/novelai-3gateway-compat.md) · [离线词库](docs/tag-engine.md) · [本地图库](docs/gallery.md) · [Windows 构建与下载](docs/windows-build.md) · [文档索引](docs/README.md) · [更新记录](CHANGELOG.md)
