@@ -1573,10 +1573,12 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
 
   function dropArtwork(value: unknown, slot: number) {
     if (service() === "novelai" || preparing() || running() || importing() || review()) return;
-    const current = image();
-    const card = current ?? recent()?.cards.find(c => c.assetId === value);
-    if (!card?.assetId || card.assetId !== value) return;
     const items = selectedInputs();
+    const current = image();
+    const placed = items.find(a => a.id === value);
+    const card = placed ? { ...placed, assetId: placed.id }
+      : current?.assetId === value ? current : recent()?.cards.find(c => c.assetId === value);
+    if (!card?.assetId || card.assetId !== value) return;
     if (slot >= referenceLimit()) {
       importNote.set("参考图已满，请拖到指定位置替换");
       return;
@@ -2364,13 +2366,13 @@ ${draft.note || "（清空备注）"}`});
         </View>
         {items ? <View style={{ ...row, gap: 10, height: 156, flexShrink: 1, minHeight: 0 }}>
           {items.cards.map(item => (
-            <Button {...(locked ? {} : dragReference(item))} accessibilityLabel={"预览 " + item.title} disabled={locked}
+            <View {...(locked ? {} : dragReference(item))} accessibilityLabel={"预览 " + item.title} role="button"
               style={{ flex: 1, minWidth: 0, height: "100%", borderRadius: t.radius, overflow: "hidden",
                 backgroundColor: t.cardBg, borderColor: t.cardBorder, borderWidth: 1 }}
               hoverStyle={{ borderColor: t.purple }}
-              onPress={() => { scope++; image.set(item); result.set(""); compareOpen.set(false); }}>
+              onPress={locked ? undefined : () => { scope++; image.set(item); result.set(""); compareOpen.set(false); }}>
               <Image src={item.thumbnail!} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-            </Button>
+            </View>
           ))}
         </View> : null}
       </View>
@@ -2687,6 +2689,9 @@ ${draft.note || "（清空备注）"}`});
                 return (
                   <View
                     testID={"reference-slot-" + i}
+                    dragValue={locked ? undefined : item?.id}
+                    dragPreview={item?.thumbnail ? <Image src={item.thumbnail}
+                      style={{ width: 56, height: 48, objectFit: "cover", borderRadius: 6 }} /> : undefined}
                     accessibilityLabel={item ? label : "选择" + label}
                     onPress={item || locked ? undefined : () => void dropReferences(null, i)}
                     onDrop={({ value }) => dropArtwork(value, i)}

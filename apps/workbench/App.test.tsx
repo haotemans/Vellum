@@ -11,6 +11,8 @@ test("dragged originals honor the requested slot and preserve send order", () =>
   const swapped = placeReference(pair, { ...a, slot: 0 });
   expect(swapped.map(x => x.id).join()).toBe("a,b");
   expect(swapped[1].slot).toBe(1);
+  const moved = placeReference(swapped, { ...b, slot: 2 });
+  expect(moved.map(x => x.slot).join()).toBe("0,2");
   const replaced = placeReference(swapped, { ...a, id: "c" });
   expect(replaced.map(x => x.id).join()).toBe("a,c");
 });
