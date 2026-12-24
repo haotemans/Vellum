@@ -1,6 +1,19 @@
 import { expect, open, test } from "nsh/test";
 import { Studio } from "huige-native";
+import { placeReference } from "./src/references";
 import { decodeSize, placement } from "./src/CanvasPreview";
+
+test("dragged originals honor the requested slot and preserve send order", () => {
+  const a = { slot: 1, id: "a", title: "first.png" };
+  const b = { slot: 0, id: "b", title: "second.png" };
+  const pair = placeReference(placeReference([], a), b);
+  expect(pair.map(x => x.id).join()).toBe("b,a");
+  const swapped = placeReference(pair, { ...a, slot: 0 });
+  expect(swapped.map(x => x.id).join()).toBe("a,b");
+  expect(swapped[1].slot).toBe(1);
+  const replaced = placeReference(swapped, { ...a, id: "c" });
+  expect(replaced.map(x => x.id).join()).toBe("a,c");
+});
 
 test("original canvas fits, anchors zoom, clamps drags and resets", () => {
   const view = { width: 800, height: 600 };
@@ -529,6 +542,8 @@ test("detached illustration agent opens and Flow reference slots reject missing 
   await app.waitFor("flow-composer");
   await app.waitFor("reference-slot-0");
   expect(app.shows("reference-slot-1")).toBe(true);
+  expect(app.enabled("label:选择图一")).toBe(true);
+  expect(app.enabled("label:选择图二")).toBe(true);
   await app.dropFiles("reference-slot-0", ["file:///missing-huige-test-xyz.png"]);
   await app.waitFor("text:已添加 0 张，跳过 1 张。请检查数量、格式和大小。");
   await app.press("label:创作助手");

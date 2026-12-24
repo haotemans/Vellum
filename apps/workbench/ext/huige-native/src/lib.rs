@@ -268,6 +268,12 @@ impl Studio {
         }).await
     }
 
+    /// Return a local file URI for the same checked import path as Explorer drops.
+    pub async fn choose_reference(this: Instance<Self>) -> Result<String, String> {
+        let _ = this;
+        blocking(shelf::choose_reference).await.map_err(|_| "无法打开图片选择窗口".to_string())?
+    }
+
     /// Select a directory without reading its contents into JavaScript.
     pub async fn choose_directory(this: Instance<Self>) -> Result<String, String> {
         let _ = this;

@@ -2,6 +2,7 @@ import { cleanup, computed, effect, Image, keymap, Overlay, Scroll, signal, Text
 import { Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { Studio, type ApiSettingsSnapshot, type Card, type LiveImageEdit, type LiveImageHistory } from "huige-native";
+import { placeReference, type Reference } from "./references";
 import { createCanvasPreview } from "./CanvasPreview";
 import compare from "../icons/compare.svg";
 import gallery from "../icons/gallery.svg";
@@ -152,7 +153,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const gptFormat = signal("png");
   const googleAspect = signal("1:1");
   const googleSize = signal("auto");
-  const selectedInputs = signal<{slot:number;id:string;title:string;thumbnail?:string|null}[]>([]);
+  const selectedInputs = signal<Reference[]>([]);
   const review = signal<{request:LiveImageEdit; quote:string; inputs:string; scope:number}|null>(null);
   const generationNote = signal("");
   const recoveryId = signal("");
@@ -1562,9 +1563,31 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     return gap < 0 ? items.length : gap;
   }
 
-  async function dropReferences(uris:string[], index:number) {
+  function dragReference(card: Card) {
+    return {
+      dragValue: card.assetId ?? undefined,
+      dragPreview: card.thumbnail ? <Image src={card.thumbnail}
+        style={{ width: 64, height: 52, objectFit: "cover", borderRadius: 6 }} /> : undefined,
+    };
+  }
+
+  function dropArtwork(value: unknown, slot: number) {
+    if (service() === "novelai" || preparing() || running() || importing() || review()) return;
+    const current = image();
+    const card = current ?? recent()?.cards.find(c => c.assetId === value);
+    if (!card?.assetId || card.assetId !== value) return;
+    const items = selectedInputs();
+    if (slot >= referenceLimit()) {
+      importNote.set("参考图已满，请拖到指定位置替换");
+      return;
+    }
+    selectedInputs.set(placeReference(items, { slot, id: card.assetId, title: card.title, thumbnail: card.thumbnail }));
+    importNote.set("");
+  }
+
+  async function dropReferences(uris:string[] | null, index:number) {
     if (preparing() || running() || importing() || review() || service()==="novelai") return;
-    if (!uris.length) { importNote.set("请从文件夹拖入本地图片"); return; }
+    if (uris && !uris.length) { importNote.set("请从文件夹拖入本地图片"); return; }
     const before = scope;
     const items = [...selectedInputs()];
     if (index >= referenceLimit()) {
@@ -1576,9 +1599,15 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       if (!items.some(a=>a.slot===i)) slots.push(i);
     }
     importing.set(true);
-    importNote.set("正在导入本地素材…");
     let added = 0;
     try {
+      if (!uris) {
+        importNote.set("请选择本地图片…");
+        const uri = await props.studio.chooseReference();
+        if (!uri || before !== scope) { importNote.set(""); return; }
+        uris = [uri];
+      }
+      importNote.set("正在导入本地素材…");
       for (const uri of uris.slice(0,slots.length)) {
         if (before !== scope) return;
         try {
@@ -1594,6 +1623,8 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       if (before !== scope) return;
       if (added) { review.set(null); selectedInputs.set(items.sort((a,b)=>a.slot-b.slot)); }
       importNote.set(added === uris.length ? "" : `已添加 ${added} 张，跳过 ${uris.length-added} 张。请检查数量、格式和大小。`);
+    } catch {
+      importNote.set("无法选择图片，请从文件夹拖入 PNG、JPEG 或 WebP 图片");
     } finally {
       importing.set(false);
       if (before !== scope) importNote.set("");
@@ -1612,6 +1643,8 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
         {Array.from({length:Math.min(max, Math.max(2,(chosen.at(-1)?.slot ?? -1)+2))},(_,i)=>{
           const item=chosen.find(a=>a.slot===i);
           return <View testID={"reference-slot-"+i} accessibilityLabel={slotName(i)}
+            onPress={item || locked ? undefined : () => void dropReferences(null, i)}
+            onDrop={({value})=>dropArtwork(value,i)}
             onFileDrop={({uris})=>void dropReferences(uris,i)}
             style={{width:"47%",gap:5,padding:7,backgroundColor:t.inputBg,borderWidth:1,borderColor:t.edge,borderRadius:10}}>
             <View style={{...row,justifyContent:"space-between",height:24}}>
@@ -1623,7 +1656,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
             <View style={{height:78,justifyContent:"center",alignItems:"center",overflow:"hidden"}}>
               {item?.thumbnail ? <Image src={item.thumbnail} accessibilityLabel={item.title}
                 style={{width:"100%",height:"100%",objectFit:"contain",borderRadius:6}}/> :
-                <Text style={{fontSize:12,color:t.muted}}>{item?.title ?? "拖入图片"}</Text>}
+                <Text style={{fontSize:12,color:t.muted}}>{item?.title ?? "点击选择或拖入图片"}</Text>}
             </View>
           </View>;
         })}
@@ -2331,7 +2364,7 @@ ${draft.note || "（清空备注）"}`});
         </View>
         {items ? <View style={{ ...row, gap: 10, height: 156, flexShrink: 1, minHeight: 0 }}>
           {items.cards.map(item => (
-            <Button accessibilityLabel={"预览 " + item.title} disabled={locked}
+            <Button {...(locked ? {} : dragReference(item))} accessibilityLabel={"预览 " + item.title} disabled={locked}
               style={{ flex: 1, minWidth: 0, height: "100%", borderRadius: t.radius, overflow: "hidden",
                 backgroundColor: t.cardBg, borderColor: t.cardBorder, borderWidth: 1 }}
               hoverStyle={{ borderColor: t.purple }}
@@ -2471,7 +2504,7 @@ ${draft.note || "（清空备注）"}`});
                 </View>
               ))}
             </Scroll>
-          ) : image()?.assetId ? canvas.render(t, image()!.title) : props.sample && image()?.thumbnail ? (
+          ) : image()?.assetId ? canvas.render(t, image()!.title, service() !== "novelai" && !assistantOpen() ? dragReference(image()!) : undefined) : props.sample && image()?.thumbnail ? (
             <View
               style={{
                 flex: 1,
@@ -2637,6 +2670,7 @@ ${draft.note || "（清空备注）"}`});
 
         {/* Main Floating Liquid Glass Flow Composer Bar */}
         <View
+          onDrop={({ value }) => dropArtwork(value, nextReferenceSlot())}
           onFileDrop={({ uris }) => void dropReferences(uris, nextReferenceSlot())}
           style={{
             ...glassIslandStyle(t, t.islandRadius, true),
@@ -2653,11 +2687,13 @@ ${draft.note || "（清空备注）"}`});
                 return (
                   <View
                     testID={"reference-slot-" + i}
-                    accessibilityLabel={label}
+                    accessibilityLabel={item ? label : "选择" + label}
+                    onPress={item || locked ? undefined : () => void dropReferences(null, i)}
+                    onDrop={({ value }) => dropArtwork(value, i)}
                     onFileDrop={({ uris }) => void dropReferences(uris, i)}
                     style={{
                       ...row,
-                      height: item ? 34 : 28,
+                      height: 34,
                       paddingHorizontal: item ? 5 : 10,
                       gap: 6,
                       borderRadius: t.controlRadius,
@@ -2669,11 +2705,14 @@ ${draft.note || "（清空备注）"}`});
                     {item ? (
                       <>
                         {item.thumbnail ? (
+                          <Button accessibilityLabel={"替换" + label} disabled={locked}
+                            onPress={() => void dropReferences(null, i)}>
                           <Image
                             src={item.thumbnail}
                             accessibilityLabel={item.title}
                             style={{ width: 28, height: 28, borderRadius: 6, objectFit: "cover" }}
                           />
+                          </Button>
                         ) : null}
                         <Button
                           disabled={locked || editing()}
@@ -2687,7 +2726,7 @@ ${draft.note || "（清空备注）"}`});
                           accessibilityLabel={`移除 ${label}`}
                           disabled={locked}
                           onPress={() => {
-                            selectedInputs.update(l => l.filter(a => a.id !== item.id));
+                            selectedInputs.update(l => l.filter(a => a.slot !== i));
                             importNote.set("");
                           }}
                           style={{ paddingHorizontal: 4, paddingVertical: 2, borderRadius: 999 }}
@@ -2773,7 +2812,7 @@ ${draft.note || "（清空备注）"}`});
             accessibilityLabel="创作描述"
             readonly={editor.busy()}
             value={promptValue()}
-            placeholder="描述想画的画面，或直接对图一说修改指令（支持直接拖入参考图）…"
+            placeholder="点击图号选图，或将作品拖入图位，描述想修改的内容…"
             onCompositionChange={({ composing }) => detached ? drafting.set(composing) : editor.compose("positive", composing)}
             onChange={({ value }) => setPromptValue(value)}
             style={{

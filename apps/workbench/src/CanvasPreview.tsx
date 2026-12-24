@@ -1,4 +1,5 @@
-import { createAnimatedValue, effect, Image, PanResponder, signal, Text, View } from "nsh";
+import { computed, createAnimatedValue, effect, Image, PanResponder, signal, Text, View } from "nsh";
+import type { JSX } from "nsh/jsx-runtime";
 import type { CanvasOriginal, Studio } from "huige-native";
 import { Action, type ThemePalette } from "./ui";
 
@@ -29,6 +30,7 @@ export function placement(view: Size, image: Size, percent: number, pan: Point, 
 
 export function createCanvasPreview(studio: Studio, selected: () => string | null | undefined) {
   const percent = signal(100);
+  const enlarged = computed(() => percent() > 100);
   const source = signal<CanvasOriginal | null>(null);
   const failed = signal(false);
   const retry = signal(0);
@@ -86,13 +88,13 @@ export function createCanvasPreview(studio: Studio, selected: () => string | nul
     percent,
     step: (delta: number) => update(Math.round(zoom) + delta, center, true),
     fit: () => update(100, center, true),
-    render(t: ThemePalette, title: string) {
+    render(t: ThemePalette, title: string, reference?: { dragValue?: string; dragPreview?: JSX.Element }) {
       const original = source();
       if (failed()) return <View style={{ gap: 8, alignItems: "center" }}>
         <Text style={{ color: t.muted }}>无法读取原图</Text>
         <Action theme={t} bordered label="重新加载" onPress={() => retry.update(n => n + 1)} />
       </View>;
-      return <View testID="output-preview" {...drag.panHandlers}
+      return <View testID="output-preview" {...(reference && !enlarged() ? reference : drag.panHandlers)}
         onLayout={({ bounds }) => { view = bounds.size; update(zoom); }}
         onWheel={({ delta, deltaMode, position }) =>
           magnify(Math.exp(-delta.y * (deltaMode === "lines" ? 0.045 : 0.002)), position)}

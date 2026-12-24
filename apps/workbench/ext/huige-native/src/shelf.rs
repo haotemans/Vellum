@@ -128,6 +128,41 @@ pub struct CanvasOriginal {
     pub height: u32,
 }
 
+#[cfg(windows)]
+pub(super) fn choose_reference() -> Result<String, String> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::UI::Controls::Dialogs::*;
+    let mut path = vec![0u16; 32768];
+    let filter: Vec<u16> = "图片 (PNG、JPEG、WebP)\0*.png;*.jpg;*.jpeg;*.webp\0\0".encode_utf16().collect();
+    let title: Vec<u16> = "选择参考图\0".encode_utf16().collect();
+    let mut dialog = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        lpstrFile: path.as_mut_ptr(),
+        nMaxFile: path.len() as u32,
+        lpstrFilter: filter.as_ptr(),
+        lpstrTitle: title.as_ptr(),
+        Flags: OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR
+            | OFN_HIDEREADONLY | OFN_DONTADDTORECENT,
+        ..Default::default()
+    };
+    // The synchronous dialog borrows these buffers only until it returns.
+    if unsafe { GetOpenFileNameW(&mut dialog) } == 0 {
+        return if unsafe { CommDlgExtendedError() } == 0 {
+            Ok(String::new())
+        } else {
+            Err("无法打开图片选择窗口".into())
+        };
+    }
+    let end = path.iter().position(|&c| c == 0).ok_or("路径过长")?;
+    let file = std::ffi::OsString::from_wide(&path[..end]);
+    url::Url::from_file_path(file).map(String::from).map_err(|_| "图片路径无效".into())
+}
+
+#[cfg(not(windows))]
+pub(super) fn choose_reference() -> Result<String, String> {
+    Err("请从文件夹拖入图片或从图库选图".into())
+}
+
 impl Workspace {
     pub(super) fn canvas_original(&self, asset: &str) -> io::Result<CanvasOriginal> {
         let item = Gallery::new(self.data_root()?).managed_item(asset)?;
