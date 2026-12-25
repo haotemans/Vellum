@@ -877,6 +877,55 @@ pub(super) fn clear_image(
     Ok(snapshot_from_config(root, session_secrets, &cfg))
 }
 
+/// Resolve an explicit draft or a key scoped to the unchanged saved endpoint.
+/// No budget or model is required to discover available models.
+pub(super) fn probe_key(
+    root: &Path, secrets: &HashMap<String,String>, provider: &str, base: &str, draft: &str,
+) -> io::Result<(Option<ImageService>, String)> {
+    let cfg = load_config(root);
+    if provider == "chat" {
+        let route = ChatRoute::new(base, "probe")?;
+        let key = if !draft.is_empty() {
+            validate_key(draft)?
+        } else if cfg.chat.base_url.as_deref() == Some(base) {
+            read_secret(Some(root), secrets, CHAT_SECRET_SLOT)
+                .ok_or_else(|| user_error("请填写对话 API Key"))?.0
+        } else {
+            return Err(user_error("请为当前对话地址填写 API Key"));
+        };
+        route.bind(&key)?;
+        return Ok((None, key));
+    }
+    let meta = provider_meta(provider)?;
+    let relay = if base.is_empty() { None } else {
+        Some(huige_provider::image::relay_base(base).map_err(|_| user_error("请输入有效的 HTTPS 中转地址"))?)
+    };
+    if meta.service == ImageService::NovelAi {
+        return Ok((Some(meta.service), String::new()));
+    }
+    let key = if draft.is_empty() {
+        if cfg.image.get(provider).and_then(|v| v.relay.as_ref()) != relay.as_ref() {
+            return Err(user_error("地址已更改，请填写新地址的独立 API Key"));
+        }
+        image_key(meta, Some(root), secrets, relay.as_deref())?.0
+    } else {
+        let key = validate_key(draft)?;
+        if relay.is_some() && image_key(meta, Some(root), secrets, None).is_ok_and(|(v,_)| v == key) {
+            return Err(user_error("请为中转使用独立密钥"));
+        }
+        key
+    };
+    Ok((Some(meta.service), key))
+}
+
+/// Read-only status and sanitized model identifiers.
+#[derive(JsObject)]
+pub struct ApiProbe {
+    pub message: String,
+    pub models: Vec<String>,
+    pub elapsed_ms: u32,
+}
+
 pub(super) fn chat_key(root: &Path, secrets: &HashMap<String,String>, base: &str, model: &str) -> io::Result<String> {
     let cfg = load_config(root).chat;
     if cfg.base_url.as_deref() != Some(base) || cfg.model.as_deref() != Some(model) {
@@ -966,6 +1015,11 @@ mod tests {
         let resolved = resolve_image_config(Some(root),&secrets,"gpt_image").unwrap();
         assert_eq!(resolved.relay.as_deref(),Some("https://relay.invalid/v1"));
         assert_eq!(resolved.key,"test-relay-12345");
+        assert!(probe_key(root,&secrets,"gpt_image","https://else.invalid","").is_err());
+        assert!(probe_key(root,&secrets,"gpt_image","https://relay.invalid/v1","test-official-12345").is_err());
+        assert_eq!(probe_key(root,&secrets,"gpt_image","https://relay.invalid/v1","").unwrap().1,"test-relay-12345");
+        assert_eq!(probe_key(root,&secrets,"gpt_image","https://else.invalid","draft-only").unwrap().1,"draft-only");
+        assert!(probe_key(root,&secrets,"chat","https://else.invalid/v1","").is_err());
         input.api_key = None;
         input.clear_key = true;
         save_image(root,&mut secrets,input.clone()).unwrap();

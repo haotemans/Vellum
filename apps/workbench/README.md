@@ -110,3 +110,9 @@ Windows 参考图通过系统选图窗口或文件拖放取本地 URI，统一�
 ## GPT Image 分辨率
 
 自动模式省略宽高。预设、自定义、跟随模式把最后显示的尺寸传入文生图和编辑请求，重用 Rust 的输出校验。宽高为 16 的正整数倍，单边不超过 3840，比例在 1:3 到 3:1 之间，总像素为 655360 至 8294400。参见 [生成接口](https://developers.openai.com/api/reference/resources/images/methods/generate) 和 [编辑接口](https://developers.openai.com/api/reference/resources/images/methods/edit)。第三方兼容服务的限制可能更窄。历史重放按实际宽高恢复。
+
+## 接口检查
+
+在设置中手动测试当前地址和密钥，不要求先填写预算或保存。GPT Image 与兼容对话使用 [OpenAI 模型目录](https://developers.openai.com/api/reference/resources/models/methods/list)，Nano Banana 使用 [Gemini 模型目录](https://ai.google.dev/api/models)。读取结果仅限当前页，最多 1000 项、2 MiB，分页不全会提示。不发送图片和提示词，不发起生成，不检查额度或具体模型权限。NovelAI 只向已选生图路径发无密钥 HEAD，HTTP 状态只代表该路径有响应。
+
+更换地址清空密钥草稿，已有密钥仅在对应配置地址使用。连接超时 4 秒，请求超时 12 秒，不跟随重定向，网络等待不占用工作区锁。

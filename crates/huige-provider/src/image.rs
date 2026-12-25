@@ -200,7 +200,7 @@ pub fn relay_base(raw: &str) -> Result<String, ImageError> {
     Ok(url.as_str().trim_end_matches('/').to_owned())
 }
 
-fn destination(official: Url, relay: Option<&str>) -> Result<Url, ImageError> {
+pub(crate) fn destination(official: Url, relay: Option<&str>) -> Result<Url, ImageError> {
     let Some(raw) = relay else { return Ok(official) };
     let base = relay_base(raw)?;
     let path = official.path();

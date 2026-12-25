@@ -7,7 +7,7 @@ import {
   type ImageApiView,
   type Studio,
 } from "huige-native";
-import { serviceNames, type Service } from "./liveGeneration";
+import { liveModels, serviceNames, type Service } from "./liveGeneration";
 import { clearStyleCache } from "./Shelf";
 import { IosSwitch, Action, glassIslandStyle, inputFieldStyle, LAYOUT, ListItem, pageTitleStyle, panelStyle, row, StatusBadge, type ThemePalette } from "./ui";
 
@@ -83,12 +83,98 @@ export function ApiSettings(props: {
   let disposed = false;
   cleanup(() => { disposed = true; });
 
+  type ProbeService = Service | "chat";
+  const checking = signal<"test" | "models" | null>(null);
+  const probe = signal<{ note: string; failed: boolean; ids: string[] } | null>(null);
+  const filter = signal("");
+  const page = signal(0);
+  const matching = computed(() => {
+    const query = filter().trim().toLowerCase();
+    return (probe()?.ids ?? []).filter(id => id.toLowerCase().includes(query));
+  });
+  let revision = 0;
+  function resetProbe() {
+    revision++;
+    checking.set(null);
+    probe.set(null);
+    filter.set("");
+    page.set(0);
+  }
+
+  async function check(id: ProbeService, list: boolean) {
+    if (busy() || checking() || active() !== id) return;
+    resetProbe();
+    const ticket = revision;
+    const base = (id === "chat" ? chatBase : drafts[id].base).value().trim();
+    checking.set(list ? "models" : "test");
+    try {
+      const result = await props.studio.probeApi(id, base, keyDraft().trim(), list);
+      if (disposed || ticket !== revision) return;
+      const ids = [...result.models];
+      if (id !== "chat") {
+        const pinned = new Set<string>(liveModels[id]);
+        ids.sort((a,b) => Number(pinned.has(b)) - Number(pinned.has(a)));
+      }
+      probe.set({ note: result.message + " · " + result.elapsedMs + " ms", failed: false, ids });
+    } catch (err) {
+      if (!disposed && ticket === revision)
+        probe.set({ note: err instanceof Error ? err.message : String(err), failed: true, ids: [] });
+    } finally {
+      if (!disposed && ticket === revision) checking.set(null);
+    }
+  }
+
+  function probeControls(id: ProbeService) {
+    const locked = busy() || !!checking() || !props.snapshot || props.readError;
+    const result = probe();
+    return <View style={{ gap: 6 }}>
+      <View style={{ ...row, flexWrap: "wrap", gap: 6 }}>
+        <Action theme={t} compact bordered label={checking() === "test" ? "连接中…" : "测试连接"}
+          disabled={locked} onPress={() => void check(id, false)} />
+        {id === "novelai" ? null :
+          <Action theme={t} compact bordered label={checking() === "models" ? "获取中…" : "获取模型"}
+            disabled={locked} onPress={() => void check(id, true)} />}
+        <Text style={{ fontSize: 11, color: t.muted }}>
+          {id === "novelai" ? "仅检查地址可达性，不发送密钥。模型使用内置列表。" : "只读模型目录，不生成内容，不保存配置。"}
+        </Text>
+      </View>
+      {result ? <Text style={{ color: result.failed ? t.alert : t.ink, fontSize: 12 }}>{result.note}</Text> : null}
+      {result?.ids.length ? <>
+        <View style={{ ...row, gap: 6, flexWrap: "wrap" }}>
+          <Input testID="api-model-filter" accessibilityLabel="筛选模型" placeholder="筛选模型 ID"
+            value={filter()} onChange={({value}) => { filter.set(value); page.set(0); }}
+            style={{ ...inputFieldStyle(t), width: 180 }} />
+          <Text style={{ fontSize: 11, color: t.muted }}>
+            {id === "chat" ? "点击模型填入，保存后生效" : "优先列出内置模型，目录不代表生图权限"}
+          </Text>
+        </View>
+        {() => <View style={{ gap: 4 }}>
+          {matching().slice(page()*6, page()*6+6).map(model =>
+            id === "chat" ? <Action theme={t} compact bordered label={model}
+              selected={chatModel.value() === model} onPress={() => chatModel.set(model)} /> :
+              <View style={{ ...row, gap: 6 }}>
+                {liveModels[id].some(v => v === model) ? <StatusBadge theme={t} label="内置" tone="accent" /> : null}
+                <Text style={{ fontSize: 12, color: t.ink, userSelect: "text", flex: 1 }}>{model}</Text>
+              </View>)}
+          {!matching().length ? <Text style={{ fontSize: 11, color: t.muted }}>没有匹配的模型</Text> : null}
+          {matching().length > 6 ? <View style={{ ...row, gap: 6 }}>
+            <Action theme={t} compact bordered label="上一页" disabled={!page()} onPress={() => page.update(n => n-1)} />
+            <Text style={{ fontSize: 11, color: t.muted }}>{(page()+1) + " / " + Math.ceil(matching().length/6)}</Text>
+            <Action theme={t} compact bordered label="下一页" disabled={(page()+1)*6 >= matching().length}
+              onPress={() => page.update(n => n+1)} />
+          </View> : null}
+        </View>}
+      </> : null}
+    </View>;
+  }
+
   function selectSection(next: SettingsSection) {
     if (next === active() || busy()) return;
     keyDraft.set("");
     showKey.set(false);
     expanded.set(false);
     feedback.set(null);
+    resetProbe();
     active.set(next);
   }
 
@@ -98,6 +184,7 @@ export function ApiSettings(props: {
     message: string,
   ) {
     if (busy() || active() !== id || !props.snapshot || props.readError) return;
+    resetProbe();
     busy.set(true);
     props.onBusy(true);
     feedback.set(null);
@@ -275,7 +362,7 @@ export function ApiSettings(props: {
             <Input testID="image-base-url" accessibilityLabel="中转地址" autoCorrect={false} autoCapitalize="none"
               value={drafts[id].base.value()} placeholder={"留空使用官方 · "+meta.host}
               style={inputStyle}
-              onChange={({value})=>{drafts[id].base.set(value); keyDraft.set(""); showKey.set(false);}}/>
+              onChange={({value})=>{resetProbe(); drafts[id].base.set(value); keyDraft.set(""); showKey.set(false);}}/>
             <Text style={{fontSize:11,color:t.muted}}>仅支持兼容官方协议的 HTTPS 地址。中转使用独立密钥，清空地址并保存可切回官方。</Text>
           </View>
           <View style={{ gap: 5 }}>
@@ -315,7 +402,7 @@ export function ApiSettings(props: {
                   ? "已保存密钥（留空保持不变，输入则覆盖）"
                   : `请输入 ${serviceNames[id]} API Key`
               }
-              onChange={({ value }) => keyDraft.set(value)}
+              onChange={({ value }) => { resetProbe(); keyDraft.set(value); }}
               style={inputStyle}
             />
             <Text style={{ fontSize: 11, color: t.muted }}>
@@ -323,6 +410,7 @@ export function ApiSettings(props: {
             </Text>
           </View>
 
+          {() => probeControls(id)}
           {id === "novelai" ? (
             <View style={{ gap: 5 }}>
               <Text style={{ fontSize: 12, fontWeight: 600, color: t.ink }}>本地账户代号</Text>
@@ -481,7 +569,7 @@ export function ApiSettings(props: {
               autoCapitalize="none"
               value={chatBase.value()}
               placeholder="例如 https://api.openai.com/v1"
-              onChange={({ value }) => chatBase.set(value)}
+              onChange={({ value }) => { resetProbe(); chatBase.set(value); keyDraft.set(""); showKey.set(false); }}
               style={inputStyle}
             />
           </View>
@@ -534,11 +622,12 @@ export function ApiSettings(props: {
               autoComplete="off"
               value={keyDraft()}
               placeholder={keyConfigured ? "已保存密钥（留空保持不变，输入则覆盖）" : "请输入对话服务 API Key"}
-              onChange={({ value }) => keyDraft.set(value)}
+              onChange={({ value }) => { resetProbe(); keyDraft.set(value); }}
               style={inputStyle}
             />
           </View>
 
+          {() => probeControls("chat")}
           <Text style={{ fontSize: 11, color: t.muted, lineHeight: 16 }}>
             仅允许 HTTPS 地址且不得内嵌用户名、密码、查询参数或片段。保存后只进行本地校验与加密存储，不会自动联网或授予生图权限。
           </Text>

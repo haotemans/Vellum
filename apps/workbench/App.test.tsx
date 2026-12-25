@@ -589,6 +589,30 @@ test("API settings navigation and input stay reachable in a narrow window", asyn
   await app.waitFor("positive");
 });
 
+test("read-only API checks page, filter, clear stale results and fill chat drafts", async () => {
+  const app = await open("./tests/ApiProbeHarness.tsx",{width:1200,height:820,platform:"windows"});
+  await app.waitUntil(() => app.enabled("label:测试连接"));
+  await app.press("label:测试连接");
+  await app.waitFor("text:连接成功 · 24 ms");
+  await app.press("label:获取模型");
+  await app.waitFor("text:gpt-image-2.6-flare");
+  await app.press("label:下一页");
+  await app.waitFor("text:last-model");
+  await app.type("api-model-filter","flare");
+  await app.waitFor("text:gpt-image-2.6-flare");
+  expect(app.shows("text:last-model")).toBe(false);
+  await app.type("image-base-url","https://relay.invalid");
+  expect(app.shows("api-model-filter")).toBe(false);
+  await app.press("label:配置对话模型 API");
+  await app.press("label:获取模型");
+  await app.waitFor("label:demo-chat");
+  await app.press("label:demo-chat");
+  expect(app.value("chat-model-input")).toBe("demo-chat");
+  await app.type("chat-key-input","draft-only");
+  await app.type("chat-base-url-input","https://chat.invalid");
+  expect(app.value("chat-key-input")).toBe("");
+});
+
 test("relay drafts stay separate and changing destinations clears unsaved keys", async () => {
   const app = await open("./tests/InspectorHarness.tsx", {width:1240,height:860,platform:"windows"});
   await app.waitUntil(() => app.enabled("label:Nano Banana"));

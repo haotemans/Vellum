@@ -18,7 +18,7 @@ use nsh_core::prelude::*;
 mod api_config;
 mod assistant;
 use assistant::{AgentReply, AgentTask};
-pub use api_config::{ApiSettingsSnapshot, ChatApiSave, ChatApiView, ImageApiSave, ImageApiView};
+pub use api_config::{ApiProbe, ApiSettingsSnapshot, ChatApiSave, ChatApiView, ImageApiSave, ImageApiView};
 mod live_image;
 mod banana;
 /// Windows CLI delegates explicitly approved calls to the desktop transport.
@@ -307,6 +307,27 @@ impl Studio {
             Ok(api_config::snapshot(&root, &ws.session_secrets))
         })
         .await
+    }
+
+    /// Test a configured endpoint or read its model catalog without saving the draft.
+    pub async fn probe_api(
+        this: Instance<Self>, provider: String, base: String, draft: String, list: bool,
+    ) -> Result<ApiProbe, String> {
+        let (service, key, base) = run(this, move |ws| {
+            if ws.scratch.is_some() {
+                return Err(Error::new(ErrorKind::InvalidInput, "测试工作区禁止联网"));
+            }
+            let (service, key) = api_config::probe_key(&ws.data_root()?, &ws.session_secrets, &provider, &base, &draft)?;
+            Ok((service, key, base))
+        }).await?;
+        // The network wait must not hold the project's mutex.
+        blocking(move || {
+            let start = std::time::Instant::now();
+            let report = huige_provider::diagnostics::inspect(service, &base, &key, list)
+                .map_err(|e| e.to_string())?;
+            Ok(ApiProbe { message: report.message, models: report.models,
+                elapsed_ms: start.elapsed().as_millis().min(u32::MAX as u128) as u32 })
+        }).await.map_err(|_| "连接检查中断".to_string())?
     }
 
     /// Validate and save one official image provider's local budget and encrypted API key.

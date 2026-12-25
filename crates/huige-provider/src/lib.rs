@@ -6,6 +6,7 @@ use settings::SessionKey;
 use std::{io, time::Duration};
 use zed_reqwest::Url;
 
+pub mod diagnostics;
 pub mod comfy_workflow;
 pub mod image;
 mod gemini_image;
