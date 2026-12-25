@@ -3,6 +3,7 @@ import { Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { Studio, type ApiSettingsSnapshot, type Card, type LiveImageEdit, type LiveImageHistory } from "huige-native";
 import { placeReference, type Reference } from "./references";
+import { fromSize, ratios, resolveSize, swapSize, tiers, type Resolution } from "./gptResolution";
 import { createCanvasPreview } from "./CanvasPreview";
 import compare from "../icons/compare.svg";
 import gallery from "../icons/gallery.svg";
@@ -148,12 +149,43 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const retained = new Map<string, {positive:string;negative:string}>();
   const localText = signal({positive:"",negative:""});
   const bindVersion = signal("");
-  const gptSize = signal("1024x1024");
+  const resolution = signal(fromSize());
+  // Keystrokes update the native fields and readout only. Rebuilding the
+  // composer on each digit interrupts the input's focus and composition.
+  const customWidth = signal("1024"), customHeight = signal("1024");
+  function setResolution(p: Resolution) {
+    customWidth.set(p.width);
+    customHeight.set(p.height);
+    resolution.set(p);
+  }
+  function currentResolution() {
+    const p = resolution();
+    return p.mode === "自定义" ? { ...p, width: customWidth(), height: customHeight() } : p;
+  }
   const gptQuality = signal("auto");
   const gptFormat = signal("png");
   const googleAspect = signal("1:1");
   const googleSize = signal("auto");
   const selectedInputs = signal<Reference[]>([]);
+  const followId = computed(() => service() === "gpt_image" && resolution().mode === "跟随参考图"
+    ? selectedInputs()[0]?.id : undefined);
+  const referenceSize = signal<{ id: string; size: { width: number; height: number } | null } | null>(null);
+  effect(() => {
+    const id = followId();
+    referenceSize.set(null);
+    if (!id) return;
+    let active = true;
+    void props.studio.canvasOriginal(id).then(({width, height}) => {
+      if (active) referenceSize.set({ id, size: { width, height } });
+    }).catch(() => { if (active) referenceSize.set({ id, size: null }); });
+    return () => { active = false; };
+  });
+  const output = computed(() => {
+    const id = followId(), ref = referenceSize();
+    if (id && ref?.id !== id) return { size: "", error: "正在读取参考图尺寸…" };
+    if (id && !ref?.size) return { size: "", error: "参考图不可用，请重新选图" };
+    return resolveSize(currentResolution(), id ? ref?.size : null);
+  });
   const review = signal<{request:LiveImageEdit; quote:string; inputs:string; scope:number}|null>(null);
   const generationNote = signal("");
   const recoveryId = signal("");
@@ -180,7 +212,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
   const profileControls = new Map<string,ReturnType<typeof currentControls>>();
   function currentControls() {
     return {ratio:ratio(), cfg:cfg(),steps:steps(),seed:seed(),sampler:sampler(),noise:noiseSchedule(),
-      people:characters().map(c=>({...c})),gptSize:gptSize(),quality:gptQuality(),format:gptFormat(),aspect:googleAspect(),pixels:googleSize()};
+      people:characters().map(c=>({...c})),resolution:currentResolution(),quality:gptQuality(),format:gptFormat(),aspect:googleAspect(),pixels:googleSize()};
   }
   function selectProfile(s:Service, model:string) {
     if (running() || editing() || !editor.clean() || (service() === s && selectedModel() === model)) return;
@@ -189,7 +221,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     const prefs=profileControls.get(model);
     if (s==="novelai") {ratio.set(prefs?.ratio ?? "832x1216");cfg.set(prefs?.cfg ?? 5);steps.set(prefs?.steps ?? 28);
       seed.set(prefs?.seed ?? "");sampler.set(prefs?.sampler ?? "Euler Ancestral");noiseSchedule.set(prefs?.noise ?? "karras");characters.set(prefs?.people ?? []);}
-    else if(s==="gpt_image") {gptSize.set(prefs?.gptSize ?? "1024x1024");gptQuality.set(prefs?.quality ?? "auto");gptFormat.set(prefs?.format ?? "png");}
+    else if(s==="gpt_image") {setResolution(prefs?.resolution ?? fromSize());gptQuality.set(prefs?.quality ?? "auto");gptFormat.set(prefs?.format ?? "png");}
     else {googleAspect.set(prefs?.aspect ?? "1:1");googleSize.set(prefs?.pixels ?? "auto");}
     const isBound = bound();
     retainPrompt(retained, ephemeral, selectedModel(), isBound, isBound ? editor.state()!.text : localText());
@@ -242,7 +274,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       characters.set((d.characters ?? []).map((c,i)=>({id:"restored-"+i,positive:c.positive,negative:c.negative,customPos:c.x!=null && c.y!=null,
         gx:Math.round(((c.x??0.5)-0.1)*5),gy:Math.round(((c.y??0.5)-0.1)*5)})));
     } else if(p==="gpt_image") {
-      gptSize.set(d.width && d.height?d.width+"x"+d.height:"auto");
+      setResolution(fromSize(d.width && d.height ? d.width+"x"+d.height : "auto"));
       gptQuality.set(d.quality || "auto");gptFormat.set(d.output_format || "png");
     } else {
       googleAspect.set(d.aspect_ratio || "1:1");googleSize.set(d.image_size || "auto");
@@ -254,9 +286,10 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     if (!bound() || !editor.clean() || editing() || confirmClose() || section() !== "illustration" || !editor.state())
       throw Error("请先结束输入、处理冲突并保存当前模型的提示词");
     const head = editor.state()!.head;
+    if (service() === "gpt_image" && output().error) throw Error(output().error);
     return { ...freezeEdit({
       provider:service(), model:selectedModel(), expectedVersion:head.version, positive:head.positive,
-      negative:head.negative, size:service()==="novelai" ? ratio() : gptSize(), quality:gptQuality(),
+      negative:head.negative, size:service()==="novelai" ? ratio() : output().size, quality:gptQuality(),
       aspectRatio:googleAspect(),imageSize:googleSize(),outputFormat:gptFormat(),steps:steps(),
       guidance:cfg(),seed:seed(),sampler:({"Euler Ancestral":"k_euler_ancestral","DPM++ 2M SDE":"k_dpmpp_2m_sde","DDIM":"ddim_v3"})[sampler()],
       noiseSchedule:noiseSchedule(),characters:characters().map(c=>({positive:c.positive,negative:c.negative,
@@ -1675,6 +1708,47 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
     </View>;
   }
 
+  function gptResolutionPanel(t: ThemePalette) {
+    const p = resolution();
+    const patch = (change: Partial<Resolution>) => resolution.update(old => ({ ...old, ...change }));
+    const options = <K extends "mode" | "ratio" | "tier",>(key: K, values: readonly Resolution[K][]) =>
+      values.map(value => <Action theme={t} compact bordered label={value} selected={p[key] === value}
+        onPress={() => {
+          const result = output();
+          if (value === "自定义" && p.mode !== "自定义" && !result.error && result.size !== "auto") {
+            const [width, height] = result.size.split("x");
+            setResolution({ ...p, mode: "自定义", width, height });
+          } else patch({ [key]: value });
+        }} />);
+    const field = (key: "width" | "height", label: string) =>
+      <Input testID={"gpt-" + key} accessibilityLabel={label} value={key === "width" ? customWidth() : customHeight()}
+        onChange={({value}) => (key === "width" ? customWidth : customHeight).set(value)}
+        style={{ ...inputFieldStyle(t), width: 88 }} />;
+    const ref = p.mode === "跟随参考图" && referenceSize()?.id === followId() ? referenceSize()?.size : null;
+    return <View style={{ gap: 6 }}>
+      <View style={{ ...row, flexWrap: "wrap", gap: 5 }}>
+        <Text style={{ fontSize: 11, color: t.muted }}>分辨率</Text>
+        {options("mode", ["自动", "预设", "跟随参考图", "自定义"])}
+        {p.mode !== "自动" ? <Action theme={t} compact bordered label="互换宽高"
+          disabled={p.mode === "跟随参考图" && !!output().error}
+          onPress={() => setResolution(swapSize(currentResolution()))} /> : null}
+      </View>
+      {p.mode !== "自动" ? <View style={{ ...row, flexWrap: "wrap", gap: 6 }}>
+        {p.mode === "预设" ? options("ratio", ratios) : null}
+        {p.mode === "自定义" ? <>
+          <Text style={{ fontSize: 11, color: t.muted }}>宽</Text>{field("width","输出宽度")}
+          <Text style={{ fontSize: 11, color: t.muted }}>高</Text>{field("height","输出高度")}
+        </> : options("tier", tiers)}
+        {ref ? <Text style={{ fontSize: 11, color: t.muted }}>
+          {slotName(selectedInputs()[0].slot) + " " + ref.width + "×" + ref.height + (p.flipped ? " · 已互换" : "")}
+        </Text> : null}
+        {() => <Text style={{ fontSize: 12, color: output().error ? t.alert : t.purple, fontWeight: 600 }}>
+          {output().error || "输出 " + output().size.replace("x","×") + " px"}
+        </Text>}
+      </View> : null}
+    </View>;
+  }
+
   function liveParams(t:ThemePalette) {
     const p=service();
     // Keep drag previews local. Only a completed gesture updates generation settings.
@@ -1693,7 +1767,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
         {chips(t,"Sampler",["Euler Ancestral","DPM++ 2M SDE","DDIM"],sampler(),v=>sampler.set(v as ReturnType<typeof sampler>))}
         {chips(t,"Noise Schedule",["karras","exponential","polyexponential"],noiseSchedule(),v=>noiseSchedule.set(v as ReturnType<typeof noiseSchedule>))}
       </>:p==="gpt_image"?<>
-        {chips(t,"尺寸",["auto","1024x1024","1536x1024","1024x1536"],gptSize(),gptSize.set)}
+        {gptResolutionPanel(t)}
         {chips(t,"质量",["auto","low","medium","high","xhigh","max"],gptQuality(),gptQuality.set)}
         {chips(t,"输出格式",["png","jpeg","webp"],gptFormat(),gptFormat.set)}
       </>:<>
@@ -1717,7 +1791,7 @@ export function Workbench(props: { studio: Studio; sample?: boolean }) {
       ? { label: view.label, configured: view.configured, message: view.message }
       : { label: "", configured: false, message: apiReadError() ? "读取失败，请打开设置重试" : "正在读取本机配置…" };
     const generate = <Action theme={t} primary pill label={running()?"等待实际结果…":apiSnapshot()?.confirmGeneration?"核对并生成":"生成图像"}
-        disabled={importing() || preparing() || running() || !offer.configured || !bound() || !editor.clean() || editing() || !editor.state()?.head.positive.trim()}
+        disabled={(service() === "gpt_image" && !!output().error) || importing() || preparing() || running() || !offer.configured || !bound() || !editor.clean() || editing() || !editor.state()?.head.positive.trim()}
         onPress={()=>void prepareGeneration()}/>;
     return <View style={{gap:6}}>
       <View style={{...row,justifyContent:"space-between",gap:6}}>
@@ -2649,9 +2723,9 @@ ${draft.note || "（清空备注）"}`});
       const cur = promptValue();
       setPromptValue(cur ? `${cur} ${name}` : name);
     };
-    const paramSummary = p === "gemini"
+    const paramSummary = () => p === "gemini"
       ? `${googleAspect()}${selectedModel() !== "gemini-2.5-flash-image" ? " · " + googleSize() : ""}`
-      : `${gptSize()} · ${gptQuality()} · ${gptFormat()}`;
+      : `${output().error ? "待设尺寸" : output().size} · ${gptQuality()} · ${gptFormat()}`;
 
     return (
       <Scroll
@@ -2849,16 +2923,16 @@ ${draft.note || "（清空备注）"}`});
                 }))}
                 onChange={s => selectProfile(s, selectedModels()[s])}
               />
-              <Action
+              {() => <Action
                 theme={t}
                 compact
                 pill
                 bordered
                 selected={flowParamsOpen()}
                 accessibilityLabel="参数"
-                label={`参数 · ${paramSummary}`}
+                label={`参数 · ${paramSummary()}`}
                 onPress={() => flowParamsOpen.update(v => !v)}
-              />
+              />}
               <Action
                 theme={t}
                 compact
@@ -2874,7 +2948,7 @@ ${draft.note || "（清空备注）"}`});
           </View>
 
           {/* Compact Live Generation Footer */}
-          {liveFooter(t, true)}
+          {() => liveFooter(t, true)}
         </View>
       </Scroll>
     );

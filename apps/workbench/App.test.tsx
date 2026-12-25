@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { Studio } from "huige-native";
+import { fromSize, ratios, resolveSize, sizeIssue, swapSize, tiers } from "./src/gptResolution";
 import { placeReference } from "./src/references";
 import { decodeSize, placement } from "./src/CanvasPreview";
 
@@ -230,6 +231,71 @@ const optionFixture: LiveOptions = {
   imageSize:"2K", outputFormat:"webp", steps:28,guidance:5.5,seed:"0",sampler:"k_euler_ancestral",
   noiseSchedule:"karras",characters:[],assets:[],
 };
+test("GPT resolution presets, history, follow and wire sizes respect provider limits", () => {
+  for (const ratio of ratios) for (const tier of tiers) {
+    const output = resolveSize({ ...fromSize(), ratio, tier });
+    expect(sizeIssue(output.size)).toBe("");
+    expect(resolveSize(fromSize(output.size)).size).toBe(output.size);
+    const [w,h] = output.size.split("x").map(Number);
+    const [a,b] = ratio.split(":").map(Number);
+    expect(w*b).toBe(h*a);
+  }
+  const follow = { ...fromSize(), mode: "跟随参考图" as const, tier: "超清" as const };
+  expect(resolveSize(follow).size).toBe("");
+  expect(resolveSize(follow,{width:400,height:100}).size).toBe("");
+  const landscape = {width:1600,height:900};
+  expect(resolveSize(follow,landscape).size).toBe("3840x2160");
+  expect(resolveSize(swapSize(follow),landscape).size).toBe("2160x3840");
+  for (const width of [400,500,832,900,1216,3000,3599,3600]) {
+    const result = resolveSize(follow,{width,height:1200});
+    expect(result.error).toBe("");
+    const [w,h] = result.size.split("x").map(Number);
+    expect(Math.abs(w/h*1200/width-1)<0.015).toBe(true);
+  }
+  for (const size of ["0x0","1024x","1025x1024","512x512","4096x2048","3840x3840","3840x1024"]) {
+    expect(!!sizeIssue(size)).toBe(true);
+  }
+  const opt = {...optionFixture,provider:"gpt_image" as const,model:"gpt-image-2.6-flare"};
+  const edit = freezeEdit({...opt,size:"3840x2160",assets:["ref"]},"hi");
+  expect(edit.width).toBe(3840);
+  expect(edit.height).toBe(2160);
+  expect(edit.inputAssetIds).toEqual(["ref"]);
+  expect(freezeEdit({...opt,size:"auto"},"auto").width).toBe(undefined);
+  let blocked = false;
+  try { freezeEdit({...opt,size:"1920x1080"},"invalid"); } catch { blocked = true; }
+  expect(blocked).toBe(true);
+});
+
+test("GPT custom dimensions validate, swap and follow without implicit canvas inputs",async()=>{
+  const app=await open("./tests/InspectorHarness.tsx",{width:1240,height:840,platform:"windows"});
+  await app.waitUntil(()=>app.enabled("label:GPT Image"));
+  await app.press("label:GPT Image");
+  await app.press("label:参数");
+  await app.press("label:16:9");
+  await app.press("label:超清");
+  await app.waitFor("text:输出 3840×2160 px");
+  await app.press("label:自定义");
+  await app.clear("gpt-width");
+  await app.type("gpt-width","2049");
+  expect(app.value("gpt-width")).toBe("2049");
+  await app.waitFor("text:宽和高都须为 16 的倍数");
+  await app.clear("gpt-width");
+  await app.type("gpt-width","2048");
+  expect(app.value("gpt-width")).toBe("2048");
+  expect(app.value("gpt-height")).toBe("2160");
+  await app.waitFor("text:输出 2048×2160 px");
+  await app.press("label:互换宽高");
+  expect(app.value("gpt-width")).toBe("2160");
+  expect(app.value("gpt-height")).toBe("2048");
+  await app.waitFor("text:输出 2160×2048 px");
+  await app.press("label:跟随参考图");
+  await app.waitFor("text:请先添加参考图");
+  await app.press("label:自定义");
+  await app.clear("gpt-height");
+  await app.type("gpt-height","1440");
+  await app.waitFor("text:输出 2160×1440 px");
+});
+
 test("agent image review cannot inherit manual automatic sending", () => {
   expect(needsGenerationReview(true, false)).toBe(true);
   expect(needsGenerationReview(true, true)).toBe(true);

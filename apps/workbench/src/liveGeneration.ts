@@ -1,3 +1,4 @@
+import { sizeIssue } from "./gptResolution";
 import type { LiveImageEdit } from "huige-native";
 
 // Freeze and recheck the same destination and cost text before dispatch.
@@ -52,6 +53,8 @@ export function freezeEdit(o: LiveOptions, operationId: string): LiveImageEdit {
   const inputs = o.assets.length ? {inputAssetIds:[...o.assets]} : {};
   if (o.provider === "gemini") return {...base,...inputs,aspectRatio:o.aspectRatio,
     ...(o.model !== "gemini-2.5-flash-image" && o.imageSize !== "auto" ? {imageSize:o.imageSize} : {})};
+  const issue = sizeIssue(o.size);
+  if (issue) throw Error(issue);
   const [width,height] = o.size.split("x").map(Number);
   return {...base,...inputs,quality:o.quality,outputFormat:o.outputFormat,
     ...(o.size !== "auto" ? {width,height} : {})};

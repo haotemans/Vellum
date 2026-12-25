@@ -106,3 +106,7 @@ Windows x64 原生编译、安装与运行、微软拼音组合及窗口关闭�
 画布按资产 ID 异步解析本地托管原图，由 Native Shell 读取文件，TSX 只接收 URI 和尺寸。固定图像布局目标（最长边 8192、最多 16777216 逻辑像素，实际解码由系统 DPI 和渲染器决定），缩放时仅改变原生变换。切换作品时丢弃迟到的结果。离线测试色卡没有托管 ID，沿用内置预览。
 
 Windows 参考图通过系统选图窗口或文件拖放取本地 URI，统一执行素材导入校验。应用内拖放只传托管 ID，接收时核对当前作品或最近列表，直接复用原图。取消选择保留已有内容。
+
+## GPT Image 分辨率
+
+自动模式省略宽高。预设、自定义、跟随模式把最后显示的尺寸传入文生图和编辑请求，重用 Rust 的输出校验。宽高为 16 的正整数倍，单边不超过 3840，比例在 1:3 到 3:1 之间，总像素为 655360 至 8294400。参见 [生成接口](https://developers.openai.com/api/reference/resources/images/methods/generate) 和 [编辑接口](https://developers.openai.com/api/reference/resources/images/methods/edit)。第三方兼容服务的限制可能更窄。历史重放按实际宽高恢复。
